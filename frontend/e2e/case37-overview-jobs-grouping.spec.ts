@@ -27,6 +27,7 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
       data: {
         name: 'Hygiene',
         description: 'Hygienemanagement und Belehrungen',
+        contact_email: 'hygiene@tollhaus.de',
       },
     });
     expect(hygieneRes.ok()).toBeTruthy();
@@ -183,12 +184,18 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     const groupHeaderRows = page.locator('tr.family-group-row');
     await expect(groupHeaderRows).toHaveCount(3);
 
-    // Section 1: "Garten" (alphabetical order)
+    // Section 1: "Garten" (alphabetical order) - has no contact_email
     await expect(groupHeaderRows.nth(0)).toContainText('Garten');
-    // Section 2: "Hygiene" (alphabetical order)
+    await expect(groupHeaderRows.nth(0).locator('.job-header-email')).toHaveCount(0);
+    // Section 2: "Hygiene" (alphabetical order) - shows contact_email
     await expect(groupHeaderRows.nth(1)).toContainText('Hygiene');
+    const hygieneEmailLink = groupHeaderRows.nth(1).locator('a.job-header-email');
+    await expect(hygieneEmailLink).toBeVisible();
+    await expect(hygieneEmailLink).toHaveText('hygiene@tollhaus.de');
+    await expect(hygieneEmailLink).toHaveAttribute('href', 'mailto:hygiene@tollhaus.de');
     // Section 3: "Aktuell kein Tollhaus Job" (MUST be placed after the job sections!)
     await expect(groupHeaderRows.nth(2)).toContainText('Aktuell kein Tollhaus Job');
+    await expect(groupHeaderRows.nth(2).locator('.job-header-email')).toHaveCount(0);
 
     // =========================================================================
     // Part 4: Verify Content in Each Section (Only Parents, No Children)

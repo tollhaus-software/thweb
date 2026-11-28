@@ -114,6 +114,7 @@ export function DataTable<TData>({
   const renderGroupedRow = (row: any) => {
     const familyId = (row.original as any).id;
     const familyName = (row.original as any).family_name;
+    const contactEmail = ((row.original as any).contact_email || '').trim();
     const subHeader = (row.original as any).sub_header;
     const hasSubRows = row.subRows && row.subRows.length > 0;
     const origFamily = (row.original as any).originalFamily || row.original;
@@ -137,8 +138,18 @@ export function DataTable<TData>({
                   flexShrink: 0,
                 }}
               >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                   <span className="family-name-text">{familyName}</span>
+                  {contactEmail && (
+                    <a
+                      href={`mailto:${contactEmail}`}
+                      className="overview-contact-link job-header-email"
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ fontWeight: 500 }}
+                    >
+                      {contactEmail}
+                    </a>
+                  )}
                   {isFormer && (
                     <span
                       style={{

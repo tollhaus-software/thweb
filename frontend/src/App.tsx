@@ -5395,15 +5395,19 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
     }
 
     if (overviewGroupBy === 'job') {
-      const jobMap = new Map<string, { id: string; name: string }>();
+      const jobMap = new Map<string, { id: string; name: string; contact_email: string }>();
       overviewFamilies.forEach((f) => {
         (f.parents || []).forEach((p) => {
           (p.jobs || []).forEach((j: any) => {
             const trimmedName = (j.name || '').trim();
             if (!trimmedName) return;
             const key = j.id || trimmedName;
-            if (!jobMap.has(key)) {
-              jobMap.set(key, { id: key, name: trimmedName });
+            const trimmedEmail = (j.contact_email || '').trim();
+            const existing = jobMap.get(key);
+            if (!existing) {
+              jobMap.set(key, { id: key, name: trimmedName, contact_email: trimmedEmail });
+            } else if (!existing.contact_email && trimmedEmail) {
+              existing.contact_email = trimmedEmail;
             }
           });
         });
@@ -5417,12 +5421,14 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         id: string;
         key: string;
         label: string;
+        contactEmail?: string;
         matchesParent: (p: OverviewParent) => boolean;
       }[] = [
         ...sortedJobs.map((job) => ({
           id: `overview-job-${job.id}`,
           key: job.id,
           label: job.name,
+          contactEmail: job.contact_email || undefined,
           matchesParent: (p: OverviewParent) =>
             (p.jobs || []).some(
               (j: any) =>
@@ -5440,7 +5446,10 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
       ];
 
       const sectionsData = sections.map((section) => {
-        const bucketLabelMatches = query ? section.label.toLowerCase().includes(query) : false;
+        const bucketLabelMatches = query
+          ? section.label.toLowerCase().includes(query) ||
+            Boolean(section.contactEmail && section.contactEmail.toLowerCase().includes(query))
+          : false;
 
         const familyBlocks: {
           familyId: string;
@@ -5511,6 +5520,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         return {
           id: section.id,
           family_name: section.label,
+          contact_email: section.contactEmail,
           subRows,
           hasMatchingRows: subRows.length > 0,
           nameMatch: bucketLabelMatches,
