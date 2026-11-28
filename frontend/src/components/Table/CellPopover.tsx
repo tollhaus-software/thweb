@@ -13,6 +13,8 @@ export interface CellPopoverProps {
   className?: string;
   style?: React.CSSProperties;
   closeOnScrollOutOfView?: boolean;
+  disableMobileBottomSheet?: boolean;
+  align?: 'left' | 'right';
 }
 
 /**
@@ -31,6 +33,8 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
   className = 'glass-popup',
   style,
   closeOnScrollOutOfView = true,
+  disableMobileBottomSheet = false,
+  align = 'left',
 }) => {
   const popupRef = useRef<HTMLDivElement>(null);
 
@@ -55,10 +59,11 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
     return null;
   }, [anchorEl]);
 
-  const isMobile = useIsMobile();
+  const isMobileViewport = useIsMobile();
+  const isBottomSheet = isMobileViewport && !disableMobileBottomSheet;
 
   const getPositionStyle = useCallback((): React.CSSProperties | null => {
-    if (typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT) {
+    if (!disableMobileBottomSheet && typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT) {
       return {
         position: 'fixed',
         left: 0,
@@ -87,7 +92,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
     const viewportHeight = window.innerHeight;
 
     const actualWidth = Math.min(POPUP_WIDTH, viewportWidth - 2 * PADDING);
-    let left = rect.left;
+    let left = align === 'right' ? rect.right - actualWidth : rect.left;
     if (left + actualWidth > viewportWidth - PADDING) {
       left = viewportWidth - actualWidth - PADDING;
     }
@@ -112,7 +117,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
         ? { top: `${rect.bottom + GAP}px`, bottom: 'auto' }
         : { bottom: `${viewportHeight - rect.top + GAP}px`, top: 'auto' }),
     };
-  }, [getTargetEl, width]);
+  }, [getTargetEl, width, disableMobileBottomSheet, align]);
 
   const [positionStyle, setPositionStyle] = useState<React.CSSProperties>(() => {
     return getPositionStyle() || { position: 'fixed', visibility: 'hidden' };
@@ -123,7 +128,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
     if (!isOpen) return;
 
     const updatePosition = () => {
-      if (typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT) {
+      if (!disableMobileBottomSheet && typeof window !== 'undefined' && window.innerWidth <= MOBILE_BREAKPOINT) {
         const pos = getPositionStyle();
         if (pos) setPositionStyle(pos);
         return;
@@ -154,7 +159,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
       window.removeEventListener('scroll', updatePosition, true);
       window.removeEventListener('resize', updatePosition);
     };
-  }, [isOpen, getTargetEl, getPositionStyle, onClose, closeOnScrollOutOfView]);
+  }, [isOpen, getTargetEl, getPositionStyle, onClose, closeOnScrollOutOfView, disableMobileBottomSheet]);
 
   // Handle outside click & escape key
   useEffect(() => {
@@ -195,7 +200,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
 
   return createPortal(
     <>
-      {isMobile && (
+      {isBottomSheet && (
         <div
           className="cell-popover-mobile-backdrop"
           onClick={onClose}
@@ -210,23 +215,23 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
       )}
       <div
         ref={popupRef}
-        className={`${className} ${isMobile ? 'cell-popover-bottom-sheet' : ''}`}
+        className={`${className} ${isBottomSheet ? 'cell-popover-bottom-sheet' : ''}`}
         style={{
           ...positionStyle,
-          minWidth: isMobile ? '100%' : minWidth,
+          minWidth: isBottomSheet ? '100%' : minWidth,
           background: 'var(--bg-surface)',
-          border: isMobile ? 'none' : '1px solid var(--border)',
-          borderTop: isMobile ? '1px solid var(--border)' : undefined,
-          borderRadius: isMobile ? '16px 16px 0 0' : '8px',
-          boxShadow: isMobile ? '0 -8px 30px rgba(0, 0, 0, 0.25)' : 'var(--shadow)',
+          border: isBottomSheet ? 'none' : '1px solid var(--border)',
+          borderTop: isBottomSheet ? '1px solid var(--border)' : undefined,
+          borderRadius: isBottomSheet ? '16px 16px 0 0' : '8px',
+          boxShadow: isBottomSheet ? '0 -8px 30px rgba(0, 0, 0, 0.25)' : 'var(--shadow)',
           boxSizing: 'border-box',
-          animation: isMobile ? 'slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)' : 'fadeIn 0.15s ease-out',
+          animation: isBottomSheet ? 'slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)' : 'fadeIn 0.15s ease-out',
           overflowY: 'auto',
           ...style,
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {isMobile && (
+        {isBottomSheet && (
           <div
             style={{
               width: '36px',

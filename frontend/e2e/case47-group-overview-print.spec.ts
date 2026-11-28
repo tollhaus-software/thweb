@@ -308,4 +308,36 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     await expect(printBtn).toBeVisible();
     await expect(printBtn).toHaveText('');
   });
+
+  test('renders print menu anchored to the print button on mobile instead of a bottom sheet', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.reload();
+
+    const printBtn = page.locator('[data-testid="print-toolbar-button"]');
+    await expect(printBtn).toBeVisible();
+    const btnBox = await printBtn.boundingBox();
+    expect(btnBox).not.toBeNull();
+    // Print button itself must fit horizontally within the mobile viewport without scrolling
+    expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(375);
+
+    await printBtn.click();
+
+    const groupOverviewMenuItem = page.locator('[data-testid="print-menu-item-group-overview"]');
+    await expect(groupOverviewMenuItem).toBeVisible();
+
+    // Must not render as a mobile bottom sheet
+    await expect(page.locator('.cell-popover-bottom-sheet')).toHaveCount(0);
+
+    // Popover should be positioned directly below the print button with its right edge aligned to the button's right edge
+    const popoverEl = page.locator('.glass-popup').filter({ has: groupOverviewMenuItem });
+    const popoverBox = await popoverEl.boundingBox();
+    expect(popoverBox).not.toBeNull();
+    expect(popoverBox!.y).toBeGreaterThanOrEqual(btnBox!.y + btnBox!.height);
+    expect(popoverBox!.y).toBeLessThan(btnBox!.y + btnBox!.height + 20);
+    // Right edge of popover connects to right edge of the print button (within 2px rounding)
+    expect(Math.abs((popoverBox!.x + popoverBox!.width) - (btnBox!.x + btnBox!.width))).toBeLessThanOrEqual(2);
+    // Entire popover fits horizontally on screen
+    expect(popoverBox!.x).toBeGreaterThanOrEqual(0);
+    expect(popoverBox!.x + popoverBox!.width).toBeLessThanOrEqual(375);
+  });
 });

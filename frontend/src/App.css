@@ -1514,9 +1514,10 @@ tr.family-group-row td {
 
   .overview-controls-left {
     flex-wrap: nowrap !important;
-    gap: 0.4rem !important;
+    gap: 0.25rem !important;
     width: 100% !important;
     justify-content: space-between !important;
+    min-width: 0 !important;
   }
 
   .overview-mobile-search-btn {
@@ -1605,14 +1606,15 @@ tr.family-group-row td {
   }
 
   .overview-grouping-toggle {
-    flex-shrink: 0 !important;
+    flex-shrink: 1 !important;
+    min-width: 0 !important;
     margin-left: 0 !important;
-    gap: 0.2rem !important;
+    gap: 0.15rem !important;
   }
 
   .overview-grouping-btn {
     font-size: 0.75rem !important;
-    padding: 0.25rem 0.45rem !important;
+    padding: 0.25rem 0.35rem !important;
     border-radius: 6px !important;
   }
 

@@ -7139,6 +7139,8 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                         anchorEl={printButtonRef}
                         width={200}
                         minWidth={180}
+                        disableMobileBottomSheet
+                        align={isMobile ? 'right' : 'left'}
                       >
                         <div role="menu" style={{ padding: '0.25rem 0' }}>
                           <button
@@ -7236,9 +7238,9 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                     <div style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 'auto', flexShrink: 0 }}>
                       {renderMgaMobileOverflowMenu()}
                     </div>
-                  ) : (
+                  ) : activeTab !== 'contacts' ? (
                     <div id="cards-view-columns-slot" style={{ display: 'inline-flex', alignItems: 'center', marginLeft: 'auto' }} />
-                  )}
+                  ) : null}
                 </div>
 
                 <div
