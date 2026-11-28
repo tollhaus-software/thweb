@@ -66,7 +66,6 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
           const f = info.row.original;
           const familyName = f.family_name || getFamilyName(f);
           const isFormer = isFamilyFormer(f.originalFamily || f);
-          const isHistorical = (f.originalFamily || f).family_type === 'historical_alumni';
           return (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-h)' }}>{familyName}</span>
@@ -76,12 +75,12 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
                     fontSize: '0.72rem',
                     padding: '1px 5px',
                     borderRadius: '4px',
-                    backgroundColor: isHistorical ? 'rgba(234, 88, 12, 0.12)' : 'rgba(100, 116, 139, 0.15)',
-                    color: isHistorical ? '#c2410c' : 'var(--text-muted)',
+                    backgroundColor: 'rgba(100, 116, 139, 0.15)',
+                    color: 'var(--text-muted)',
                     fontWeight: 500,
                   }}
                 >
-                  {isHistorical ? t('alumniHistoricalBadge') : t('alumniBadge')}
+                  {t('alumniBadge')}
                 </span>
               )}
             </div>

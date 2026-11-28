@@ -157,7 +157,6 @@ export function DataTable<TData>({
     const hasSubRows = row.subRows && row.subRows.length > 0;
     const origFamily = (row.original as any).originalFamily || row.original;
     const isFormer = origFamily ? isFamilyFormer(origFamily) : false;
-    const isHistorical = origFamily?.family_type === 'historical_alumni';
     const isHighlightedGroup = Boolean(highlightedRowId && familyId === highlightedRowId);
     return (
       <Fragment key={row.id}>
@@ -194,12 +193,12 @@ export function DataTable<TData>({
                         fontSize: '0.72rem',
                         padding: '1px 5px',
                         borderRadius: '4px',
-                        backgroundColor: isHistorical ? 'rgba(234, 88, 12, 0.12)' : 'rgba(100, 116, 139, 0.15)',
-                        color: isHistorical ? '#c2410c' : 'var(--text-muted)',
+                        backgroundColor: 'rgba(100, 116, 139, 0.15)',
+                        color: 'var(--text-muted)',
                         fontWeight: 500,
                       }}
                     >
-                      {isHistorical ? t('alumniHistoricalBadge') : t('alumniBadge')}
+                      {t('alumniBadge')}
                     </span>
                   )}
                   {onJumpToFamily && jumpToFamilyLabel && (
