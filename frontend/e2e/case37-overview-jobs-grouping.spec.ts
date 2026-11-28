@@ -161,10 +161,11 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(jobsBtn).toBeVisible();
     await expect(caregiversBtn).toBeVisible();
 
-    // Default grouping is "Gruppen"
+    // Default grouping is "Gruppen" and encoded in the URL
     await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(jobsBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(caregiversBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page).toHaveURL(/#contacts\?view=group$/);
 
     // =========================================================================
     // Part 2: Switch to "Jobs" grouping mode
@@ -173,6 +174,7 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(jobsBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(familienBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page).toHaveURL(/#contacts\?view=job$/);
 
     // =========================================================================
     // Part 3: Verify Section Headers and Placement
@@ -260,5 +262,21 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(mobileAnnaCard).toBeVisible();
     const mobileAnnaDisplay = await mobileAnnaCard.evaluate((el) => getComputedStyle(el).display);
     expect(mobileAnnaDisplay).toBe('flex');
+
+    // =========================================================================
+    // Part 7: Direct URL navigation via #contacts?view=...
+    // =========================================================================
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#contacts?view=family');
+    await expect(familienBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(jobsBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await page.goto('/#contacts?view=caregiver');
+    await expect(caregiversBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(familienBtn).toHaveAttribute('aria-pressed', 'false');
+
+    await page.goto('/#contacts?view=job');
+    await expect(jobsBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(caregiversBtn).toHaveAttribute('aria-pressed', 'false');
   });
 });

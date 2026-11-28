@@ -1916,7 +1916,26 @@ const Dashboard: React.FC = () => {
   const [activePersonForJobs, setActivePersonForJobs] = React.useState<PersonWithJobs | null>(null);
   const [overviewFamilies, setOverviewFamilies] = React.useState<OverviewFamily[]>([]);
   const [overviewCaregivers, setOverviewCaregivers] = React.useState<OverviewParent[]>([]);
-  const [overviewGroupBy, setOverviewGroupBy] = React.useState<'family' | 'group' | 'job' | 'caregiver'>('group');
+  const [overviewGroupBy, setOverviewGroupBy] = React.useState<'family' | 'group' | 'job' | 'caregiver'>(() => {
+    const rawHash = window.location.hash.replace(/^#/, '');
+    const [tab, queryString] = rawHash.split('?');
+    if (tab === 'contacts' && queryString) {
+      const view = new URLSearchParams(queryString).get('view');
+      if (view === 'family' || view === 'group' || view === 'job' || view === 'caregiver') {
+        return view;
+      }
+    }
+    return 'group';
+  });
+
+  const handleSelectOverviewGroupBy = React.useCallback((view: 'family' | 'group' | 'job' | 'caregiver') => {
+    setOverviewGroupBy(view);
+    const rawHash = window.location.hash.replace(/^#/, '');
+    const [tab, queryString] = rawHash.split('?');
+    const params = new URLSearchParams(tab === 'contacts' ? (queryString || '') : '');
+    params.set('view', view);
+    window.history.replaceState(null, '', `#contacts?${params.toString()}`);
+  }, []);
   const [mgaLifecycleFilter, setMgaLifecycleFilter] = React.useState<'all' | 'active' | 'former'>('active');
   const [contactConsentPopoverAnchor, setContactConsentPopoverAnchor] = React.useState<HTMLElement | null>(null);
   const [targetParentForConsent, setTargetParentForConsent] = React.useState<Parent | null>(null);
@@ -2408,20 +2427,29 @@ const Dashboard: React.FC = () => {
     setActiveTab(targetTab);
     if (famId) {
       setHighlightTarget({ id: famId, key: Date.now() });
-      window.location.hash = `${targetTab}?highlight=${famId}`;
+      const params = new URLSearchParams();
+      if (targetTab === 'contacts') {
+        params.set('view', overviewGroupBy);
+      }
+      params.set('highlight', famId);
+      window.location.hash = `${targetTab}?${params.toString()}`;
     } else {
-      window.location.hash = targetTab;
+      window.location.hash = targetTab === 'contacts' ? `contacts?view=${overviewGroupBy}` : targetTab;
     }
     setReturnNav(null);
     setGlobalFilter('');
-  }, [returnNav]);
+  }, [returnNav, overviewGroupBy]);
 
   const handleDismissReturnNav = React.useCallback(() => {
     setReturnNav(null);
     setHighlightTarget(null);
     const currentTab = window.location.hash.replace('#', '').split('?')[0] || activeTab;
-    window.history.replaceState(null, '', `#${currentTab}`);
-  }, [activeTab]);
+    window.history.replaceState(
+      null,
+      '',
+      currentTab === 'contacts' ? `#contacts?view=${overviewGroupBy}` : `#${currentTab}`
+    );
+  }, [activeTab, overviewGroupBy]);
 
   const handleTabClick = React.useCallback((tab: typeof activeTab) => {
     setGlobalFilter('');
@@ -2432,10 +2460,12 @@ const Dashboard: React.FC = () => {
     setActiveTab(tab);
     localStorage.setItem('thweb_active_tab', tab);
     const currentHashBase = window.location.hash.replace('#', '').split('?')[0];
-    if (currentHashBase !== tab) {
+    if (tab === 'contacts') {
+      window.location.hash = `contacts?view=${overviewGroupBy}`;
+    } else if (currentHashBase !== tab) {
       window.location.hash = tab;
     }
-  }, []);
+  }, [overviewGroupBy]);
 
   // Audit states
   const [auditRefreshTrigger, setAuditRefreshTrigger] = React.useState(0);
@@ -3471,6 +3501,13 @@ const Dashboard: React.FC = () => {
         setActiveTab(targetTab as any);
         localStorage.setItem('thweb_active_tab', targetTab);
 
+        if (targetTab === 'contacts') {
+          const viewParam = searchParams.get('view');
+          if (viewParam === 'family' || viewParam === 'group' || viewParam === 'job' || viewParam === 'caregiver') {
+            setOverviewGroupBy(viewParam);
+          }
+        }
+
         if (highlight) {
           setHighlightTarget({ id: highlight, key: Date.now() });
         } else {
@@ -3526,12 +3563,25 @@ const Dashboard: React.FC = () => {
       }
     }
     if (!window.location.hash) {
-      window.location.hash = activeTab;
+      window.location.hash = activeTab === 'contacts' ? `contacts?view=${overviewGroupBy}` : activeTab;
     } else if (window.location.hash.includes('?')) {
       handleHashChange();
     }
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, [canReadAudit, canManageUsers, canViewActivity, canProvisionKiosk, canUseDashboard, canManageDashboardTodos, canReadOverview, canReadFamiliesAll, canReadFees, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, hasPermission, navPerms, isMainPageActive]);
+
+  React.useEffect(() => {
+    if (activeTab !== 'contacts') return;
+    const rawHash = window.location.hash.replace(/^#/, '');
+    const [tab, queryString] = rawHash.split('?');
+    if (tab !== 'contacts') return;
+    const params = new URLSearchParams(queryString || '');
+    const viewParam = params.get('view');
+    if (viewParam !== 'family' && viewParam !== 'group' && viewParam !== 'job' && viewParam !== 'caregiver') {
+      params.set('view', overviewGroupBy);
+      window.history.replaceState(null, '', `#contacts?${params.toString()}`);
+    }
+  }, [activeTab, overviewGroupBy]);
 
   useRealtime(React.useCallback((message: any) => {
     if (
@@ -7084,7 +7134,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                     >
                       <button
                         type="button"
-                        onClick={() => setOverviewGroupBy('family')}
+                        onClick={() => handleSelectOverviewGroupBy('family')}
                         aria-pressed={overviewGroupBy === 'family'}
                         className={`overview-grouping-btn ${overviewGroupBy === 'family' ? 'active' : ''}`}
                       >
@@ -7092,7 +7142,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                       </button>
                       <button
                         type="button"
-                        onClick={() => setOverviewGroupBy('group')}
+                        onClick={() => handleSelectOverviewGroupBy('group')}
                         aria-pressed={overviewGroupBy === 'group'}
                         className={`overview-grouping-btn ${overviewGroupBy === 'group' ? 'active' : ''}`}
                       >
@@ -7100,7 +7150,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                       </button>
                       <button
                         type="button"
-                        onClick={() => setOverviewGroupBy('job')}
+                        onClick={() => handleSelectOverviewGroupBy('job')}
                         aria-pressed={overviewGroupBy === 'job'}
                         className={`overview-grouping-btn ${overviewGroupBy === 'job' ? 'active' : ''}`}
                       >
@@ -7108,7 +7158,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                       </button>
                       <button
                         type="button"
-                        onClick={() => setOverviewGroupBy('caregiver')}
+                        onClick={() => handleSelectOverviewGroupBy('caregiver')}
                         aria-pressed={overviewGroupBy === 'caregiver'}
                         className={`overview-grouping-btn ${overviewGroupBy === 'caregiver' ? 'active' : ''}`}
                       >
