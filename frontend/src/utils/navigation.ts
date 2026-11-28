@@ -43,7 +43,7 @@ export type TabId =
   | 'hygieneDocument'
   | 'kochenHygiene'
   | 'mealPlan'
-  | 'mealAllergens'
+  | 'mealPlanWeekly'
   | 'audit'
   | 'admin'
   | 'activity'
@@ -305,17 +305,17 @@ export const NAVIGATION_CATEGORIES: NavCategory[] = [
     icon: Utensils,
     items: [
       {
-        id: 'mealAllergens',
+        id: 'mealPlan',
         labelKey: 'subtabAllergens',
-        defaultLabel: 'Allergene',
-        accessibleName: 'Essen/Allergene',
+        defaultLabel: 'Kochplan',
+        accessibleName: 'Essen/Kochplan',
         descriptionKey: 'subtabDescAllergens',
         defaultDescription: 'Übersicht und Abgleich bekannter Nahrungsmittelallergien.',
         icon: ShieldAlert,
         isVisible: (ctx) => ctx.canReadMealAllergens,
       },
       {
-        id: 'mealPlan',
+        id: 'mealPlanWeekly',
         labelKey: 'subtabMealPlan',
         defaultLabel: 'Wochenplan',
         accessibleName: 'Essen/Wochenplan',

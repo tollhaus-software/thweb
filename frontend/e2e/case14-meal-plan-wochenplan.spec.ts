@@ -100,7 +100,7 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
     await mealPlanTabBtn.click();
     await expect(mealPlanTabBtn).toHaveClass(/active/);
     await expect(mealPlanTabBtn).toHaveAttribute('data-active', 'true');
-    expect(page.url()).toContain('#mealPlan');
+    expect(page.url()).toContain('#mealPlanWeekly');
 
     // 6. Verify week selector controls are visible
     const container = page.locator('[data-testid="meal-plan-tab"]');
@@ -159,7 +159,7 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     // 1. Desktop layout (1200px > 768px breakpoint)
     await page.setViewportSize({ width: 1200, height: 800 });
-    await page.goto('/#mealPlan');
+    await page.goto('/#mealPlanWeekly');
     await page.waitForLoadState('networkidle');
 
     const grid = page.locator('.meal-plan-grid');
@@ -259,7 +259,7 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     // 1. Mobile phone viewport (390px x 844px, e.g. iPhone 13)
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/#mealPlan');
+    await page.goto('/#mealPlanWeekly');
     await page.waitForLoadState('networkidle');
 
     // 2. On screen: header, tabs, and controls are visible, and meals are stacked vertically
@@ -357,7 +357,7 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     // 4. Open #mealPlan
     await page.setViewportSize({ width: 1200, height: 800 });
-    await page.goto('/#mealPlan');
+    await page.goto('/#mealPlanWeekly');
     await page.waitForLoadState('networkidle');
 
     const container = page.locator('[data-testid="meal-plan-tab"]');
@@ -461,7 +461,7 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     // 2. Open #mealPlan
     await page.setViewportSize({ width: 1200, height: 800 });
-    await page.goto('/#mealPlan');
+    await page.goto('/#mealPlanWeekly');
     await page.waitForLoadState('networkidle');
 
     const container = page.locator('[data-testid="meal-plan-tab"]');

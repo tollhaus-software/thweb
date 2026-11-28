@@ -491,7 +491,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               className="events-primary-btn"
               onClick={() => {
                 onClose();
-                window.location.hash = `#mealAllergens?date=${encodeURIComponent(ev.start_date)}&open=1`;
+                window.location.hash = `#mealPlan?date=${encodeURIComponent(ev.start_date)}&open=1`;
               }}
               data-testid="event-viewer-open-allergens-btn"
             >

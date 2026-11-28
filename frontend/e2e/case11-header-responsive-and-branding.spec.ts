@@ -250,14 +250,14 @@ test.describe('Test Case 11: Header Responsive Sign Out Overflow Menu & Branding
     await expect(oauthPrivacyLink).toHaveText(/Datenschutz|Privacy/i);
   });
 
-  test('Impressum link is consistently visible at the bottom of the screen across all pages (including mealAllergens and mealPlan)', async ({ page }) => {
+  test('Impressum link is consistently visible at the bottom of the screen across all pages (including mealPlan and mealPlanWeekly)', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.evaluate(() => {
       localStorage.setItem('token', 'developer@example.com');
     });
 
-    const testHashes = ['#contacts', '#mealPlan', '#mealAllergens', '#childcareFees', '#members', '#audit', '#admin'];
+    const testHashes = ['#contacts', '#mealPlan', '#mealPlanWeekly', '#childcareFees', '#members', '#audit', '#admin'];
 
     for (const hash of testHashes) {
       await page.goto('/' + hash);

@@ -170,51 +170,12 @@
   }
 }
 
-/* Status-based background colors */
-.meal-allergen-day-box.bg-default {
-  background-color: var(--bg-surface);
-}
-
-.meal-allergen-day-box.bg-finalized {
-  background-color: #dcfce7;
-}
-
-.meal-allergen-day-box.bg-not_finalized_upcoming {
-  background-color: #fef9c3;
-}
-
+/* Day boxes use a neutral surface background (no cell-wide status coloring) */
+.meal-allergen-day-box.bg-default,
+.meal-allergen-day-box.bg-finalized,
+.meal-allergen-day-box.bg-not_finalized_upcoming,
 .meal-allergen-day-box.bg-overdue {
-  background-color: #fee2e2;
-}
-
-:root[data-theme="dark"] .meal-allergen-day-box.bg-finalized {
-  background-color: var(--success-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .meal-allergen-day-box.bg-finalized {
-    background-color: var(--success-bg);
-  }
-}
-
-:root[data-theme="dark"] .meal-allergen-day-box.bg-not_finalized_upcoming {
-  background-color: var(--warning-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .meal-allergen-day-box.bg-not_finalized_upcoming {
-    background-color: var(--warning-bg);
-  }
-}
-
-:root[data-theme="dark"] .meal-allergen-day-box.bg-overdue {
-  background-color: var(--danger-bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .meal-allergen-day-box.bg-overdue {
-    background-color: var(--danger-bg);
-  }
+  background-color: var(--bg-surface);
 }
 
 /* Search highlight styles (inset so grid clipping never hides them) */
@@ -234,16 +195,93 @@
 
 /* Signed-in user's own cooking day highlight */
 .meal-allergen-day-box.is-user-cooking {
-  box-shadow: inset 0 0 0 2.5px var(--text-h, #1e293b);
+  box-shadow: inset 0 0 0 2px var(--text-h, #1e293b);
 }
 
 .meal-allergen-day-box.is-user-cooking:hover {
-  box-shadow: inset 0 0 0 2.5px var(--text-h, #1e293b);
+  box-shadow: inset 0 0 0 2px var(--text-h, #1e293b);
 }
 
 .meal-allergen-day-box.is-user-cooking .meal-allergen-day-cook {
   color: var(--text-h);
   font-weight: 700;
+}
+
+/* Signed-in user's NEXT cooking duty highlight */
+.meal-allergen-day-box.is-next-user-cooking {
+  box-shadow: inset 0 0 0 2.5px var(--primary, #2563eb);
+  background-color: rgba(37, 99, 235, 0.04);
+}
+
+.meal-allergen-day-box.is-next-user-cooking:hover {
+  box-shadow: inset 0 0 0 2.5px var(--primary, #2563eb);
+}
+
+:root[data-theme="dark"] .meal-allergen-day-box.is-next-user-cooking {
+  background-color: rgba(138, 180, 248, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .meal-allergen-day-box.is-next-user-cooking {
+    background-color: rgba(138, 180, 248, 0.08);
+  }
+}
+
+.meal-allergen-next-cooking-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background-color: rgba(37, 99, 235, 0.12);
+  color: var(--primary, #2563eb);
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  line-height: 1.25;
+}
+
+:root[data-theme="dark"] .meal-allergen-next-cooking-badge {
+  background-color: rgba(138, 180, 248, 0.16);
+  color: var(--primary, #8ab4f8);
+  border-color: rgba(138, 180, 248, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .meal-allergen-next-cooking-badge {
+    background-color: rgba(138, 180, 248, 0.16);
+    color: var(--primary, #8ab4f8);
+    border-color: rgba(138, 180, 248, 0.35);
+  }
+}
+
+.meal-allergen-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background-color: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+  line-height: 1.25;
+}
+
+:root[data-theme="dark"] .meal-allergen-status-badge {
+  background-color: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .meal-allergen-status-badge {
+    background-color: rgba(34, 197, 94, 0.18);
+    color: #86efac;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
 }
 
 .meal-allergen-day-header {

@@ -498,33 +498,42 @@ export function getMonthForDateIn5WeekGrid(date: Date): { year: number; month: n
 export type DayBgVariant = 'finalized' | 'not_finalized_upcoming' | 'overdue' | 'default';
 
 /**
- * Determines the background color variant for a day box in the month/week overview:
- * - finalized -> 'finalized' (greenish background)
- * - not_finalized -> 'not_finalized_upcoming' (light yellowish if today or future), 'overdue' (light red if in the past)
- * - unspecified / not_started ->
- *   - if mealplan has a meal for that day: 'default' if today or future, 'overdue' (light red) if in the past
- *   - if mealplan has no meal for that day: 'default'
+ * Checks whether allergens have been entered for a day (status is 'finalized' or 'not_finalized',
+ * corresponding to when the cell would previously have been green or yellow).
+ */
+export function hasAllergensEntered(
+  day: { status?: MealAllergenStatus | string; has_allergen_record?: boolean }
+): boolean {
+  const status = day.status || 'unspecified';
+  return status === 'finalized' || status === 'not_finalized';
+}
+
+/**
+ * Finds the date (YYYY-MM-DD) of the signed-in user's next cooking duty (on or after todayKey).
+ */
+export function findNextUserCookingDate(
+  days: Array<{ date: string; is_current_user_cooking?: boolean }>,
+  todayKey: string = formatDateKey(new Date())
+): string | null {
+  let nextDate: string | null = null;
+  for (const d of days) {
+    if (d.is_current_user_cooking && d.date >= todayKey) {
+      if (!nextDate || d.date < nextDate) {
+        nextDate = d.date;
+      }
+    }
+  }
+  return nextDate;
+}
+
+/**
+ * Determines the background color variant for a day box in the month/week overview.
+ * Cells are no longer colored by allergen status; status is indicated via the "✓ Allergene" badge.
  */
 export function getDayBgVariant(
-  day: { date: string; status?: MealAllergenStatus | string; has_plan_meal?: boolean },
-  todayKey: string = formatDateKey(new Date())
+  _day: { date: string; status?: MealAllergenStatus | string; has_plan_meal?: boolean },
+  _todayKey: string = formatDateKey(new Date())
 ): DayBgVariant {
-  const isPast = day.date < todayKey;
-  const status = day.status || 'unspecified';
-
-  if (status === 'finalized') {
-    return 'finalized';
-  }
-  if (status === 'not_finalized') {
-    return isPast ? 'overdue' : 'not_finalized_upcoming';
-  }
-  if (status === 'not_relevant') {
-    return 'default';
-  }
-  // unspecified or not_started
-  if (day.has_plan_meal) {
-    return isPast ? 'overdue' : 'default';
-  }
   return 'default';
 }
 

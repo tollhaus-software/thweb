@@ -163,10 +163,10 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     const mealPlanLink = page.getByTestId('main-page-mealplan-link');
     await expect(mealPlanLink).toBeVisible();
 
-    // Clicking the link navigates to #mealPlan
+    // Clicking the link navigates to #mealPlanWeekly
     await mealPlanLink.click();
     await page.waitForLoadState('networkidle');
-    expect(page.url()).toContain('#mealPlan');
+    expect(page.url()).toContain('#mealPlanWeekly');
     await expect(page.getByTestId('meal-plan-tab')).toBeVisible();
 
     // 12. Clicking header logo navigates back to Main Page
@@ -339,7 +339,7 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await expect(feesLink).toBeVisible();
     await expect(feesLink).toContainText('Betreuungsgebühren');
 
-    const allergensLink = page.getByTestId('main-page-quickstart-mealAllergens');
+    const allergensLink = page.getByTestId('main-page-quickstart-mealPlan');
     await expect(allergensLink).toBeVisible();
     await expect(allergensLink).toContainText('Allergene fürs Kochen eintragen');
 
@@ -359,12 +359,12 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await page.waitForLoadState('networkidle');
     expect(page.url()).toContain('#childcareFees');
 
-    // 5. Test navigation: Allergene fürs Kochen eintragen -> #mealAllergens
+    // 5. Test navigation: Allergene fürs Kochen eintragen -> #mealPlan
     await page.goto('/?exp_main=1');
     await page.waitForLoadState('networkidle');
-    await page.getByTestId('main-page-quickstart-mealAllergens').click();
+    await page.getByTestId('main-page-quickstart-mealPlan').click();
     await page.waitForLoadState('networkidle');
-    expect(page.url()).toContain('#mealAllergens');
+    expect(page.url()).toContain('#mealPlan');
 
     // 6. Test navigation: MGA Verwaltung -> #mga
     await page.goto('/?exp_main=1');
@@ -408,7 +408,7 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     // 4. Address list, fees, allergens are present
     await expect(page.getByTestId('main-page-quickstart-contacts')).toBeVisible();
     await expect(page.getByTestId('main-page-quickstart-childcareFees')).toBeVisible();
-    await expect(page.getByTestId('main-page-quickstart-mealAllergens')).toBeVisible();
+    await expect(page.getByTestId('main-page-quickstart-mealPlan')).toBeVisible();
 
     // 5. MGA is NOT accessible to standard parent
     await expect(page.getByTestId('main-page-quickstart-mga')).toHaveCount(0);
@@ -446,7 +446,7 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await expect(page.getByTestId('main-page-quickstart-mga')).toBeVisible();
 
     // MGA role does NOT have meal allergens
-    await expect(page.getByTestId('main-page-quickstart-mealAllergens')).toHaveCount(0);
+    await expect(page.getByTestId('main-page-quickstart-mealPlan')).toHaveCount(0);
   });
 
   test('quick start box permissions: user with only meal_allergens sees only allergen entry', async ({ page }) => {
@@ -476,7 +476,7 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await expect(quickStartCard).toBeVisible();
 
     // Allergen entry is visible
-    await expect(page.getByTestId('main-page-quickstart-mealAllergens')).toBeVisible();
+    await expect(page.getByTestId('main-page-quickstart-mealPlan')).toBeVisible();
 
     // The other 3 links are NOT present
     await expect(page.getByTestId('main-page-quickstart-contacts')).toHaveCount(0);

@@ -391,12 +391,12 @@ export const MainPage: React.FC<MainPageProps> = ({
     }
     if (effectiveCanReadMealAllergens) {
       links.push({
-        id: 'mealAllergens',
-        tab: 'mealAllergens',
+        id: 'mealPlan',
+        tab: 'mealPlan',
         label: t('quickStartAllergens') || 'Allergene fürs Kochen eintragen',
         icon: ShieldAlert,
-        testId: 'main-page-quickstart-mealAllergens',
-        altTestId: 'main-page-quickstart-allergens',
+        testId: 'main-page-quickstart-mealPlan',
+        altTestId: 'main-page-quickstart-mealAllergens',
       });
     }
     if (effectiveCanAccessMga) {
@@ -478,9 +478,15 @@ export const MainPage: React.FC<MainPageProps> = ({
 
   const handleSelectUpcomingEvent = useCallback(
     (event: UpcomingEvent) => {
-      if (!hasPermission('events.all.read') && event.type === 'cooking_duty' && canViewMealPlan) {
-        onNavigate('mealPlan');
-        return;
+      if (!hasPermission('events.all.read') && event.type === 'cooking_duty') {
+        if (effectiveCanReadMealAllergens) {
+          onNavigate('mealPlan');
+          return;
+        }
+        if (canViewMealPlan) {
+          onNavigate('mealPlanWeekly');
+          return;
+        }
       }
       const params = new URLSearchParams();
       if (event.date) params.set('date', event.date);
@@ -489,7 +495,7 @@ export const MainPage: React.FC<MainPageProps> = ({
       window.location.hash = query ? `events?${query}` : 'events';
       onNavigate('events');
     },
-    [canViewMealPlan, hasPermission, onNavigate]
+    [canViewMealPlan, effectiveCanReadMealAllergens, hasPermission, onNavigate]
   );
 
   const upcomingEventsCardElement =
@@ -614,7 +620,7 @@ export const MainPage: React.FC<MainPageProps> = ({
                 <button
                   type="button"
                   className="main-page-mealplan-nav-btn"
-                  onClick={() => onNavigate('mealPlan')}
+                  onClick={() => onNavigate('mealPlanWeekly')}
                   data-testid="main-page-mealplan-link"
                 >
                   <Calendar size={18} />

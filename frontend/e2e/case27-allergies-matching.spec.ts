@@ -191,8 +191,8 @@ test.describe('Test Case 27: Allergen & Allergy Matching (MealAllergens Tab & Al
       localStorage.setItem('token', 'developer@example.com');
     });
 
-    // 5. Navigate to mealAllergens tab
-    await page.goto('/#mealAllergens');
+    // 5. Navigate to mealPlan (Essen/Kochplan) tab
+    await page.goto('/#mealPlan');
     await page.waitForLoadState('networkidle');
 
     // Click today's box in the calendar view
@@ -360,7 +360,7 @@ test.describe('Test Case 27: Allergen & Allergy Matching (MealAllergens Tab & Al
     if (await kochenTab.isVisible()) {
       await kochenTab.click();
     }
-    const mealAllergensTab = page.locator('.tabs').getByRole('button', { name: 'Essen/Allergene' });
+    const mealAllergensTab = page.locator('.tabs').getByRole('button', { name: 'Essen/Kochplan' });
     await mealAllergensTab.click();
     await expect(mealAllergensTab).toHaveClass(/active/);
 

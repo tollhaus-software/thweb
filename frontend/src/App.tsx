@@ -2023,7 +2023,7 @@ const Dashboard: React.FC = () => {
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
   const desktopSearchInputRef = React.useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = React.useState<
-    'main' | 'contacts' | 'families' | 'parents' | 'children' | 'alumni' | 'members' | 'jobs' | 'employees' | 'childcareFees' | 'childcareFeesAll' | 'hygieneBelehrung' | 'hygieneDocument' | 'kochenHygiene' | 'mealPlan' | 'mealAllergens' | 'audit' | 'admin' | 'activity' | 'kiosk' | 'dashboard' | 'dashboardTodos' | string
+    'main' | 'contacts' | 'families' | 'parents' | 'children' | 'alumni' | 'members' | 'jobs' | 'employees' | 'childcareFees' | 'childcareFeesAll' | 'hygieneBelehrung' | 'hygieneDocument' | 'kochenHygiene' | 'mealPlan' | 'mealPlanWeekly' | 'audit' | 'admin' | 'activity' | 'kiosk' | 'dashboard' | 'dashboardTodos' | string
   >(() => {
     const rawHash = window.location.hash.replace('#', '');
     const hash = rawHash.split('?')[0];
@@ -2080,8 +2080,8 @@ const Dashboard: React.FC = () => {
       (hash === 'hygieneBelehrung' && (canManageHygiene || hasPermission('hygiene.all.write'))) ||
       (hash === 'hygieneDocument' && canManageHygiene) ||
       (hash === 'kochenHygiene' && canAccessPersonalHygiene) ||
-      (hash === 'mealPlan' && canViewMealPlan) ||
-      (hash === 'mealAllergens' && canReadMealAllergens) ||
+      (hash === 'mealPlanWeekly' && canViewMealPlan) ||
+      ((hash === 'mealPlan' || hash === 'mealAllergens') && canReadMealAllergens) ||
       (hash === 'audit' && canReadAudit) ||
       (hash === 'admin' && canManageUsers) ||
       (hash === 'activity' && canViewActivity) ||
@@ -2090,7 +2090,7 @@ const Dashboard: React.FC = () => {
       (hash === 'dashboard' && canUseDashboard) ||
       (hash === 'dashboardTodos' && canManageDashboardTodos)
     ) {
-      return hash as any;
+      return (hash === 'mealAllergens' ? 'mealPlan' : hash) as any;
     }
     const saved = localStorage.getItem('thweb_active_tab');
     if (saved === 'alumni') {
@@ -2113,8 +2113,8 @@ const Dashboard: React.FC = () => {
       (saved === 'hygieneBelehrung' && (canManageHygiene || hasPermission('hygiene.all.write'))) ||
       (saved === 'hygieneDocument' && canManageHygiene) ||
       (saved === 'kochenHygiene' && canAccessPersonalHygiene) ||
-      (saved === 'mealPlan' && canViewMealPlan) ||
-      (saved === 'mealAllergens' && canReadMealAllergens) ||
+      (saved === 'mealPlanWeekly' && canViewMealPlan) ||
+      ((saved === 'mealPlan' || saved === 'mealAllergens') && canReadMealAllergens) ||
       (saved === 'audit' && canReadAudit) ||
       (saved === 'admin' && canManageUsers) ||
       (saved === 'activity' && canViewActivity) ||
@@ -2123,7 +2123,7 @@ const Dashboard: React.FC = () => {
       (saved === 'dashboard' && canUseDashboard) ||
       (saved === 'dashboardTodos' && canManageDashboardTodos)
     ) {
-      return saved as any;
+      return (saved === 'mealAllergens' ? 'mealPlan' : saved) as any;
     }
     if (isMainPageActiveInitial) {
       return 'main';
@@ -2150,10 +2150,10 @@ const Dashboard: React.FC = () => {
       return 'volunteerAbsences';
     }
     if (canViewMealPlan) {
-      return 'mealPlan';
+      return 'mealPlanWeekly';
     }
     if (canReadMealAllergens) {
-      return 'mealAllergens';
+      return 'mealPlan';
     }
     if (canReadAudit) {
       return 'audit';
@@ -2250,7 +2250,7 @@ const Dashboard: React.FC = () => {
       } else if (canReadFamiliesAll) {
         fallback = 'families';
       }
-    } else if (activeTab === 'mealPlan' && !canViewMealPlan) {
+    } else if (activeTab === 'mealPlanWeekly' && !canViewMealPlan) {
       if (canReadOverview) {
         fallback = 'contacts';
       } else if (canReadFees) {
@@ -2258,7 +2258,7 @@ const Dashboard: React.FC = () => {
       } else if (canReadFamiliesAll) {
         fallback = 'families';
       }
-    } else if (activeTab === 'mealAllergens' && !canReadMealAllergens) {
+    } else if (activeTab === 'mealPlan' && !canReadMealAllergens) {
       if (canReadOverview) {
         fallback = 'contacts';
       } else if (canReadFees) {
@@ -3454,8 +3454,8 @@ const Dashboard: React.FC = () => {
         (hash === 'hygieneBelehrung' && (canManageHygiene || hasPermission('hygiene.all.write'))) ||
         (hash === 'hygieneDocument' && canManageHygiene) ||
         (hash === 'kochenHygiene' && canAccessPersonalHygiene) ||
-        (hash === 'mealPlan' && canViewMealPlan) ||
-        (hash === 'mealAllergens' && canReadMealAllergens) ||
+        (hash === 'mealPlanWeekly' && canViewMealPlan) ||
+        ((hash === 'mealPlan' || hash === 'mealAllergens') && canReadMealAllergens) ||
         (hash === 'audit' && canReadAudit) ||
         (hash === 'admin' && canManageUsers) ||
         (hash === 'activity' && canViewActivity) ||
@@ -3464,9 +3464,10 @@ const Dashboard: React.FC = () => {
         (hash === 'dashboard' && canUseDashboard) ||
         (hash === 'dashboardTodos' && canManageDashboardTodos)
       ) {
-        const targetTab = (!hash || hash === 'home')
+        const normalizedHash = hash === 'mealAllergens' ? 'mealPlan' : hash;
+        const targetTab = (!normalizedHash || normalizedHash === 'home')
           ? (isMainPageActive ? 'main' : (canReadOverview ? 'contacts' : 'families'))
-          : hash;
+          : normalizedHash;
         setActiveTab(targetTab as any);
         localStorage.setItem('thweb_active_tab', targetTab);
 
@@ -3503,7 +3504,7 @@ const Dashboard: React.FC = () => {
         setActiveTab(fallback as any);
         localStorage.setItem('thweb_active_tab', fallback);
         window.location.hash = fallback;
-      } else if (hash === 'audit' || hash === 'admin' || hash === 'activity' || hash === 'kiosk' || hash === 'mealPlan' || hash === 'mealAllergens' || hash === 'dashboard' || hash === 'dashboardTodos') {
+      } else if (hash === 'audit' || hash === 'admin' || hash === 'activity' || hash === 'kiosk' || hash === 'mealPlan' || hash === 'mealPlanWeekly' || hash === 'mealAllergens' || hash === 'dashboard' || hash === 'dashboardTodos') {
         const fallback = canReadFamiliesAll ? 'families' : canReadOverview ? 'contacts' : 'childcareFees';
         setActiveTab(fallback as any);
         localStorage.setItem('thweb_active_tab', fallback);
@@ -6592,7 +6593,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             );
           };
 
-          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsImport' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealAllergens' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
+          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsImport' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealPlanWeekly' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
             (activeTab === 'families' || activeTab === 'parents' || activeTab === 'children') ? (
               <>
               <div className="mga-controls-container">
@@ -7498,9 +7499,9 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               <FeedbackAndActivityView token={token} />
             ) : activeTab === 'kiosk' && canProvisionKiosk ? (
               <KioskProvisioning token={token} />
-            ) : activeTab === 'mealPlan' && canViewMealPlan ? (
+            ) : activeTab === 'mealPlanWeekly' && canViewMealPlan ? (
               <MealPlanTab />
-            ) : activeTab === 'mealAllergens' && canReadMealAllergens ? (
+            ) : activeTab === 'mealPlan' && canReadMealAllergens ? (
               <MealAllergensTab />
             ) : activeTab === 'kochenHygiene' && canAccessPersonalHygiene ? (
               <PersonalHygieneTab onRefreshParentData={fetchFamilies} />

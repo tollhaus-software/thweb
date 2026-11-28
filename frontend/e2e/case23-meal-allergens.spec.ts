@@ -4,6 +4,8 @@ import {
   MAIN_ALLERGENS,
   getMonth5WeeksFlatDays,
   getDayBgVariant,
+  hasAllergensEntered,
+  findNextUserCookingDate,
   getSuggestedEntriesForCook,
   combineMealComponents,
   replaceMealComponents,
@@ -22,8 +24,8 @@ import {
   type CookOption,
 } from '../src/utils/mealAllergens';
 
-test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, and Copy Allergens', () => {
-  test('unit tests: 5x5 calendar grid, day background colors, similarity suggestions, combine/replace, and search', () => {
+test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and Copy Allergens', () => {
+  test('unit tests: 5x5 calendar grid, allergens badge & next cooking duty rules, similarity suggestions, combine/replace, and search', () => {
     // 1. Mon-Fri month grid: only includes Mon-Fri rows that have at least one weekday in the month
     const oct2026Days = getMonth5WeeksFlatDays(2026, 9); // October 2026
     expect(oct2026Days).toHaveLength(25);
@@ -44,28 +46,36 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     expect(formatDateKey(feb2026Days[0])).toBe('2026-02-02');
     expect(formatDateKey(feb2026Days[19])).toBe('2026-02-27');
 
-    // 2. Day background color rules
+    // 2. Day background & Allergene badge rules:
+    // Cells are no longer colored by allergen status; instead hasAllergensEntered is true for finalized and not_finalized
     const todayKey = '2026-10-22';
     const pastKey = '2026-10-19';
     const futureKey = '2026-10-23';
 
-    // Finalized -> greenish
-    expect(getDayBgVariant({ date: pastKey, status: 'finalized', has_plan_meal: true }, todayKey)).toBe('finalized');
-    expect(getDayBgVariant({ date: futureKey, status: 'finalized', has_plan_meal: true }, todayKey)).toBe('finalized');
+    expect(getDayBgVariant({ date: pastKey, status: 'finalized', has_plan_meal: true }, todayKey)).toBe('default');
+    expect(getDayBgVariant({ date: futureKey, status: 'finalized', has_plan_meal: true }, todayKey)).toBe('default');
+    expect(getDayBgVariant({ date: todayKey, status: 'not_finalized', has_plan_meal: true }, todayKey)).toBe('default');
+    expect(getDayBgVariant({ date: pastKey, status: 'unspecified', has_plan_meal: true }, todayKey)).toBe('default');
 
-    // Not finalized -> light yellow if today or future, light red if in the past
-    expect(getDayBgVariant({ date: todayKey, status: 'not_finalized', has_plan_meal: true }, todayKey)).toBe('not_finalized_upcoming');
-    expect(getDayBgVariant({ date: futureKey, status: 'not_finalized', has_plan_meal: false }, todayKey)).toBe('not_finalized_upcoming');
-    expect(getDayBgVariant({ date: pastKey, status: 'not_finalized', has_plan_meal: true }, todayKey)).toBe('overdue');
+    expect(hasAllergensEntered({ status: 'finalized' })).toBe(true);
+    expect(hasAllergensEntered({ status: 'not_finalized' })).toBe(true);
+    expect(hasAllergensEntered({ status: 'unspecified' })).toBe(false);
+    expect(hasAllergensEntered({ status: 'not_relevant' })).toBe(false);
 
-    // Unspecified / not_started ->
-    // if mealplan has a meal: default if today/future, light red if in the past
-    expect(getDayBgVariant({ date: todayKey, status: 'unspecified', has_plan_meal: true }, todayKey)).toBe('default');
-    expect(getDayBgVariant({ date: futureKey, status: 'unspecified', has_plan_meal: true }, todayKey)).toBe('default');
-    expect(getDayBgVariant({ date: pastKey, status: 'unspecified', has_plan_meal: true }, todayKey)).toBe('overdue');
-    // if mealplan has no meal: default
-    expect(getDayBgVariant({ date: pastKey, status: 'unspecified', has_plan_meal: false }, todayKey)).toBe('default');
-    expect(getDayBgVariant({ date: futureKey, status: 'unspecified', has_plan_meal: false }, todayKey)).toBe('default');
+    // Next cooking duty calculation
+    expect(
+      findNextUserCookingDate(
+        [
+          { date: pastKey, is_current_user_cooking: true },
+          { date: futureKey, is_current_user_cooking: true },
+          { date: '2026-10-28', is_current_user_cooking: true },
+        ],
+        todayKey
+      )
+    ).toBe(futureKey);
+    expect(
+      findNextUserCookingDate([{ date: pastKey, is_current_user_cooking: true }], todayKey)
+    ).toBeNull();
 
     // 3. Verify 14 allergens include all required keys and labels
     const allergenMap = new Map(MAIN_ALLERGENS.map((a) => [a.key, a.label]));
@@ -451,16 +461,16 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    // Click on "Essen/Allergene" tab
+    // Click on "Essen/Kochplan" tab
     const kochenTab = page.getByRole('button', { name: 'Kochen', exact: true });
     if (await kochenTab.isVisible()) {
       await kochenTab.click();
     }
-    const tabBtn = page.locator('.tabs').getByRole('button', { name: 'Essen/Allergene' });
+    const tabBtn = page.locator('.tabs').getByRole('button', { name: 'Essen/Kochplan' });
     await expect(tabBtn).toBeVisible();
     await tabBtn.click();
     await expect(tabBtn).toHaveAttribute('data-active', 'true');
-    expect(page.url()).toContain('#mealAllergens');
+    expect(page.url()).toContain('#mealPlan');
 
     // 4. Desktop view: verify month selector and 4 or 5 full Mon-Fri rows (20 or 25 boxes)
     await expect(page.getByTestId('meal-allergens-month-selector')).toBeVisible();
@@ -516,6 +526,8 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     }
     await expect(futureBox).toBeVisible();
     await expect(futureBox).toHaveAttribute('data-bg-variant', 'default');
+    await expect(futureBox).toHaveAttribute('data-has-allergens-badge', 'false');
+    await expect(futureBox.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toHaveCount(0);
 
     // 6. Click on futureMealDate box to open the Allergens Editor
     await futureBox.click();
@@ -909,8 +921,14 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     await expect(page.getByTestId('meal-allergens-editor')).toHaveCount(0);
     await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
       'data-bg-variant',
-      'finalized'
+      'default'
     );
+    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
+      'data-has-allergens-badge',
+      'true'
+    );
+    await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toBeVisible();
+    await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toContainText('Allergene');
 
     // 13. Re-open finalized day -> verify status shows "Abgeschlossen", finalize button is disabled, and NO warning banner is shown
     await page.getByTestId(`meal-allergens-day-box-${futureMealDate}`).click();
@@ -937,8 +955,13 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     await page.getByTestId('allergens-editor-back-btn').click();
     await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
       'data-bg-variant',
-      'not_finalized_upcoming'
+      'default'
     );
+    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
+      'data-has-allergens-badge',
+      'true'
+    );
+    await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toBeVisible();
 
     // 15. Open unseeded day without cook or components -> verify reference box displays "Nichts eingetragen" once, and finalize button is disabled
     let unseededBox = page.getByTestId(`meal-allergens-day-box-${unseededDate}`);
@@ -1051,12 +1074,12 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    // Click on "Essen/Allergene" tab
+    // Click on "Essen/Kochplan" tab
     const kochenTab = page.getByRole('button', { name: 'Kochen', exact: true });
     if (await kochenTab.isVisible()) {
       await kochenTab.click();
     }
-    const tabBtn = page.locator('.tabs').getByRole('button', { name: 'Essen/Allergene' });
+    const tabBtn = page.locator('.tabs').getByRole('button', { name: 'Essen/Kochplan' });
     await expect(tabBtn).toBeVisible();
     await tabBtn.click();
     await expect(tabBtn).toHaveAttribute('data-active', 'true');
@@ -1121,5 +1144,95 @@ test.describe('Test Case 23: Essen/Allergene Tab, Calendar/Week View, Editor, an
     // Discard empty 3rd component
     await page.getByTestId('component-step1-cancel-btn').click();
     await expect(page.locator('.meal-component-popover')).toHaveCount(0);
+  });
+
+  test('highlights the signed-in user next cooking duty and keeps subtle highlight on other cooking days', async ({
+    request,
+    page,
+  }) => {
+    const resetRes = await request.post('/api/test/reset');
+    expect(resetRes.ok()).toBeTruthy();
+
+    const parentEmail = 'kochplan.duty@tollhaus-stuttgart.de';
+    const famRes = await request.post('/api/families', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: {
+        parents: [
+          {
+            first_name: 'Moritz',
+            last_name: 'Keller',
+            emails: [{ value: parentEmail, identifier_email: true, address_list: true }],
+            phones: [],
+          },
+        ],
+      },
+    });
+    expect(famRes.ok()).toBeTruthy();
+    const fam = await famRes.json();
+    const parentId = fam.parents[0].id;
+
+    // Fixed time: Monday 2026-11-09
+    await page.clock.setFixedTime(new Date('2026-11-09T09:00:00'));
+
+    const pastCookingDate = '2026-11-04'; // Wednesday last week
+    const nextCookingDate = '2026-11-11'; // Wednesday this week (next duty!)
+    const laterCookingDate = '2026-11-18'; // Wednesday next week
+
+    const seedRes = await request.post('/api/test/meal-plan', {
+      data: [
+        {
+          date: pastCookingDate,
+          cook_name: 'Moritz Keller',
+          cooks: [{ id: parentId, type: 'parent', first_name: 'Moritz', last_name: 'Keller' }],
+          cook_resolution_status: 'resolved',
+          meal_components: ['Kartoffelsuppe'],
+        },
+        {
+          date: nextCookingDate,
+          cook_name: 'Moritz Keller',
+          cooks: [{ id: parentId, type: 'parent', first_name: 'Moritz', last_name: 'Keller' }],
+          cook_resolution_status: 'resolved',
+          meal_components: ['Gemüsepfanne'],
+        },
+        {
+          date: laterCookingDate,
+          cook_name: 'Moritz Keller',
+          cooks: [{ id: parentId, type: 'parent', first_name: 'Moritz', last_name: 'Keller' }],
+          cook_resolution_status: 'resolved',
+          meal_components: ['Spätzle'],
+        },
+      ],
+    });
+    expect(seedRes.ok()).toBeTruthy();
+
+    await page.addInitScript((email) => {
+      localStorage.setItem('token', email);
+    }, parentEmail);
+
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto('/#mealPlan');
+    await page.waitForLoadState('networkidle');
+
+    const pastBox = page.getByTestId(`meal-allergens-day-box-${pastCookingDate}`);
+    const nextBox = page.getByTestId(`meal-allergens-day-box-${nextCookingDate}`);
+    const laterBox = page.getByTestId(`meal-allergens-day-box-${laterCookingDate}`);
+
+    // All three are marked as user cooking days
+    await expect(pastBox).toHaveAttribute('data-is-user-cooking', 'true');
+    await expect(nextBox).toHaveAttribute('data-is-user-cooking', 'true');
+    await expect(laterBox).toHaveAttribute('data-is-user-cooking', 'true');
+
+    // Only nextCookingDate is highlighted as the NEXT cooking duty
+    await expect(pastBox).toHaveAttribute('data-is-next-user-cooking', 'false');
+    await expect(nextBox).toHaveAttribute('data-is-next-user-cooking', 'true');
+    await expect(laterBox).toHaveAttribute('data-is-next-user-cooking', 'false');
+
+    await expect(nextBox).toHaveClass(/is-next-user-cooking/);
+    await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${nextCookingDate}`)).toBeVisible();
+    await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${nextCookingDate}`)).toContainText(
+      'Dein nächster Kochdienst'
+    );
+    await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${pastCookingDate}`)).toHaveCount(0);
+    await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${laterCookingDate}`)).toHaveCount(0);
   });
 });

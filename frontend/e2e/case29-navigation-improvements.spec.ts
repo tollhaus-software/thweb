@@ -80,10 +80,10 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
     await expect(landing).toBeVisible();
     await expect(landing.locator('.category-landing-title')).toHaveText('Kochen');
 
-    // 5 sub-category cards: Allergene, Wochenplan, Hygiene, Kochansicht, and Kochen/TODOs
+    // 5 sub-category cards: Kochplan, Wochenplan, Hygiene, Kochansicht, and Kochen/TODOs
     const cards = landing.locator('.category-landing-card');
     await expect(cards).toHaveCount(5);
-    await expect(landing.getByRole('listitem', { name: 'Essen/Allergene' })).toBeVisible();
+    await expect(landing.getByRole('listitem', { name: 'Essen/Kochplan' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Essen/Wochenplan' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Kochen/Hygiene' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Kochansicht' })).toBeVisible();
@@ -91,7 +91,7 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
 
     // Click "Wochenplan" card
     await landing.getByRole('listitem', { name: 'Essen/Wochenplan' }).click();
-    await expect(page).toHaveURL(/.*#mealPlan/);
+    await expect(page).toHaveURL(/.*#mealPlanWeekly/);
 
     // Breadcrumb has clickable Kochen link
     const kochenBreadcrumbLink = page.locator('.header-breadcrumbs a.breadcrumb-link.breadcrumb-category');
@@ -249,8 +249,8 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
 
     // Kochen is now active and auto-expanded, MGA automatically collapsed (accordion), top sub-tabs hidden
     await expect(kochenSubTree).toBeVisible();
-    await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealAllergens"]')).toBeVisible();
     await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealPlan"]')).toBeVisible();
+    await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealPlanWeekly"]')).toBeVisible();
     await expect(mgaSubTree).toHaveCount(0);
     await expect(subtabsBar).toHaveCount(0);
 
@@ -268,7 +268,7 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
     // 2. Mobile viewport (<= 768px): nav list disappears, so top sub-tabs ARE shown
     await page.setViewportSize({ width: 600, height: 800 });
     await expect(subtabsBar).toBeVisible();
-    await expect(subtabsBar.getByRole('button', { name: 'Essen/Allergene' })).toBeVisible();
+    await expect(subtabsBar.getByRole('button', { name: 'Essen/Kochplan' })).toBeVisible();
     await expect(subtabsBar.getByRole('button', { name: 'Essen/Wochenplan' })).toBeVisible();
 
     // Open mobile sidebar drawer
@@ -278,8 +278,8 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
 
     // On mobile, the active category (Kochen) auto-expands in the drawer while inactive categories start collapsed
     await expect(kochenSubTree).toBeVisible();
-    await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealAllergens"]')).toBeVisible();
     await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealPlan"]')).toBeVisible();
+    await expect(kochenSubTree.locator('[data-testid="sidebar-subtab-mealPlanWeekly"]')).toBeVisible();
     await expect(mgaSubTree).toHaveCount(0);
     await expect(page.locator('[data-testid="sidebar-subtree-pa"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="sidebar-subtree-fees"]')).toHaveCount(0);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, Check, Utensils } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { t, CURRENT_LOCALE } from '../../utils/i18n';
@@ -19,6 +19,8 @@ import {
   formatMonthYearLabel,
   getMonthForDateIn5WeekGrid,
   getDayBgVariant,
+  hasAllergensEntered,
+  findNextUserCookingDate,
   getAllergenShortLabel,
   getDistinctAllergens,
   doesDayMatchSearch,
@@ -68,9 +70,37 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
   }, [initialDate]);
 
   const [daysMap, setDaysMap] = useState<Record<string, MealAllergenDay>>({});
+  const [globalNextCookingDate, setGlobalNextCookingDate] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeJumpedDate, setActiveJumpedDate] = useState<string | null>(null);
+
+  const todayObj = todayDate || new Date();
+  const todayKey = formatDateKey(todayObj);
+
+  useEffect(() => {
+    let ignore = false;
+    const fetchAllForNextCooking = async () => {
+      try {
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/meal-allergens?all=true', { headers });
+        if (!res.ok) return;
+        const data: MealAllergenDay[] = await res.json();
+        if (!ignore && Array.isArray(data)) {
+          setGlobalNextCookingDate(findNextUserCookingDate(data, todayKey));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void fetchAllForNextCooking();
+    return () => {
+      ignore = true;
+    };
+  }, [token, refreshTrigger, todayKey]);
 
   const visibleDates = useMemo(() => {
     if (isMobile) {
@@ -175,11 +205,20 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
     }
   }, [searchQuery, allEntries, daysMap, excludeDateFromSearchJump]);
 
-  const todayObj = todayDate || new Date();
-  const todayKey = formatDateKey(todayObj);
   const { week: weekNo } = getISOWeekNumber(selectedMonday);
   const weekRangeStr = formatWeekRange(selectedMonday);
   const monthYearLabel = formatMonthYearLabel(selectedYearMonth.year, selectedYearMonth.month);
+
+  const nextUserCookingDate = useMemo(() => {
+    const candidates: Array<{ date: string; is_current_user_cooking?: boolean }> = [
+      ...allEntries,
+      ...Object.values(daysMap),
+    ];
+    if (globalNextCookingDate) {
+      candidates.push({ date: globalNextCookingDate, is_current_user_cooking: true });
+    }
+    return findNextUserCookingDate(candidates, todayKey);
+  }, [allEntries, daysMap, globalNextCookingDate, todayKey]);
 
   const weekdayHeaders =
     CURRENT_LOCALE === 'en'
@@ -298,12 +337,14 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
           const dateKey = formatDateKey(dateObj);
           const dayData = daysMap[dateKey] || createEmptyMealAllergenDay(dateKey);
           const bgVariant = getDayBgVariant(dayData, todayKey);
+          const showAllergensBadge = hasAllergensEntered(dayData);
           const { dayName, dateStr } = formatDayHeader(dateObj);
           const isMatched = enableSearch && doesDayMatchSearch(dayData, searchQuery);
           const isActiveJump = activeJumpedDate === dateKey || highlightedDate === dateKey;
           const isOutsideMonth = !isMobile && dateObj.getMonth() !== selectedYearMonth.month;
           const isToday = dateKey === todayKey;
           const isUserCooking = Boolean(dayData.is_current_user_cooking);
+          const isNextUserCooking = isUserCooking && nextUserCookingDate === dateKey;
 
           const cookName = dayData.plan_cook_name || dayData.cook_display_name || '';
           const kochplanComponents =
@@ -324,6 +365,7 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
                 `bg-${bgVariant}`,
                 isToday ? 'is-today' : '',
                 isUserCooking ? 'is-user-cooking' : '',
+                isNextUserCooking ? 'is-next-user-cooking' : '',
                 isMatched ? 'search-match' : '',
                 isActiveJump ? 'search-active-match' : '',
                 isOutsideMonth ? 'outside-month' : '',
@@ -334,8 +376,10 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
               data-date={dateKey}
               data-bg-variant={bgVariant}
               data-status={dayData.status}
+              data-has-allergens-badge={showAllergensBadge ? 'true' : 'false'}
               data-is-today={isToday ? 'true' : 'false'}
               data-is-user-cooking={isUserCooking ? 'true' : 'false'}
+              data-is-next-user-cooking={isNextUserCooking ? 'true' : 'false'}
               data-search-match={isMatched ? 'true' : 'false'}
               data-search-active-match={isActiveJump ? 'true' : 'false'}
               aria-current={isToday ? 'date' : undefined}
@@ -350,6 +394,16 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
                 </span>
               </div>
 
+              {isNextUserCooking && (
+                <div
+                  className="meal-allergen-next-cooking-badge"
+                  data-testid={`${testIdPrefix}-next-cooking-badge-${dateKey}`}
+                >
+                  <Utensils size={12} />
+                  <span>{t('nextCookingDutyBadge')}</span>
+                </div>
+              )}
+
               {kochplanComponents.length > 0 ? (
                 <ul className="meal-allergen-day-components" data-testid={`${testIdPrefix}-day-components-${dateKey}`}>
                   {kochplanComponents.map((name, idx) => (
@@ -362,11 +416,20 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
                 <div className="meal-allergen-empty-text">{t('noMealsPlanned')}</div>
               )}
 
-              {distinctAllergens.length > 0 && (
+              {(showAllergensBadge || distinctAllergens.length > 0) && (
                 <div
                   className="meal-allergen-day-allergens-row"
                   data-testid={`${testIdPrefix}-day-allergens-${dateKey}`}
                 >
+                  {showAllergensBadge && (
+                    <span
+                      className={`meal-allergen-status-badge status-${dayData.status}`}
+                      data-testid={`${testIdPrefix}-allergens-badge-${dateKey}`}
+                    >
+                      <Check size={12} strokeWidth={2.5} />
+                      <span>{t('allergensEnteredBadge')}</span>
+                    </span>
+                  )}
                   {distinctAllergens.map((allergen) => (
                     <span
                       key={allergen}

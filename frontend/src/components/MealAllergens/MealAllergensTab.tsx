@@ -87,7 +87,7 @@ export const MealAllergensTab: React.FC = () => {
     setSelectedDay(null);
     setRefreshTrigger((prev) => prev + 1);
     if (typeof window !== 'undefined' && window.location.hash.includes('open=')) {
-      window.history.replaceState(null, '', '#mealAllergens');
+      window.history.replaceState(null, '', '#mealPlan');
     }
   }, []);
 
