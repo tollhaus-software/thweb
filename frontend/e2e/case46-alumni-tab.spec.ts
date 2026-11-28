@@ -48,6 +48,10 @@ test.describe('Test Case 46: Contact Consent in Eltern Tab & Removal of Alumni T
     // Verify contact_consent column IS now visible in the Eltern table
     await expect(elternConsentHeader).toBeVisible();
 
+    // Reload page and verify column visibility state persisted across reload
+    await page.reload();
+    await expect(page.locator('th', { hasText: 'Kontakt-Einwilligung' })).toBeVisible();
+
     // --- Step 4: Add historical alumni family "Altmann" ---
     const addFamilyBtn = page.locator('button.add-family-button');
     await addFamilyBtn.click();

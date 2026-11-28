@@ -6427,12 +6427,15 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               </div>
             ) : null;
 
-          const isMgaOrEmployeesTab =
+          const isMgaTab =
             activeTab === 'families' ||
             activeTab === 'parents' ||
             activeTab === 'children' ||
             activeTab === 'members' ||
-            activeTab === 'jobs' ||
+            activeTab === 'jobs';
+
+          const isMgaOrEmployeesTab =
+            isMgaTab ||
             activeTab === 'employees';
 
           const renderMgaMobileOverflowMenu = () => {
@@ -6939,8 +6942,9 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                       </div>
                     )}
 
-                    <div className="table-zoom-control-container desktop-only">
+                    <div className="table-zoom-control-container desktop-only" style={{ gap: '0.5rem' }}>
                       <TableZoomControl />
+                      <div id="desktop-table-columns-slot" style={{ display: 'inline-flex', alignItems: 'center' }} />
                     </div>
                   </div>
 
@@ -7308,6 +7312,9 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                   style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto', flexShrink: 0 }}
                 >
                   <TableZoomControl />
+                  {isMgaTab && (
+                    <div id="desktop-table-columns-slot" style={{ display: 'inline-flex', alignItems: 'center' }} />
+                  )}
                 </div>
               </div>
               {renderMobileSearchDrawer()}

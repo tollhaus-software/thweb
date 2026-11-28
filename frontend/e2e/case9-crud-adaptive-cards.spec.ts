@@ -441,12 +441,15 @@ test.describe('Test Case 9: Adaptive Cards & Bottom-Sheet Popovers for Parents, 
     await page.keyboard.press('Escape');
     await expect(dtSearchInput).not.toBeFocused();
 
-    // In table view on desktop: "Columns" is in the header of the table (thead)
+    // In table view on desktop: "Columns" is next to the zoom selector in the controls row
     const dtThead = page.locator('.families-table thead');
     await expect(dtThead).toBeVisible();
-    const theadColumnsBtn = dtThead.getByRole('button', { name: 'Spalten' });
-    await expect(theadColumnsBtn).toBeVisible();
-    await theadColumnsBtn.click();
+    await expect(dtThead.getByRole('button', { name: 'Spalten' })).toHaveCount(0);
+    const zoomContainer = page.locator('.table-zoom-control-container');
+    await expect(zoomContainer.getByTestId('table-zoom-button')).toBeVisible();
+    const desktopColumnsBtn = zoomContainer.getByRole('button', { name: 'Spalten' });
+    await expect(desktopColumnsBtn).toBeVisible();
+    await desktopColumnsBtn.click();
     const dtColPopover = page.locator('.glass-popup');
     await expect(dtColPopover).toBeVisible();
     await expect(dtColPopover).toContainText(/Spalten.*ausblenden/i);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import {
   useReactTable,
@@ -35,6 +35,7 @@ interface DataTableProps<TData> {
   enableSorting?: boolean;
   familyCardMode?: 'family' | 'group' | 'job' | 'caregiver';
   initialColumnVisibility?: Record<string, boolean>;
+  columnVisibilityStorageKey?: string;
 }
 
 export function DataTable<TData>({
@@ -57,8 +58,17 @@ export function DataTable<TData>({
   enableSorting = true,
   familyCardMode,
   initialColumnVisibility,
+  columnVisibilityStorageKey,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const resolvedStorageKey = useMemo(() => {
+    if (columnVisibilityStorageKey) return columnVisibilityStorageKey;
+    const tableToken = (className || '')
+      .split(/\s+/)
+      .find((c) => c.endsWith('-table') && c !== 'data-table' && c !== 'card-table');
+    return tableToken ? `thweb_column_visibility_${tableToken}` : 'thweb_column_visibility_default';
+  }, [columnVisibilityStorageKey, className]);
+
   const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>(() => {
     const defaultVis: Record<string, boolean> = { ...(initialColumnVisibility || {}) };
     columns.forEach((col: any) => {
@@ -67,8 +77,34 @@ export function DataTable<TData>({
         defaultVis[colId] = false;
       }
     });
+    if (!hideHeader && typeof localStorage !== 'undefined') {
+      try {
+        const saved = localStorage.getItem(resolvedStorageKey);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            for (const [k, v] of Object.entries(parsed)) {
+              if (typeof v === 'boolean') {
+                defaultVis[k] = v;
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     return defaultVis;
   });
+
+  useEffect(() => {
+    if (hideHeader || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(resolvedStorageKey, JSON.stringify(columnVisibility));
+    } catch {
+      // ignore storage errors
+    }
+  }, [columnVisibility, hideHeader, resolvedStorageKey]);
 
   const [isOpen, setIsOpen] = useState(false);
 
@@ -77,10 +113,12 @@ export function DataTable<TData>({
 
   const isMobile = useIsMobile();
   const [cardsSlotEl, setCardsSlotEl] = useState<HTMLElement | null>(null);
+  const [desktopSlotEl, setDesktopSlotEl] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     setCardsSlotEl(document.getElementById('cards-view-columns-slot'));
-  }, []);
+    setDesktopSlotEl(document.getElementById('desktop-table-columns-slot'));
+  }, [isMobile]);
 
   useEffect(() => {
     const handleOpenColumns = () => setIsOpen(true);
@@ -366,6 +404,7 @@ export function DataTable<TData>({
 
   const hasActionsCol = table.getAllLeafColumns().some((col) => col.id === 'actions');
   const targetSlot = cardsSlotEl || (typeof document !== 'undefined' ? document.getElementById('cards-view-columns-slot') : null);
+  const targetDesktopSlot = desktopSlotEl || (typeof document !== 'undefined' ? document.getElementById('desktop-table-columns-slot') : null);
 
   const mobileColumnsSlot = isMobile && targetSlot && !hideHeader ? (
     createPortal(
@@ -403,9 +442,47 @@ export function DataTable<TData>({
     )
   ) : null;
 
+  const desktopColumnsSlot = !isMobile && targetDesktopSlot && !hideHeader ? (
+    createPortal(
+      <button
+        ref={desktopButtonRef}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setIsOpen(!isOpen);
+        }}
+        className="secondary-button table-header-columns-btn"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '0.35rem',
+          padding: '0.45rem 0.65rem',
+          fontSize: '0.85rem',
+          fontWeight: 500,
+          cursor: 'pointer',
+          border: '1px solid var(--border)',
+          borderRadius: '4px',
+          background: 'var(--bg-surface)',
+          color: 'var(--text)',
+          transition: 'all 0.15s ease',
+          height: '34px',
+          boxSizing: 'border-box',
+          whiteSpace: 'nowrap',
+          flexShrink: 0,
+        }}
+        title={t('toggleColumns')}
+      >
+        <SlidersHorizontal size={14} />
+        <span>{t('columns')}</span>
+      </button>,
+      targetDesktopSlot
+    )
+  ) : null;
+
   return (
     <div className={wrapperClassName}>
       {mobileColumnsSlot}
+      {desktopColumnsSlot}
 
       {!hideHeader && (
         <CellPopover
@@ -473,7 +550,7 @@ export function DataTable<TData>({
                     );
                     const isActions = header.column.id === 'actions';
                     const isLastHeader = headerIndex === headerGroup.headers.length - 1;
-                    const shouldRenderColumnsInTh = !isMobile && (hasActionsCol ? isActions : isLastHeader);
+                    const shouldRenderColumnsInTh = !isMobile && !targetDesktopSlot && (hasActionsCol ? isActions : isLastHeader);
 
                     return (
                       <th
