@@ -174,6 +174,37 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await headerLogo.click();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('main-page')).toBeVisible();
+
+    // 13. Clicking today's food content on Start page navigates to #mealPlan and highlights that date's cell
+    await page.getByTestId('main-page-food-content').click();
+    await page.waitForLoadState('networkidle');
+    expect(page.url()).toContain(`#mealPlan?date=${targetDateStr}`);
+    const highlightedTodayCell = page.getByTestId(`meal-allergens-day-box-${targetDateStr}`);
+    await expect(highlightedTodayCell).toBeVisible();
+    await expect(highlightedTodayCell).toHaveClass(/is-highlighted/);
+    await expect(highlightedTodayCell).toHaveAttribute('data-is-highlighted', 'true');
+
+    // Navigate back to Start page, expand week, and click a week day card -> navigates to #mealPlan and highlights that clicked date's cell
+    await headerLogo.click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('main-page-week-expanded')).toBeVisible();
+    const firstWeekDay = page.locator('[data-testid^="main-page-week-day-"]').first();
+    const weekDayTestId = await firstWeekDay.getAttribute('data-testid');
+    const clickedWeekDate = weekDayTestId!.replace('main-page-week-day-', '');
+    await firstWeekDay.click();
+    await page.waitForLoadState('networkidle');
+    expect(page.url()).toContain(`#mealPlan?date=${clickedWeekDate}`);
+    const highlightedWeekCell = page.getByTestId(`meal-allergens-day-box-${clickedWeekDate}`);
+    await expect(highlightedWeekCell).toBeVisible();
+    await expect(highlightedWeekCell).toHaveClass(/is-highlighted/);
+    await expect(highlightedWeekCell).toHaveAttribute('data-is-highlighted', 'true');
+
+    // Pressing the browser Back button returns to the Start page with the week overview still expanded!
+    await page.goBack();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('main-page')).toBeVisible();
+    await expect(page.getByTestId('main-page-week-expanded')).toBeVisible();
+    await expect(page.getByTestId(`main-page-week-day-${clickedWeekDate}`)).toBeVisible();
   });
 
   test('parents default access: opens main page with first name greeting, no Kochansicht link, and mealplan link visible', async ({ request, page }) => {

@@ -49,6 +49,30 @@ interface DailyMealInfo {
   meal_components: string[];
 }
 
+const MAIN_PAGE_WEEK_EXPANDED_STORAGE_KEY = 'thweb_main_page_week_expanded';
+
+function readPersistedWeekExpanded(): boolean {
+  if (typeof window === 'undefined' || !window.sessionStorage) return false;
+  try {
+    return window.sessionStorage.getItem(MAIN_PAGE_WEEK_EXPANDED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writePersistedWeekExpanded(expanded: boolean): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    if (expanded) {
+      window.sessionStorage.setItem(MAIN_PAGE_WEEK_EXPANDED_STORAGE_KEY, 'true');
+    } else {
+      window.sessionStorage.removeItem(MAIN_PAGE_WEEK_EXPANDED_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const MainPage: React.FC<MainPageProps> = ({
   onNavigate,
   canViewMealPlan = false,
@@ -65,7 +89,7 @@ export const MainPage: React.FC<MainPageProps> = ({
 
   const [mainMealData, setMainMealData] = useState<DailyMealInfo | null>(null);
   const [weekData, setWeekData] = useState<DailyMealInfo[]>([]);
-  const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => readPersistedWeekExpanded());
   const [loading, setLoading] = useState<boolean>(true);
   const [weekLoading, setWeekLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -319,13 +343,17 @@ export const MainPage: React.FC<MainPageProps> = ({
     void fetchMainMeal();
   }, [fetchMainMeal]);
 
-  const toggleExpand = useCallback(() => {
-    const next = !isExpanded;
-    setIsExpanded(next);
-    if (next && weekData.length === 0) {
+  useEffect(() => {
+    if (isExpanded && weekData.length === 0) {
       void fetchWeekData();
     }
   }, [isExpanded, weekData.length, fetchWeekData]);
+
+  const toggleExpand = useCallback(() => {
+    const next = !isExpanded;
+    setIsExpanded(next);
+    writePersistedWeekExpanded(next);
+  }, [isExpanded]);
 
   // Helper to format date display nicely
   const formatDayHeading = (dateStr: string): string => {
@@ -476,11 +504,24 @@ export const MainPage: React.FC<MainPageProps> = ({
       </section>
     ) : null;
 
+  const handleNavigateToMealPlanDate = useCallback(
+    (dateStr: string) => {
+      if (!effectiveCanReadMealAllergens || !dateStr) return;
+      window.location.hash = `mealPlan?date=${encodeURIComponent(dateStr)}`;
+      onNavigate('mealPlan');
+    },
+    [effectiveCanReadMealAllergens, onNavigate]
+  );
+
   const handleSelectUpcomingEvent = useCallback(
     (event: UpcomingEvent) => {
       if (!hasPermission('events.all.read') && event.type === 'cooking_duty') {
         if (effectiveCanReadMealAllergens) {
-          onNavigate('mealPlan');
+          if (event.date) {
+            handleNavigateToMealPlanDate(event.date);
+          } else {
+            onNavigate('mealPlan');
+          }
           return;
         }
         if (canViewMealPlan) {
@@ -495,7 +536,7 @@ export const MainPage: React.FC<MainPageProps> = ({
       window.location.hash = query ? `events?${query}` : 'events';
       onNavigate('events');
     },
-    [canViewMealPlan, effectiveCanReadMealAllergens, hasPermission, onNavigate]
+    [canViewMealPlan, effectiveCanReadMealAllergens, handleNavigateToMealPlanDate, hasPermission, onNavigate]
   );
 
   const upcomingEventsCardElement =
@@ -521,7 +562,27 @@ export const MainPage: React.FC<MainPageProps> = ({
         {loading ? (
           <div className="main-page-loading-skeleton">Wird geladen...</div>
         ) : (
-          <div className="main-page-food-content">
+          <div
+            className={`main-page-food-content ${effectiveCanReadMealAllergens ? 'is-clickable' : ''}`}
+            data-testid="main-page-food-content"
+            role={effectiveCanReadMealAllergens ? 'button' : undefined}
+            tabIndex={effectiveCanReadMealAllergens ? 0 : undefined}
+            onClick={
+              effectiveCanReadMealAllergens
+                ? () => handleNavigateToMealPlanDate(targetMealDateStr)
+                : undefined
+            }
+            onKeyDown={
+              effectiveCanReadMealAllergens
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleNavigateToMealPlanDate(targetMealDateStr);
+                    }
+                  }
+                : undefined
+            }
+          >
             {mainMealData?.meal_components && mainMealData.meal_components.length > 0 ? (
               <ul className="main-page-meal-components-list" data-testid="main-page-meal-components">
                 {mainMealData.meal_components.map((component, idx) => (
@@ -576,8 +637,25 @@ export const MainPage: React.FC<MainPageProps> = ({
                   return (
                     <div
                       key={dayItem.date}
-                      className="main-page-week-day-card"
+                      className={`main-page-week-day-card ${effectiveCanReadMealAllergens ? 'is-clickable' : ''}`}
                       data-testid={`main-page-week-day-${dayItem.date}`}
+                      role={effectiveCanReadMealAllergens ? 'button' : undefined}
+                      tabIndex={effectiveCanReadMealAllergens ? 0 : undefined}
+                      onClick={
+                        effectiveCanReadMealAllergens
+                          ? () => handleNavigateToMealPlanDate(dayItem.date)
+                          : undefined
+                      }
+                      onKeyDown={
+                        effectiveCanReadMealAllergens
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleNavigateToMealPlanDate(dayItem.date);
+                              }
+                            }
+                          : undefined
+                      }
                     >
                       <div className="main-page-week-day-header">
                         <span className="main-page-week-day-name">{dayTitle}</span>

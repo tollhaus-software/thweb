@@ -340,7 +340,8 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
           const showAllergensBadge = hasAllergensEntered(dayData);
           const { dayName, dateStr } = formatDayHeader(dateObj);
           const isMatched = enableSearch && doesDayMatchSearch(dayData, searchQuery);
-          const isActiveJump = activeJumpedDate === dateKey || highlightedDate === dateKey;
+          const isHighlighted = highlightedDate === dateKey;
+          const isActiveJump = activeJumpedDate === dateKey || isHighlighted;
           const isOutsideMonth = !isMobile && dateObj.getMonth() !== selectedYearMonth.month;
           const isToday = dateKey === todayKey;
           const isUserCooking = Boolean(dayData.is_current_user_cooking);
@@ -366,6 +367,7 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
                 isToday ? 'is-today' : '',
                 isUserCooking ? 'is-user-cooking' : '',
                 isNextUserCooking ? 'is-next-user-cooking' : '',
+                isHighlighted ? 'is-highlighted' : '',
                 isMatched ? 'search-match' : '',
                 isActiveJump ? 'search-active-match' : '',
                 isOutsideMonth ? 'outside-month' : '',
@@ -380,6 +382,7 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
               data-is-today={isToday ? 'true' : 'false'}
               data-is-user-cooking={isUserCooking ? 'true' : 'false'}
               data-is-next-user-cooking={isNextUserCooking ? 'true' : 'false'}
+              data-is-highlighted={isHighlighted ? 'true' : 'false'}
               data-search-match={isMatched ? 'true' : 'false'}
               data-search-active-match={isActiveJump ? 'true' : 'false'}
               aria-current={isToday ? 'date' : undefined}

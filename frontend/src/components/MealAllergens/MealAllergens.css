@@ -183,8 +183,35 @@
   box-shadow: inset 0 0 0 2.5px var(--primary);
 }
 
-.meal-allergen-day-box.search-active-match {
-  box-shadow: inset 0 0 0 3px var(--primary-hover);
+.meal-allergen-day-box.search-active-match,
+.meal-allergen-day-box.is-highlighted {
+  box-shadow: inset 0 0 0 3px var(--primary-hover, #1d4ed8);
+}
+
+@keyframes mealDayBoxHighlightPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 0 3px var(--primary, #2563eb);
+    background-color: rgba(37, 99, 235, 0.08);
+  }
+  50% {
+    box-shadow: inset 0 0 0 4px var(--primary, #2563eb);
+    background-color: rgba(37, 99, 235, 0.16);
+  }
+}
+
+.meal-allergen-day-box.is-highlighted {
+  background-color: rgba(37, 99, 235, 0.08);
+  animation: mealDayBoxHighlightPulse 1.1s ease-in-out 3;
+}
+
+:root[data-theme="dark"] .meal-allergen-day-box.is-highlighted {
+  background-color: rgba(138, 180, 248, 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .meal-allergen-day-box.is-highlighted {
+    background-color: rgba(138, 180, 248, 0.14);
+  }
 }
 
 /* Today (Current Day) highlight */
