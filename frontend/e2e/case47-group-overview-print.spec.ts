@@ -103,6 +103,12 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     await expect(printBtn).toHaveAttribute('aria-label', 'Drucken');
     await expect(printBtn).toHaveText('');
 
+    // Verify dark mode contrast on print button (background should use dark surface #292a2d -> rgb(41, 42, 45), not white)
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(printBtn).toHaveCSS('background-color', 'rgb(41, 42, 45)');
+    await expect(printBtn).toHaveCSS('color', 'rgb(232, 234, 237)');
+    await page.emulateMedia({ colorScheme: 'light' });
+
     // 3. When pressing the print button, a menu pops up with option "Gruppenübersicht"
     await printBtn.click();
     const groupOverviewMenuItem = page.locator('[data-testid="print-menu-item-group-overview"]');

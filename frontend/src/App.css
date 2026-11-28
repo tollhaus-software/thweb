@@ -689,6 +689,37 @@ tr.overview-parents-toggle-row td {
   border-radius: 6px;
 }
 
+.print-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.print-toolbar-button:hover,
+.print-toolbar-button:focus-visible {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong, var(--border));
+  color: var(--text-h);
+}
+
+.print-toolbar-button.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background-color: var(--primary-subtle, rgba(37, 99, 235, 0.1));
+}
+
 /* EasyEdit elements styling */
 .easy-edit-inline-wrapper {
   display: flex;
@@ -1499,8 +1530,8 @@ tr.family-group-row td {
     border-radius: 4px !important;
     cursor: pointer !important;
     border: 1px solid var(--border) !important;
-    background: var(--surface, var(--bg-surface, #ffffff)) !important;
-    color: var(--text, #1f2937) !important;
+    background: var(--bg-surface) !important;
+    color: var(--text) !important;
     box-sizing: border-box !important;
     flex-shrink: 0 !important;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;

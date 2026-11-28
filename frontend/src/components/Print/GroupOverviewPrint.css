@@ -15,12 +15,13 @@
 }
 
 .group-print-dialog-container {
-  background: var(--surface, #ffffff);
-  color: var(--text, #1e293b);
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 8px;
   width: 100%;
   max-width: 460px;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow, 0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.2));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -85,11 +86,31 @@
 
 .group-print-dialog-footer {
   padding: 1rem 1.5rem;
-  background: var(--bg-hover, #f8fafc);
+  background: var(--bg-subtle);
   border-top: 1px solid var(--border, #e2e8f0);
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
+}
+
+.group-print-dialog-footer button {
+  padding: 0.5rem 1rem;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.group-print-dialog-footer .secondary-button {
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.group-print-dialog-footer .secondary-button:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong, var(--border));
 }
 
 /* =========================================================

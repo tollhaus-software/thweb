@@ -7122,28 +7122,12 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                         ref={printButtonRef}
                         type="button"
                         onClick={() => setPrintMenuOpen((prev) => !prev)}
-                        className="secondary-button print-toolbar-button"
+                        className={`secondary-button print-toolbar-button ${printMenuOpen ? 'active' : ''}`}
                         data-testid="print-toolbar-button"
                         title={t('print') || 'Drucken'}
                         aria-label={t('print') || 'Drucken'}
                         aria-haspopup="menu"
                         aria-expanded={printMenuOpen}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          height: '34px',
-                          width: '34px',
-                          minWidth: '34px',
-                          padding: 0,
-                          borderRadius: '4px',
-                          cursor: 'pointer',
-                          border: '1px solid var(--border)',
-                          background: 'var(--surface, #ffffff)',
-                          color: 'var(--text, #1f2937)',
-                          boxSizing: 'border-box',
-                          flexShrink: 0,
-                        }}
                       >
                         <Printer size={16} />
                       </button>
@@ -7178,13 +7162,13 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                               fontSize: '0.875rem',
                               border: 'none',
                               background: 'transparent',
-                              color: 'var(--text, #1e293b)',
+                              color: 'var(--text)',
                               cursor: 'pointer',
                               textAlign: 'left',
-                              borderRadius: '2px',
+                              borderRadius: '4px',
                             }}
                             onMouseEnter={(e) => {
-                              e.currentTarget.style.backgroundColor = 'var(--bg-hover, rgba(0, 0, 0, 0.04))';
+                              e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
                             }}
                             onMouseLeave={(e) => {
                               e.currentTarget.style.backgroundColor = 'transparent';
