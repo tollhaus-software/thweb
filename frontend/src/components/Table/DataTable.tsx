@@ -12,12 +12,15 @@ import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { SlidersHorizontal, Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import { t } from '../../utils/i18n';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
 import { CellPopover } from './CellPopover';
+import { TableSkeletonBody } from '../Skeleton/Skeleton';
 import { isFamilyFormer } from '../../utils/family';
 
 interface DataTableProps<TData> {
   data: TData[];
   columns: ColumnDef<TData, any>[];
+  loading?: boolean;
   getSubRows?: (row: TData) => any[] | undefined;
   onAddRow?: (familyId: string, familyName: string) => void;
   onAddChild?: (familyId: string, familyName: string) => void;
@@ -41,6 +44,7 @@ interface DataTableProps<TData> {
 export function DataTable<TData>({
   data,
   columns,
+  loading = false,
   getSubRows,
   onAddRow,
   onAddChild,
@@ -112,6 +116,7 @@ export function DataTable<TData>({
   const mobileButtonRef = useRef<HTMLButtonElement>(null);
 
   const isMobile = useIsMobile();
+  const showTableSkeleton = useDelayedLoading(Boolean(loading && data.length === 0), { delayMs: 140 });
   const [cardsSlotEl, setCardsSlotEl] = useState<HTMLElement | null>(null);
   const [desktopSlotEl, setDesktopSlotEl] = useState<HTMLElement | null>(null);
 
@@ -614,6 +619,16 @@ export function DataTable<TData>({
             </thead>
           )}
           {(() => {
+            if (showTableSkeleton) {
+              return (
+                <TableSkeletonBody
+                  columnCount={table.getVisibleLeafColumns().length}
+                  rowCount={7}
+                  grouped={Boolean(getSubRows)}
+                />
+              );
+            }
+
             if (familyCardMode === 'family' || familyCardMode === 'caregiver') {
               const topRows = table.getRowModel().rows.filter((r) => r.depth === 0);
               return topRows.map((familyRow, familyIndex) => {

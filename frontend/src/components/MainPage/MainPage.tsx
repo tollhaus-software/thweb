@@ -29,6 +29,9 @@ import {
   getWeekDays,
   parseDateKey,
 } from '../../utils/mealPlan';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { MainPageFoodSkeleton, MainPageCardSkeleton, SkeletonBlock } from '../Skeleton/Skeleton';
 import './MainPage.css';
 
 export interface MainPageProps {
@@ -87,86 +90,9 @@ export const MainPage: React.FC<MainPageProps> = ({
   const { user, token, hasPermission } = useAuth();
   const isSingleColumn = useIsMobile(1024);
 
-  const [mainMealData, setMainMealData] = useState<DailyMealInfo | null>(null);
-  const [weekData, setWeekData] = useState<DailyMealInfo[]>([]);
-  const [isExpanded, setIsExpanded] = useState<boolean>(() => readPersistedWeekExpanded());
-  const [loading, setLoading] = useState<boolean>(true);
-  const [weekLoading, setWeekLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hygieneStatus, setHygieneStatus] = useState<any>(null);
-  const [certModalOpen, setCertModalOpen] = useState(false);
-  const [upcomingEvents, setUpcomingEvents] = useState<UpcomingEvent[]>([]);
-
-  const hygieneMessage = getHygieneMessage(hygieneStatus);
-  const canAccessHygieneSelf = hasPermission('hygiene.infektionsschutz.self');
-
-  const fetchHygieneStatus = useCallback(async () => {
-    if (!canAccessHygieneSelf) return;
-    try {
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const res = await fetch('/api/hygiene/my-status', { headers });
-      if (res.ok) {
-        const data = await res.json();
-        setHygieneStatus(data);
-      }
-    } catch (err) {
-      console.error('Error fetching hygiene status:', err);
-    }
-  }, [canAccessHygieneSelf, token]);
-
-  useEffect(() => {
-    void fetchHygieneStatus();
-  }, [fetchHygieneStatus]);
-
   // Determine today date string (in local time)
   const todayDateStr = useMemo(() => todayDate || formatDateKey(new Date()), [todayDate]);
   const todayObj = useMemo(() => parseDateKey(todayDateStr), [todayDateStr]);
-
-  const fetchUpcomingEvents = useCallback(async () => {
-    if (isKioskMode() || !user) {
-      setUpcomingEvents([]);
-      return;
-    }
-    try {
-      const headers: Record<string, string> = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const res = await fetch(`/api/me/upcoming-events?date=${encodeURIComponent(todayDateStr)}`, {
-        headers,
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUpcomingEvents(Array.isArray(data.events) ? data.events : []);
-      } else {
-        setUpcomingEvents([]);
-      }
-    } catch (err) {
-      console.error('Error fetching upcoming events:', err);
-    }
-  }, [
-    token,
-    todayDateStr,
-    user,
-  ]);
-
-  useEffect(() => {
-    void fetchUpcomingEvents();
-  }, [fetchUpcomingEvents]);
-
-  const handleRealtimeMessage = useCallback(
-    (msg: RealtimeMessage) => {
-      if (msg.type === 'CALENDAR_EVENTS_UPDATED' || msg.type === 'DATA_REFRESH') {
-        void fetchUpcomingEvents();
-      }
-    },
-    [fetchUpcomingEvents]
-  );
-
-  useRealtime(handleRealtimeMessage);
 
   // Day of week: 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
   const dayOfWeek = useMemo(() => todayObj.getDay(), [todayObj]);
@@ -204,6 +130,110 @@ export const MainPage: React.FC<MainPageProps> = ({
     return allWeek.filter((d) => formatDateKey(d) > todayDateStr);
   }, [isFridayOrWeekend, dayOfWeek, todayObj, todayDateStr]);
 
+  const mainMealCacheKey = `mainpage:meal:${targetMealDateStr}:${canUseDashboard ? 'dash' : 'plan'}`;
+  const upcomingEventsCacheKey = `/api/me/upcoming-events?date=${encodeURIComponent(todayDateStr)}`;
+  const hygieneCacheKey = '/api/hygiene/my-status';
+  const weekCacheKey = `mainpage:week:${weekDaysToShow.map((d) => formatDateKey(d)).join(',')}:${canUseDashboard ? 'dash' : 'plan'}`;
+
+  const canAccessHygieneSelf = hasPermission('hygiene.infektionsschutz.self');
+
+  const [mainMealData, setMainMealData] = useState<DailyMealInfo | null>(
+    () => getCachedData<DailyMealInfo>(mainMealCacheKey) || null
+  );
+  const [weekData, setWeekData] = useState<DailyMealInfo[]>(
+    () => getCachedData<DailyMealInfo[]>(weekCacheKey) || []
+  );
+  const [isExpanded, setIsExpanded] = useState<boolean>(() => readPersistedWeekExpanded());
+  const [loading, setLoading] = useState<boolean>(() => !hasCachedData(mainMealCacheKey));
+  const [weekLoading, setWeekLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hygieneStatus, setHygieneStatus] = useState<any>(
+    () => getCachedData<any>(hygieneCacheKey) || null
+  );
+  const [certModalOpen, setCertModalOpen] = useState(false);
+  const [upcomingEvents, setUpcomingEvents] = useState<UpcomingEvent[]>(
+    () => getCachedData<UpcomingEvent[]>(upcomingEventsCacheKey) || []
+  );
+  const [initialReady, setInitialReady] = useState<boolean>(() =>
+    hasCachedData(mainMealCacheKey) &&
+    (isKioskMode() || !user || hasCachedData(upcomingEventsCacheKey)) &&
+    (!canAccessHygieneSelf || hasCachedData(hygieneCacheKey))
+  );
+
+  const showInitialSkeleton = useDelayedLoading(!initialReady, { delayMs: 120 });
+  const showFoodLoading = useDelayedLoading(loading && !mainMealData, { delayMs: 120 });
+  const showWeekLoading = useDelayedLoading(weekLoading && weekData.length === 0, { delayMs: 120 });
+
+  const hygieneMessage = getHygieneMessage(hygieneStatus);
+
+  const fetchHygieneStatus = useCallback(async () => {
+    if (!canAccessHygieneSelf) return;
+    try {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const data = await fetchWithSWR(
+        hygieneCacheKey,
+        async () => {
+          const res = await fetch('/api/hygiene/my-status', { headers });
+          if (!res.ok) return null;
+          return res.json();
+        },
+        { forceRefresh: true }
+      );
+      if (data) {
+        setHygieneStatus(data);
+      }
+    } catch (err) {
+      console.error('Error fetching hygiene status:', err);
+    }
+  }, [canAccessHygieneSelf, token]);
+
+  const fetchUpcomingEvents = useCallback(async () => {
+    if (isKioskMode() || !user) {
+      setUpcomingEvents([]);
+      return;
+    }
+    try {
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const events = await fetchWithSWR(
+        upcomingEventsCacheKey,
+        async () => {
+          const res = await fetch(`/api/me/upcoming-events?date=${encodeURIComponent(todayDateStr)}`, {
+            headers,
+          });
+          if (!res.ok) return [];
+          const data = await res.json();
+          return Array.isArray(data.events) ? (data.events as UpcomingEvent[]) : [];
+        },
+        { forceRefresh: true }
+      );
+      setUpcomingEvents(events);
+    } catch (err) {
+      console.error('Error fetching upcoming events:', err);
+    }
+  }, [
+    token,
+    todayDateStr,
+    upcomingEventsCacheKey,
+    user,
+  ]);
+
+  const handleRealtimeMessage = useCallback(
+    (msg: RealtimeMessage) => {
+      if (msg.type === 'CALENDAR_EVENTS_UPDATED' || msg.type === 'DATA_REFRESH') {
+        void fetchUpcomingEvents();
+      }
+    },
+    [fetchUpcomingEvents]
+  );
+
+  useRealtime(handleRealtimeMessage);
+
   // Main Food box title: "Essen am Montag" on Sat/Sun, else "Essen heute"
   const foodCardTitle = useMemo(() => {
     if (isWeekend) {
@@ -233,7 +263,9 @@ export const MainPage: React.FC<MainPageProps> = ({
 
   // Fetch target meal & cook data
   const fetchMainMeal = useCallback(async () => {
-    setLoading(true);
+    if (!hasCachedData(mainMealCacheKey)) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const headers: Record<string, string> = {};
@@ -241,94 +273,109 @@ export const MainPage: React.FC<MainPageProps> = ({
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      let whoIsCooking = '';
-      let components: string[] = [];
+      const result = await fetchWithSWR<DailyMealInfo>(
+        mainMealCacheKey,
+        async () => {
+          let whoIsCooking = '';
+          let components: string[] = [];
 
-      // If user can use dashboard, /api/dashboard/daily-brief provides rich data
-      if (canUseDashboard) {
-        try {
-          const res = await fetch(`/api/dashboard/daily-brief?date=${encodeURIComponent(targetMealDateStr)}`, {
-            headers,
-          });
-          if (res.ok) {
-            const data = await res.json();
-            whoIsCooking = data.who_is_cooking || '';
-            if (data.allergen_meal_components && data.allergen_meal_components.length > 0) {
-              components = data.allergen_meal_components.map((c: { name: string }) => c.name);
-            } else if (data.meal_components && data.meal_components.length > 0) {
-              components = data.meal_components;
+          // If user can use dashboard, /api/dashboard/daily-brief provides rich data
+          if (canUseDashboard) {
+            try {
+              const res = await fetch(`/api/dashboard/daily-brief?date=${encodeURIComponent(targetMealDateStr)}`, {
+                headers,
+              });
+              if (res.ok) {
+                const data = await res.json();
+                whoIsCooking = data.who_is_cooking || '';
+                if (data.allergen_meal_components && data.allergen_meal_components.length > 0) {
+                  components = data.allergen_meal_components.map((c: { name: string }) => c.name);
+                } else if (data.meal_components && data.meal_components.length > 0) {
+                  components = data.meal_components;
+                }
+              }
+            } catch {
+              // fallback to mealplan below
             }
           }
-        } catch {
-          // fallback to mealplan below
-        }
-      }
 
-      // If whoIsCooking or components were not retrieved, try /api/mealplan
-      if (!whoIsCooking && components.length === 0) {
-        const res = await fetch(`/api/mealplan?date=${encodeURIComponent(targetMealDateStr)}`, { headers });
-        if (res.ok) {
-          const data = await res.json();
-          whoIsCooking = data.who_is_cooking || '';
-          components = data.meal_components || [];
-        }
-      }
+          // If whoIsCooking or components were not retrieved, try /api/mealplan
+          if (!whoIsCooking && components.length === 0) {
+            const res = await fetch(`/api/mealplan?date=${encodeURIComponent(targetMealDateStr)}`, { headers });
+            if (res.ok) {
+              const data = await res.json();
+              whoIsCooking = data.who_is_cooking || '';
+              components = data.meal_components || [];
+            }
+          }
 
-      setMainMealData({
-        date: targetMealDateStr,
-        who_is_cooking: whoIsCooking,
-        meal_components: components,
-      });
+          return {
+            date: targetMealDateStr,
+            who_is_cooking: whoIsCooking,
+            meal_components: components,
+          };
+        },
+        { forceRefresh: true }
+      );
+
+      setMainMealData(result);
     } catch (err: unknown) {
       console.error('Error fetching main meal info:', err);
       setError(err instanceof Error ? err.message : 'Fehler beim Laden des Tagesplans');
     } finally {
       setLoading(false);
     }
-  }, [targetMealDateStr, token, canUseDashboard]);
+  }, [targetMealDateStr, token, canUseDashboard, mainMealCacheKey]);
 
   // Fetch week data
   const fetchWeekData = useCallback(async () => {
     if (weekDaysToShow.length === 0) return;
-    setWeekLoading(true);
+    if (!hasCachedData(weekCacheKey)) {
+      setWeekLoading(true);
+    }
     try {
       const headers: Record<string, string> = {};
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const results = await Promise.all(
-        weekDaysToShow.map(async (dayDate) => {
-          const dateStr = formatDateKey(dayDate);
-          let whoIsCooking = '';
-          let components: string[] = [];
+      const results = await fetchWithSWR<DailyMealInfo[]>(
+        weekCacheKey,
+        async () =>
+          Promise.all(
+            weekDaysToShow.map(async (dayDate) => {
+              const dateStr = formatDateKey(dayDate);
+              let whoIsCooking = '';
+              let components: string[] = [];
 
-          try {
-            const res = await fetch(`/api/mealplan?date=${encodeURIComponent(dateStr)}`, { headers });
-            if (res.ok) {
-              const data = await res.json();
-              whoIsCooking = data.who_is_cooking || '';
-              components = data.meal_components || [];
-            } else if (canUseDashboard) {
-              const dRes = await fetch(`/api/dashboard/daily-brief?date=${encodeURIComponent(dateStr)}`, {
-                headers,
-              });
-              if (dRes.ok) {
-                const dData = await dRes.json();
-                whoIsCooking = dData.who_is_cooking || '';
-                components = dData.meal_components || [];
+              try {
+                const res = await fetch(`/api/mealplan?date=${encodeURIComponent(dateStr)}`, { headers });
+                if (res.ok) {
+                  const data = await res.json();
+                  whoIsCooking = data.who_is_cooking || '';
+                  components = data.meal_components || [];
+                } else if (canUseDashboard) {
+                  const dRes = await fetch(`/api/dashboard/daily-brief?date=${encodeURIComponent(dateStr)}`, {
+                    headers,
+                  });
+                  if (dRes.ok) {
+                    const dData = await dRes.json();
+                    whoIsCooking = dData.who_is_cooking || '';
+                    components = dData.meal_components || [];
+                  }
+                }
+              } catch {
+                // keep empty
               }
-            }
-          } catch {
-            // keep empty
-          }
 
-          return {
-            date: dateStr,
-            who_is_cooking: whoIsCooking,
-            meal_components: components,
-          };
-        })
+              return {
+                date: dateStr,
+                who_is_cooking: whoIsCooking,
+                meal_components: components,
+              };
+            })
+          ),
+        { forceRefresh: true }
       );
 
       setWeekData(results);
@@ -337,11 +384,27 @@ export const MainPage: React.FC<MainPageProps> = ({
     } finally {
       setWeekLoading(false);
     }
-  }, [weekDaysToShow, token, canUseDashboard]);
+  }, [weekDaysToShow, token, canUseDashboard, weekCacheKey]);
 
+  // Coordinated initial data barrier: fetch hygiene, upcoming events, and main meal in parallel
+  // so all cards mount together without column jumping or progressive push-down.
   useEffect(() => {
-    void fetchMainMeal();
-  }, [fetchMainMeal]);
+    let ignore = false;
+    const runCoordinatedLoad = async () => {
+      await Promise.allSettled([
+        fetchHygieneStatus(),
+        fetchUpcomingEvents(),
+        fetchMainMeal(),
+      ]);
+      if (!ignore) {
+        setInitialReady(true);
+      }
+    };
+    void runCoordinatedLoad();
+    return () => {
+      ignore = true;
+    };
+  }, [fetchHygieneStatus, fetchUpcomingEvents, fetchMainMeal]);
 
   useEffect(() => {
     if (isExpanded && weekData.length === 0) {
@@ -559,8 +622,8 @@ export const MainPage: React.FC<MainPageProps> = ({
         </h2>
       </div>
       <div className="main-page-card-body">
-        {loading ? (
-          <div className="main-page-loading-skeleton">Wird geladen...</div>
+        {loading && !mainMealData ? (
+          showFoodLoading ? <MainPageFoodSkeleton /> : <div style={{ minHeight: '84px' }} />
         ) : (
           <div
             className={`main-page-food-content ${effectiveCanReadMealAllergens ? 'is-clickable' : ''}`}
@@ -624,8 +687,27 @@ export const MainPage: React.FC<MainPageProps> = ({
           <div className="main-page-week-expanded-content" data-testid="main-page-week-expanded">
             <h3 className="main-page-week-title">{weekSectionTitle}</h3>
 
-            {weekLoading ? (
-              <div className="main-page-loading-week">Wochentage werden geladen...</div>
+            {weekLoading && weekData.length === 0 ? (
+              showWeekLoading ? (
+                <div className="main-page-week-cards-grid" aria-busy="true">
+                  {weekDaysToShow.map((d) => {
+                    const ds = formatDateKey(d);
+                    return (
+                      <div key={ds} className="main-page-week-day-card" style={{ minHeight: '88px' }}>
+                        <div className="main-page-week-day-header">
+                          <SkeletonBlock width="45%" height={15} />
+                        </div>
+                        <div className="main-page-week-day-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.4rem' }}>
+                          <SkeletonBlock width="70%" height={13} />
+                          <SkeletonBlock width="38%" height={12} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ minHeight: '160px' }} />
+              )
             ) : weekData.length > 0 ? (
               <div className="main-page-week-cards-grid">
                 {weekData.map((dayItem) => {
@@ -790,7 +872,25 @@ export const MainPage: React.FC<MainPageProps> = ({
       <PwaInstallCard />
 
       {/* Independent two-column card stacks on desktop; single ordered stack on tablet/mobile */}
-      {!isSingleColumn && visibleDesktopCards.length > 1 ? (
+      {!initialReady ? (
+        showInitialSkeleton ? (
+          !isSingleColumn ? (
+            <div className="main-page-cards-grid main-page-cards-two-col" data-testid="main-page-cards-grid">
+              <div className="main-page-cards-column" data-testid="main-page-cards-col-left">
+                <MainPageCardSkeleton lines={3} minHeight={210} />
+              </div>
+              <div className="main-page-cards-column" data-testid="main-page-cards-col-right">
+                {quickStartCardElement || <MainPageCardSkeleton lines={4} minHeight={210} />}
+              </div>
+            </div>
+          ) : (
+            <div className="main-page-cards-grid main-page-cards-single-col" data-testid="main-page-cards-grid">
+              <MainPageCardSkeleton lines={3} minHeight={210} />
+              {quickStartCardElement}
+            </div>
+          )
+        ) : null
+      ) : !isSingleColumn && visibleDesktopCards.length > 1 ? (
         <div className="main-page-cards-grid main-page-cards-two-col" data-testid="main-page-cards-grid">
           <div className="main-page-cards-column" data-testid="main-page-cards-col-left">
             {visibleDesktopCards.filter((_, idx) => idx % 2 === 0)}

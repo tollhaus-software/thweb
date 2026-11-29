@@ -24,6 +24,7 @@ const EasyEditComponent = EasyEdit;
 export interface ParentsTabProps {
   data: any[];
   families: Family[];
+  loading?: boolean;
   canWriteParents: boolean;
   canWriteJobs: boolean;
   canWriteFamilies: boolean;
@@ -63,6 +64,7 @@ export interface ParentsTabProps {
 export const ParentsTab: React.FC<ParentsTabProps> = ({
   data,
   families,
+  loading = false,
   canWriteParents,
   canWriteJobs,
   canWriteFamilies,
@@ -422,6 +424,7 @@ export const ParentsTab: React.FC<ParentsTabProps> = ({
       key="parents"
       className="card-table parents-table"
       data={data}
+      loading={loading}
       columns={parentColumns}
       getSubRows={(row: any) => row.parents}
       onAddParent={onAddParent}

@@ -31,10 +31,38 @@
   box-shadow: var(--shadow);
 }
 
+.meal-allergens-controls-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
 .meal-allergens-selector {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+}
+
+.meal-allergens-today-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 34px;
+  padding: 0 0.8rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.meal-allergens-today-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
 }
 
 .meal-allergens-nav-arrow {
@@ -183,38 +211,15 @@
   box-shadow: inset 0 0 0 2.5px var(--primary);
 }
 
-.meal-allergen-day-box.search-active-match,
-.meal-allergen-day-box.is-highlighted {
+.meal-allergen-day-box.search-active-match {
   box-shadow: inset 0 0 0 3px var(--primary-hover, #1d4ed8);
 }
 
-@keyframes mealDayBoxHighlightPulse {
-  0%, 100% {
-    box-shadow: inset 0 0 0 3px var(--primary, #2563eb);
-    background-color: rgba(37, 99, 235, 0.08);
-  }
-  50% {
-    box-shadow: inset 0 0 0 4px var(--primary, #2563eb);
-    background-color: rgba(37, 99, 235, 0.16);
-  }
+/* Today (Current Day) highlight - matches #events UI pattern */
+.meal-allergens-grid:not(.mobile-week-stack) .meal-allergen-day-box.is-today {
+  box-shadow: inset 0 0 0 2px var(--primary, #2563eb);
 }
 
-.meal-allergen-day-box.is-highlighted {
-  background-color: rgba(37, 99, 235, 0.08);
-  animation: mealDayBoxHighlightPulse 1.1s ease-in-out 3;
-}
-
-:root[data-theme="dark"] .meal-allergen-day-box.is-highlighted {
-  background-color: rgba(138, 180, 248, 0.14);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .meal-allergen-day-box.is-highlighted {
-    background-color: rgba(138, 180, 248, 0.14);
-  }
-}
-
-/* Today (Current Day) highlight */
 .meal-allergen-day-box.is-today .meal-allergen-day-date {
   color: var(--primary, #2563eb);
   font-weight: 800;
@@ -234,6 +239,11 @@
   font-weight: 700;
 }
 
+.meal-allergens-grid:not(.mobile-week-stack) .meal-allergen-day-box.is-today.is-user-cooking,
+.meal-allergens-grid:not(.mobile-week-stack) .meal-allergen-day-box.is-today.is-user-cooking:hover {
+  box-shadow: inset 0 0 0 2px var(--primary, #2563eb);
+}
+
 /* Signed-in user's NEXT cooking duty highlight */
 .meal-allergen-day-box.is-next-user-cooking {
   box-shadow: inset 0 0 0 2.5px var(--primary, #2563eb);
@@ -251,6 +261,74 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .meal-allergen-day-box.is-next-user-cooking {
     background-color: rgba(138, 180, 248, 0.08);
+  }
+}
+
+/* Jumped-to day highlight: flashes twice and quickly fades out (placed after cooking highlights so it always takes precedence) */
+@keyframes mealDayBoxHighlightPulse {
+  0% {
+    box-shadow: inset 0 0 0 0px transparent;
+    background-color: var(--bg-surface);
+  }
+  20% {
+    box-shadow: inset 0 0 0 4px var(--primary, #2563eb);
+    background-color: rgba(37, 99, 235, 0.22);
+  }
+  42% {
+    box-shadow: inset 0 0 0 2px var(--primary, #2563eb);
+    background-color: rgba(37, 99, 235, 0.05);
+  }
+  66% {
+    box-shadow: inset 0 0 0 4px var(--primary, #2563eb);
+    background-color: rgba(37, 99, 235, 0.22);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0px transparent;
+    background-color: var(--bg-surface);
+  }
+}
+
+@keyframes mealDayBoxHighlightPulseDark {
+  0% {
+    box-shadow: inset 0 0 0 0px transparent;
+    background-color: var(--bg-surface);
+  }
+  20% {
+    box-shadow: inset 0 0 0 4px var(--primary, #8ab4f8);
+    background-color: rgba(138, 180, 248, 0.24);
+  }
+  42% {
+    box-shadow: inset 0 0 0 2px var(--primary, #8ab4f8);
+    background-color: rgba(138, 180, 248, 0.06);
+  }
+  66% {
+    box-shadow: inset 0 0 0 4px var(--primary, #8ab4f8);
+    background-color: rgba(138, 180, 248, 0.24);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0px transparent;
+    background-color: var(--bg-surface);
+  }
+}
+
+.meal-allergen-day-box.is-highlighted,
+.meal-allergen-day-box.is-highlighted:hover {
+  box-shadow: inset 0 0 0 3px var(--primary-hover, #1d4ed8);
+  background-color: rgba(37, 99, 235, 0.08);
+  animation: mealDayBoxHighlightPulse 1.3s ease-in-out 1 forwards;
+}
+
+:root[data-theme="dark"] .meal-allergen-day-box.is-highlighted,
+:root[data-theme="dark"] .meal-allergen-day-box.is-highlighted:hover {
+  background-color: rgba(138, 180, 248, 0.14);
+  animation-name: mealDayBoxHighlightPulseDark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .meal-allergen-day-box.is-highlighted,
+  :root:not([data-theme="light"]) .meal-allergen-day-box.is-highlighted:hover {
+    background-color: rgba(138, 180, 248, 0.14);
+    animation-name: mealDayBoxHighlightPulseDark;
   }
 }
 

@@ -17,12 +17,14 @@ export interface CategoryLandingPageProps {
   perms: UserPermissionsContext;
   activeTab: TabId | string;
   onSelectTab: (tabId: TabId) => void;
+  onPrefetchTab?: (tabId: TabId | string) => void;
 }
 
 export const CategoryLandingPage: React.FC<CategoryLandingPageProps> = ({
   category,
   perms,
   onSelectTab,
+  onPrefetchTab,
 }) => {
   const visibleItems = getVisibleSubTabsForCategory(category.id, perms);
   const CategoryIcon = category.icon;
@@ -57,6 +59,7 @@ export const CategoryLandingPage: React.FC<CategoryLandingPageProps> = ({
               role="listitem"
               aria-label={item.accessibleName || itemTitle}
               onClick={() => onSelectTab(item.id)}
+              onMouseEnter={() => onPrefetchTab?.(item.id)}
             >
               <div className="category-card-icon-wrap">
                 <ItemIcon size={22} className="category-card-icon" />

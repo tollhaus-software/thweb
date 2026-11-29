@@ -12,6 +12,9 @@ import {
 import { t, formatDisplayDate } from '../../utils/i18n';
 import { HygieneCertificationModal } from './HygieneCertificationModal';
 import { getHygieneMessage } from '../../utils/hygieneMessage';
+import { fetchWithSWR, getCachedData } from '../../utils/dataCache';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { MainPageCardSkeleton } from '../Skeleton/Skeleton';
 import './PersonalHygieneTab.css';
 
 interface HygieneStatusData {
@@ -37,24 +40,35 @@ export interface PersonalHygieneTabProps {
 }
 
 export const PersonalHygieneTab: React.FC<PersonalHygieneTabProps> = ({ onRefreshParentData }) => {
-  const [status, setStatus] = useState<HygieneStatusData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<HygieneStatusData | null>(
+    () => getCachedData<HygieneStatusData>('/api/hygiene/my-status') || null
+  );
+  const [loading, setLoading] = useState(() => !status);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const showDelayedLoading = useDelayedLoading(loading && !status, { delayMs: 140 });
 
   const fetchStatus = useCallback(async () => {
-    setLoading(true);
+    if (!getCachedData('/api/hygiene/my-status')) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const token = localStorage.getItem('token');
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch('/api/hygiene/my-status', { headers });
-      if (!res.ok) {
-        throw new Error(`Fehler beim Laden des Status (${res.status})`);
-      }
-      const data = await res.json();
+      const data = await fetchWithSWR<HygieneStatusData>(
+        '/api/hygiene/my-status',
+        async () => {
+          const res = await fetch('/api/hygiene/my-status', { headers });
+          if (!res.ok) {
+            throw new Error(`Fehler beim Laden des Status (${res.status})`);
+          }
+          return res.json();
+        },
+        { forceRefresh: true }
+      );
       setStatus(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Fehler beim Laden des Hygiene-Status');
@@ -74,13 +88,10 @@ export const PersonalHygieneTab: React.FC<PersonalHygieneTabProps> = ({ onRefres
     }
   };
 
-  if (loading) {
+  if (loading && !status) {
     return (
       <div className="personal-hygiene-container" data-testid="personal-hygiene-loading">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-muted)' }}>
-          <RefreshCw size={18} className="spin" />
-          <span>Lade Hygiene-Informationen...</span>
-        </div>
+        {showDelayedLoading ? <MainPageCardSkeleton lines={4} minHeight={180} /> : null}
       </div>
     );
   }

@@ -1,5 +1,9 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { type MealAllergenDay, createEmptyMealAllergenDay } from '../../utils/mealAllergens';
+import {
+  type MealAllergenDay,
+  createEmptyMealAllergenDay,
+  getEffectiveTodayForMealCalendar,
+} from '../../utils/mealAllergens';
 import { parseDateKey, formatDateKey } from '../../utils/mealPlan';
 import { useRealtime, type RealtimeMessage } from '../../hooks/useRealtime';
 import { MealAllergensCalendarView } from './MealAllergensCalendarView';
@@ -38,7 +42,7 @@ export const MealAllergensTab: React.FC = () => {
   const [overviewAnchorDate, setOverviewAnchorDate] = useState<Date>(() => {
     const { date } = parseMealAllergensHashParams();
     const parsed = parseValidDateParam(date);
-    return parsed || new Date();
+    return parsed || getEffectiveTodayForMealCalendar();
   });
   const [highlightedDate, setHighlightedDate] = useState<string | null>(() => {
     const { date } = parseMealAllergensHashParams();
@@ -48,14 +52,28 @@ export const MealAllergensTab: React.FC = () => {
 
   useEffect(() => {
     const handleHashChange = () => {
+      if (typeof window !== 'undefined') {
+        const raw = window.location.hash.replace(/^#/, '');
+        const base = raw.split('?')[0];
+        if (base !== 'mealPlan' && base !== 'mealAllergens') {
+          return;
+        }
+      }
       const { date, open } = parseMealAllergensHashParams();
       const parsed = parseValidDateParam(date);
       if (parsed && date) {
         setOverviewAnchorDate(parsed);
-        setHighlightedDate(date);
         if (open) {
-          setSelectedDay(createEmptyMealAllergenDay(date));
+          setHighlightedDate(null);
+          setSelectedDay((prev) => (prev?.date === date ? prev : createEmptyMealAllergenDay(date)));
+        } else {
+          setSelectedDay(null);
+          setHighlightedDate(date);
         }
+      } else {
+        setSelectedDay(null);
+        setHighlightedDate(null);
+        setOverviewAnchorDate(getEffectiveTodayForMealCalendar());
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -66,7 +84,7 @@ export const MealAllergensTab: React.FC = () => {
     if (!highlightedDate || selectedDay) return;
     const timer = setTimeout(() => {
       setHighlightedDate(null);
-    }, 4500);
+    }, 1300);
     return () => clearTimeout(timer);
   }, [highlightedDate, selectedDay]);
 
@@ -81,6 +99,12 @@ export const MealAllergensTab: React.FC = () => {
   const handleSelectDay = useCallback((day: MealAllergenDay) => {
     setOverviewAnchorDate(parseDateKey(day.date));
     setSelectedDay(day);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#mealPlan?date=${encodeURIComponent(day.date)}&open=1`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
   }, []);
 
   const handleBack = useCallback(() => {

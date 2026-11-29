@@ -12,14 +12,20 @@ import {
 import { MealPlanSheet } from './MealPlanSheet';
 import { t } from '../../utils/i18n';
 import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
 import './MealPlan.css';
 
 export const MealPlanTab: React.FC = () => {
   const { token } = useAuth();
   const [selectedMonday, setSelectedMonday] = useState<Date>(() => getDefaultMealPlanMonday());
-  const [daysData, setDaysData] = useState<DayMealData[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const weekCacheKey = `mealplan:week:${formatDateKey(selectedMonday)}`;
+  const [daysData, setDaysData] = useState<DayMealData[]>(
+    () => getCachedData<DayMealData[]>(weekCacheKey) || []
+  );
+  const [loading, setLoading] = useState<boolean>(() => !hasCachedData(weekCacheKey));
   const [error, setError] = useState<string | null>(null);
+  const showDelayedLoading = useDelayedLoading(loading && daysData.length === 0, { delayMs: 140 });
 
   const { week: weekNo } = getISOWeekNumber(selectedMonday);
   const weekRangeStr = formatWeekRange(selectedMonday);
@@ -47,9 +53,16 @@ export const MealPlanTab: React.FC = () => {
 
   useEffect(() => {
     let ignore = false;
+    const cached = getCachedData<DayMealData[]>(weekCacheKey);
+    if (cached) {
+      setDaysData(cached);
+      setLoading(false);
+    } else {
+      setDaysData([]);
+      setLoading(true);
+    }
 
     const fetchWeekMeals = async () => {
-      setLoading(true);
       setError(null);
       try {
         const days = getWeekDays(selectedMonday);
@@ -58,20 +71,25 @@ export const MealPlanTab: React.FC = () => {
           headers['Authorization'] = `Bearer ${token}`;
         }
 
-        const results = await Promise.all(
-          days.map(async (dayDate) => {
-            const dateStr = formatDateKey(dayDate);
-            const res = await fetch(`/api/mealplan?date=${encodeURIComponent(dateStr)}`, { headers });
-            if (!res.ok) {
-              throw new Error(`Failed to fetch meal plan (${res.status} ${res.statusText})`);
-            }
-            const data = await res.json();
-            return {
-              date: dateStr,
-              who_is_cooking: data.who_is_cooking || '',
-              meal_components: data.meal_components || [],
-            };
-          })
+        const results = await fetchWithSWR<DayMealData[]>(
+          weekCacheKey,
+          async () =>
+            Promise.all(
+              days.map(async (dayDate) => {
+                const dateStr = formatDateKey(dayDate);
+                const res = await fetch(`/api/mealplan?date=${encodeURIComponent(dateStr)}`, { headers });
+                if (!res.ok) {
+                  throw new Error(`Failed to fetch meal plan (${res.status} ${res.statusText})`);
+                }
+                const data = await res.json();
+                return {
+                  date: dateStr,
+                  who_is_cooking: data.who_is_cooking || '',
+                  meal_components: data.meal_components || [],
+                };
+              })
+            ),
+          { forceRefresh: true }
         );
 
         if (!ignore) {
@@ -87,12 +105,12 @@ export const MealPlanTab: React.FC = () => {
       }
     };
 
-    fetchWeekMeals();
+    void fetchWeekMeals();
 
     return () => {
       ignore = true;
     };
-  }, [selectedMonday, token]);
+  }, [selectedMonday, token, weekCacheKey]);
 
   return (
     <div className="meal-plan-container" data-testid="meal-plan-tab">
@@ -148,7 +166,7 @@ export const MealPlanTab: React.FC = () => {
       <MealPlanSheet
         mondayDate={selectedMonday}
         daysData={daysData}
-        loading={loading}
+        loading={showDelayedLoading}
         error={error}
       />
     </div>

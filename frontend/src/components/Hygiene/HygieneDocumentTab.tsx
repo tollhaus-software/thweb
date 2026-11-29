@@ -10,6 +10,9 @@ import {
 } from 'lucide-react';
 import { t, formatDisplayDate } from '../../utils/i18n';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { MainPageCardSkeleton } from '../Skeleton/Skeleton';
 import { HygieneUploadWizardModal } from './HygieneUploadWizardModal';
 import './HygieneDocumentTab.css';
 
@@ -29,10 +32,13 @@ interface ActiveDocInfo {
 
 export const HygieneDocumentTab: React.FC = () => {
   const isMobile = useIsMobile();
-  const [documents, setDocuments] = useState<ActiveDocInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [documents, setDocuments] = useState<ActiveDocInfo[]>(
+    () => getCachedData<ActiveDocInfo[]>('/api/hygiene/instruction-documents') || []
+  );
+  const [loading, setLoading] = useState(() => !hasCachedData('/api/hygiene/instruction-documents'));
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const showDelayedLoading = useDelayedLoading(loading && documents.length === 0, { delayMs: 140 });
 
   // Wizard modal state
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -48,20 +54,28 @@ export const HygieneDocumentTab: React.FC = () => {
 
   const fetchDocuments = useCallback(async () => {
     try {
-      const res = await fetch('/api/hygiene/instruction-documents', {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setDocuments(data.documents || []);
-      }
+      const docs = await fetchWithSWR<ActiveDocInfo[]>(
+        '/api/hygiene/instruction-documents',
+        async () => {
+          const res = await fetch('/api/hygiene/instruction-documents', {
+            headers: getAuthHeaders(),
+          });
+          if (!res.ok) return [];
+          const data = await res.json();
+          return (data.documents || []) as ActiveDocInfo[];
+        },
+        { forceRefresh: true }
+      );
+      setDocuments(docs);
     } catch (err: unknown) {
       console.error('Error fetching documents list:', err);
     }
   }, []);
 
   const refreshAll = useCallback(async () => {
-    setLoading(true);
+    if (!hasCachedData('/api/hygiene/instruction-documents')) {
+      setLoading(true);
+    }
     setErrorMsg(null);
     try {
       await fetchDocuments();
@@ -140,10 +154,8 @@ export const HygieneDocumentTab: React.FC = () => {
       )}
 
       {/* Documents Table / Cards View or Empty State */}
-      {loading ? (
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary, #64748b)', fontStyle: 'italic' }}>
-          {t('loading') || 'Laden...'}
-        </div>
+      {loading && documents.length === 0 ? (
+        showDelayedLoading ? <MainPageCardSkeleton lines={4} minHeight={180} /> : null
       ) : documents.length > 0 ? (
         isMobile ? (
           /* Cards View for under breakpoint (< 768px) */

@@ -41,6 +41,7 @@ export interface JobWithAssignees {
 
 export interface JobsTabProps {
   jobs: JobWithAssignees[];
+  loading?: boolean;
   canWriteJobs: boolean;
   canReadJobRoles?: boolean;
   canWriteJobRoles?: boolean;
@@ -61,6 +62,7 @@ export interface JobsTabProps {
 
 export const JobsTab: React.FC<JobsTabProps> = ({
   jobs,
+  loading = false,
   canWriteJobs,
   canReadJobRoles = false,
   canWriteJobRoles = false,
@@ -850,6 +852,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
       <DataTable
         className="card-table jobs-table"
         data={filteredJobs}
+        loading={loading}
         columns={columns}
         enableSorting={false}
         highlightedRowId={highlightedRowId}

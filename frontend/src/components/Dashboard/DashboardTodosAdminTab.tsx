@@ -19,6 +19,9 @@ import { renderMarkdownBlocks } from '../../utils/formattedText';
 import { WasherIcon, DryerIcon, LaundryBinIcon, CupboardIcon } from './LaundryIcons';
 import { TaskInfoModal } from './TaskInfoModal';
 import type { DashboardTodoItem } from './KioskDashboard';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
+import { useDelayedLoading } from '../../hooks/useDelayedLoading';
+import { MainPageCardSkeleton } from '../Skeleton/Skeleton';
 import './KioskDashboard.css';
 import './DashboardTodosAdminTab.css';
 
@@ -89,9 +92,14 @@ export const DashboardTodosAdminTab: React.FC = () => {
   const { token, hasPermission } = useAuth();
   const canManage = hasPermission('dashboard.todos.manage') || hasPermission('*');
 
-  const [todos, setTodos] = useState<DashboardTodoItem[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [todos, setTodos] = useState<DashboardTodoItem[]>(
+    () => getCachedData<DashboardTodoItem[]>('/api/dashboard/todos') || []
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !hasCachedData('/api/dashboard/todos')
+  );
   const [error, setError] = useState<string | null>(null);
+  const showDelayedLoading = useDelayedLoading(loading && todos.length === 0, { delayMs: 140 });
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -125,12 +133,19 @@ export const DashboardTodosAdminTab: React.FC = () => {
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const res = await fetch('/api/dashboard/todos', { headers });
-      if (!res.ok) {
-        throw new Error(`Fehler beim Laden der TODOs (${res.status})`);
-      }
-      const data: DashboardTodoItem[] = await res.json();
-      setTodos(Array.isArray(data) ? data : []);
+      const data = await fetchWithSWR<DashboardTodoItem[]>(
+        '/api/dashboard/todos',
+        async () => {
+          const res = await fetch('/api/dashboard/todos', { headers });
+          if (!res.ok) {
+            throw new Error(`Fehler beim Laden der TODOs (${res.status})`);
+          }
+          const json: DashboardTodoItem[] = await res.json();
+          return Array.isArray(json) ? json : [];
+        },
+        { forceRefresh: true }
+      );
+      setTodos(data);
       setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Fehler beim Laden der TODOs');
@@ -357,8 +372,8 @@ export const DashboardTodosAdminTab: React.FC = () => {
         </div>
       )}
 
-      {loading ? (
-        <div className="dashboard-todos-admin-loading">Lade TODOs...</div>
+      {loading && todos.length === 0 ? (
+        showDelayedLoading ? <MainPageCardSkeleton lines={4} minHeight={200} /> : null
       ) : (
         <div className="dashboard-todos-admin-list" data-testid="dashboard-todos-admin-list">
           {todos.map((todo) => {

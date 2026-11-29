@@ -3,6 +3,7 @@ import { formatDateKey } from '../src/utils/mealPlan';
 import {
   MAIN_ALLERGENS,
   getMonth5WeeksFlatDays,
+  getEffectiveTodayForMealCalendar,
   getDayBgVariant,
   getAllergensBadgeState,
   hasAllergensEntered,
@@ -46,6 +47,12 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     expect(feb2026Days).toHaveLength(20);
     expect(formatDateKey(feb2026Days[0])).toBe('2026-02-02');
     expect(formatDateKey(feb2026Days[19])).toBe('2026-02-27');
+
+    // Effective today for Mon-Fri calendar advances Sat/Sun to the next Monday
+    expect(formatDateKey(getEffectiveTodayForMealCalendar(new Date(2026, 10, 27)))).toBe('2026-11-27'); // Friday -> Friday
+    expect(formatDateKey(getEffectiveTodayForMealCalendar(new Date(2026, 10, 28)))).toBe('2026-11-30'); // Saturday -> Monday
+    expect(formatDateKey(getEffectiveTodayForMealCalendar(new Date(2026, 10, 29)))).toBe('2026-11-30'); // Sunday -> Monday
+    expect(formatDateKey(getEffectiveTodayForMealCalendar(new Date(2026, 10, 30)))).toBe('2026-11-30'); // Monday -> Monday
 
     // 2. Day background & Allergene badge rules:
     // Cells are no longer colored by allergen status; instead getAllergensBadgeState returns:
@@ -395,11 +402,14 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     });
     expect(empPedRes.ok()).toBeTruthy();
 
-    // Compute dates around current week
+    // Compute dates around the effective today's week (on Sat/Sun the calendar defaults to the upcoming Monday's week)
     const now = new Date();
-    const dayOfWeek = now.getDay();
-    const diffToMon = (dayOfWeek + 6) % 7;
-    const currentMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon);
+    const effectiveToday = getEffectiveTodayForMealCalendar(now);
+    const currentMonday = new Date(
+      effectiveToday.getFullYear(),
+      effectiveToday.getMonth(),
+      effectiveToday.getDate() - ((effectiveToday.getDay() + 6) % 7)
+    );
     const prevMonday = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() - 7);
     const prevTuesday = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() - 6);
     const prevWednesday = new Date(currentMonday.getFullYear(), currentMonday.getMonth(), currentMonday.getDate() - 5);
@@ -498,17 +508,18 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     const desktopBoxes = page.locator('[data-testid^="meal-allergens-day-box-"]');
     expect([20, 25]).toContain(await desktopBoxes.count());
 
-    // Verify current day (today) is marked in the calendar
-    const todayKey = formatDateKey(now);
-    const todayBox = page.getByTestId(`meal-allergens-day-box-${todayKey}`);
-    if (now.getDay() >= 1 && now.getDay() <= 5) {
-      await expect(todayBox).toBeVisible();
-      await expect(todayBox).toHaveClass(/is-today/);
-      await expect(todayBox).toHaveAttribute('data-is-today', 'true');
-      await expect(todayBox).toHaveAttribute('aria-current', 'date');
-      await expect(page.locator('.meal-allergens-weekday-header.is-today-weekday')).toHaveCount(0);
-      await expect(todayBox.locator('[data-testid="meal-allergens-today-badge"]')).toHaveCount(0);
-    }
+    // Verify current day (or next Monday on Sat/Sun) is marked in the calendar using the same UI pattern as #events (inset 2px primary border on desktop + Heute button)
+    await expect(page.getByTestId('meal-allergens-today-btn')).toBeVisible();
+    await expect(page.getByTestId('meal-allergens-today-btn')).toHaveText('Heute');
+    const effectiveTodayKey = formatDateKey(effectiveToday);
+    const todayBox = page.getByTestId(`meal-allergens-day-box-${effectiveTodayKey}`);
+    await expect(todayBox).toBeVisible();
+    await expect(todayBox).toHaveClass(/is-today/);
+    await expect(todayBox).toHaveAttribute('data-is-today', 'true');
+    await expect(todayBox).toHaveAttribute('aria-current', 'date');
+    await expect(todayBox).toHaveCSS('box-shadow', /inset/);
+    await expect(page.locator('.meal-allergens-weekday-header.is-today-weekday')).toHaveCount(0);
+    await expect(todayBox.locator('[data-testid="meal-allergens-today-badge"]')).toHaveCount(0);
 
     // Verify dark theme styling for month selector and default day boxes
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
@@ -529,13 +540,11 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     const lastDayBox = page.locator('[data-testid^="meal-allergens-day-box-"]').last();
     await lastDayBox.scrollIntoViewIfNeeded();
     await expect(page.getByTestId('meal-allergens-week-selector')).toBeVisible();
-    if (now.getDay() >= 1 && now.getDay() <= 5) {
-      const mobileTodayBox = page.getByTestId(`meal-allergens-day-box-${todayKey}`);
-      await expect(mobileTodayBox).toBeVisible();
-      await expect(mobileTodayBox).toHaveClass(/is-today/);
-      await expect(mobileTodayBox).toHaveAttribute('data-is-today', 'true');
-      await expect(mobileTodayBox.locator('[data-testid="meal-allergens-today-badge"]')).toHaveCount(0);
-    }
+    const mobileTodayBox = page.getByTestId(`meal-allergens-day-box-${effectiveTodayKey}`);
+    await expect(mobileTodayBox).toBeVisible();
+    await expect(mobileTodayBox).toHaveClass(/is-today/);
+    await expect(mobileTodayBox).toHaveAttribute('data-is-today', 'true');
+    await expect(mobileTodayBox.locator('[data-testid="meal-allergens-today-badge"]')).toHaveCount(0);
 
     // Switch back to Desktop viewport (1200x800)
     await page.setViewportSize({ width: 1200, height: 800 });
@@ -554,6 +563,7 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await futureBox.click();
     const editor = page.getByTestId('meal-allergens-editor');
     await expect(editor).toBeVisible();
+    expect(page.url()).toContain(`#mealPlan?date=${futureMealDate}&open=1`);
 
     // Verify documentation field is NOT present in the editor
     await expect(page.getByTestId('documentation-pdf-input')).toHaveCount(0);
@@ -1083,11 +1093,14 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     const resetRes = await request.post('/api/test/reset');
     expect(resetRes.ok()).toBeTruthy();
 
-    // Compute Monday of current week so it is always visible in the default view
-    const now = new Date();
-    const dayOfWeek = now.getDay();
-    const diffToMon = (dayOfWeek + 6) % 7;
-    const currentMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon);
+    // Compute Monday of effective today's week so it is always visible in the default view
+    const effectiveNow = getEffectiveTodayForMealCalendar(new Date());
+    const diffToMon = (effectiveNow.getDay() + 6) % 7;
+    const currentMonday = new Date(
+      effectiveNow.getFullYear(),
+      effectiveNow.getMonth(),
+      effectiveNow.getDate() - diffToMon
+    );
     const targetDate = formatDateKey(currentMonday);
 
     // Set up a meal plan day with compound texts in kochplan:
@@ -1270,5 +1283,19 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     );
     await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${pastCookingDate}`)).toHaveCount(0);
     await expect(page.getByTestId(`meal-allergens-next-cooking-badge-${laterCookingDate}`)).toHaveCount(0);
+
+    // Navigate to next month (December 2026) and click a day (2026-12-09)
+    await page.getByTestId('meal-allergens-next-month').click();
+    const decDate = '2026-12-09';
+    await page.getByTestId(`meal-allergens-day-box-${decDate}`).click();
+    await expect(page.getByTestId('meal-allergens-editor')).toBeVisible();
+    expect(page.url()).toContain(`#mealPlan?date=${decDate}&open=1`);
+
+    // Clicking "Kochplan" in the menu again jumps out of that day and returns to today's overview (November 2026)
+    await page.locator('.tabs').getByRole('button', { name: 'Essen/Kochplan' }).click();
+    await expect(page.getByTestId('meal-allergens-editor')).toHaveCount(0);
+    expect(page.url()).toMatch(/#mealPlan$/);
+    await expect(page.getByTestId('meal-allergens-day-box-2026-11-09')).toBeVisible();
+    await expect(page.getByTestId('meal-allergens-day-box-2026-11-09')).toHaveAttribute('data-is-today', 'true');
   });
 });

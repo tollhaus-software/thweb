@@ -92,6 +92,9 @@ import {
 } from './utils/family';
 import { MentorPopover } from './components/Table/MentorPopover';
 import { ContactConsentPopover } from './components/Table/ContactConsentPopover';
+import { fetchWithSWR, getCachedData, setCachedData } from './utils/dataCache';
+import { useDelayedLoading } from './hooks/useDelayedLoading';
+import { AppShellSkeleton, TopLoadingBar, TableSkeletonBody, MainPageCardSkeleton } from './components/Skeleton/Skeleton';
 
 interface AuditLog {
   id: string;
@@ -926,6 +929,7 @@ const AuditLogView: React.FC<AuditLogViewProps> = ({
   }, [isServerSide, internalLogs, propLogs, filterText, families]);
 
   const effectiveLoading = isServerSide ? internalLoading : (propLoading || false);
+  const showDelayedAuditLoading = useDelayedLoading(effectiveLoading && displayLogs.length === 0, { delayMs: 140 });
 
   return (
     <div className="table-container" style={{ overflowX: 'auto', background: 'var(--bg-surface)', borderRadius: '8px', border: '1px solid var(--border)', padding: '1.25rem', boxShadow: 'var(--shadow)' }}>
@@ -1017,14 +1021,15 @@ const AuditLogView: React.FC<AuditLogViewProps> = ({
             <th style={{ padding: '0.75rem 0.5rem' }}>{t('detailsLabel')}</th>
           </tr>
         </thead>
+        {effectiveLoading && displayLogs.length === 0 ? (
+          showDelayedAuditLoading ? (
+            <TableSkeletonBody columnCount={5} rowCount={6} />
+          ) : (
+            <tbody />
+          )
+        ) : (
         <tbody>
-          {effectiveLoading && displayLogs.length === 0 ? (
-            <tr>
-              <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>
-                {t('loading')}
-              </td>
-            </tr>
-          ) : displayLogs.length === 0 ? (
+          {displayLogs.length === 0 ? (
             <tr>
               <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: '#94a3b8', fontStyle: 'italic' }}>
                 {CURRENT_LOCALE === 'de' ? 'Keine Einträge vorhanden' : 'No entries found'}
@@ -1054,6 +1059,7 @@ const AuditLogView: React.FC<AuditLogViewProps> = ({
             ))
           )}
         </tbody>
+        )}
       </table>
 
       {isServerSide && displayLogs.length > 0 && (
@@ -1246,10 +1252,11 @@ const AdminView: React.FC<AdminViewProps> = ({ onOpenSimulator }) => {
     return h;
   }, [token]);
   
-  const [users, setUsers] = React.useState<AdminUser[]>([]);
-  const [roles, setRoles] = React.useState<AdminRole[]>([]);
+  const [users, setUsers] = React.useState<AdminUser[]>(() => getCachedData<AdminUser[]>('/api/admin/users') || []);
+  const [roles, setRoles] = React.useState<AdminRole[]>(() => getCachedData<AdminRole[]>('/api/admin/roles') || []);
   const [availablePermissions, setAvailablePermissions] = React.useState<string[]>(ALL_AVAILABLE_PERMISSIONS);
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(() => !getCachedData('/api/admin/users'));
+  const showDelayedAdminLoading = useDelayedLoading(loading && users.length === 0 && roles.length === 0, { delayMs: 140 });
 
   // User modal states
   const [userModalOpen, setUserModalOpen] = React.useState(false);
@@ -1268,11 +1275,16 @@ const AdminView: React.FC<AdminViewProps> = ({ onOpenSimulator }) => {
 
   const fetchUsers = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/users', { headers: getAdminHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setUsers(data || []);
-      }
+      const data = await fetchWithSWR<AdminUser[]>(
+        '/api/admin/users',
+        async () => {
+          const res = await fetch('/api/admin/users', { headers: getAdminHeaders() });
+          if (!res.ok) return [];
+          return (await res.json()) || [];
+        },
+        { forceRefresh: true }
+      );
+      setUsers(data);
     } catch (e) {
       console.error(e);
     }
@@ -1280,11 +1292,16 @@ const AdminView: React.FC<AdminViewProps> = ({ onOpenSimulator }) => {
 
   const fetchRoles = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/roles', { headers: getAdminHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setRoles(data || []);
-      }
+      const data = await fetchWithSWR<AdminRole[]>(
+        '/api/admin/roles',
+        async () => {
+          const res = await fetch('/api/admin/roles', { headers: getAdminHeaders() });
+          if (!res.ok) return [];
+          return (await res.json()) || [];
+        },
+        { forceRefresh: true }
+      );
+      setRoles(data);
     } catch (e) {
       console.error(e);
     }
@@ -1465,8 +1482,8 @@ const AdminView: React.FC<AdminViewProps> = ({ onOpenSimulator }) => {
     setSelectedRolePerms(prev => prev.includes(pStr) ? prev.filter(x => x !== pStr) : [...prev, pStr]);
   };
 
-  if (loading) {
-    return <div style={{ padding: '1rem', color: '#64748b' }}>{t('loading')}</div>;
+  if (loading && users.length === 0 && roles.length === 0) {
+    return showDelayedAdminLoading ? <MainPageCardSkeleton lines={5} minHeight={260} /> : null;
   }
 
   return (
@@ -1908,14 +1925,20 @@ const Dashboard: React.FC = () => {
     setSelfServiceModalOpen(true);
   }, []);
 
-  const [families, setFamilies] = React.useState<Family[]>([]);
-  const [employees, setEmployees] = React.useState<Employee[]>([]);
-  const [jobs, setJobs] = React.useState<JobWithAssignees[]>([]);
-  const [availableRoles, setAvailableRoles] = React.useState<Role[]>([]);
+  const [families, setFamilies] = React.useState<Family[]>(() => getCachedData<Family[]>('/api/families') || []);
+  const [familiesLoading, setFamiliesLoading] = React.useState<boolean>(false);
+  const [employees, setEmployees] = React.useState<Employee[]>(() => getCachedData<Employee[]>('/api/employees') || []);
+  const [employeesLoading, setEmployeesLoading] = React.useState<boolean>(false);
+  const [jobs, setJobs] = React.useState<JobWithAssignees[]>(() => getCachedData<JobWithAssignees[]>('/api/jobs') || []);
+  const [jobsLoading, setJobsLoading] = React.useState<boolean>(false);
+  const [availableRoles, setAvailableRoles] = React.useState<Role[]>(() => getCachedData<Role[]>('/api/roles') || []);
   const [jobsPopoverAnchor, setJobsPopoverAnchor] = React.useState<HTMLElement | null>(null);
   const [activePersonForJobs, setActivePersonForJobs] = React.useState<PersonWithJobs | null>(null);
-  const [overviewFamilies, setOverviewFamilies] = React.useState<OverviewFamily[]>([]);
-  const [overviewCaregivers, setOverviewCaregivers] = React.useState<OverviewParent[]>([]);
+  const [overviewFamilies, setOverviewFamilies] = React.useState<OverviewFamily[]>(() => getCachedData<OverviewFamily[]>('/api/contacts') || []);
+  const [overviewCaregivers, setOverviewCaregivers] = React.useState<OverviewParent[]>(() => getCachedData<OverviewParent[]>('/api/contacts/caregivers') || []);
+  const [overviewLoading, setOverviewLoading] = React.useState<boolean>(false);
+  const [members, setMembers] = React.useState<MemberRow[]>(() => getCachedData<MemberRow[]>('/api/members') || []);
+  const [membersLoading, setMembersLoading] = React.useState<boolean>(false);
   const [overviewGroupBy, setOverviewGroupBy] = React.useState<'family' | 'group' | 'job' | 'caregiver'>(() => {
     const rawHash = window.location.hash.replace(/^#/, '');
     const [tab, queryString] = rawHash.split('?');
@@ -2451,22 +2474,6 @@ const Dashboard: React.FC = () => {
     );
   }, [activeTab, overviewGroupBy]);
 
-  const handleTabClick = React.useCallback((tab: typeof activeTab) => {
-    setGlobalFilter('');
-    setIsMobileSearchOpen(false);
-    setMgaMobileOverflowOpen(false);
-    setReturnNav(null);
-    setHighlightTarget(null);
-    setActiveTab(tab);
-    localStorage.setItem('thweb_active_tab', tab);
-    const currentHashBase = window.location.hash.replace('#', '').split('?')[0];
-    if (tab === 'contacts') {
-      window.location.hash = `contacts?view=${overviewGroupBy}`;
-    } else if (currentHashBase !== tab) {
-      window.location.hash = tab;
-    }
-  }, [overviewGroupBy]);
-
   // Audit states
   const [auditRefreshTrigger, setAuditRefreshTrigger] = React.useState(0);
 
@@ -2987,48 +2994,55 @@ const Dashboard: React.FC = () => {
   };
 
   const fetchFamilies = React.useCallback((explicitKmsToken?: string) => {
-    return fetch('/api/families', {
-      headers: getAuthHeaders({}, explicitKmsToken),
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          if (res.status === 403) {
-            const errData = await res.json().catch(() => ({}));
-            if (errData.error === 'kms_access_denied') {
-              sessionStorage.removeItem('kms_access_token');
-              setKmsAccessToken(null);
-              // Fetch families in locked state
-              return fetch('/api/families', {
-                headers: getAuthHeaders({}, ''),
-              })
-                .then((r) => r.json())
-                .then((data) => {
-                  if (Array.isArray(data)) setFamilies(data);
-                  return data;
-                });
+    setFamiliesLoading(true);
+    return fetchWithSWR(
+      '/api/families',
+      () =>
+        fetch('/api/families', {
+          headers: getAuthHeaders({}, explicitKmsToken),
+        }).then(async (res) => {
+          if (!res.ok) {
+            if (res.status === 403) {
+              const errData = await res.json().catch(() => ({}));
+              if (errData.error === 'kms_access_denied') {
+                sessionStorage.removeItem('kms_access_token');
+                setKmsAccessToken(null);
+                // Fetch families in locked state
+                return fetch('/api/families', {
+                  headers: getAuthHeaders({}, ''),
+                }).then((r) => r.json());
+              }
             }
+            throw new Error('Failed to fetch families');
           }
-          throw new Error('Failed to fetch families');
-        }
-        return res.json();
-      })
+          return res.json();
+        }),
+      { forceRefresh: true }
+    )
       .then((data) => {
         if (Array.isArray(data)) {
           setFamilies(data);
         }
         return data;
       })
-      .catch((err) => console.error(err));
+      .catch((err) => console.error(err))
+      .finally(() => {
+        setFamiliesLoading(false);
+      });
   }, [getAuthHeaders]);
 
   const fetchOverviewCaregivers = React.useCallback(() => {
-    return fetch('/api/contacts/caregivers', {
-      headers: getAuthHeaders(),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch caregiver contacts');
-        return res.json();
-      })
+    return fetchWithSWR(
+      '/api/contacts/caregivers',
+      () =>
+        fetch('/api/contacts/caregivers', {
+          headers: getAuthHeaders(),
+        }).then((res) => {
+          if (!res.ok) throw new Error('Failed to fetch caregiver contacts');
+          return res.json();
+        }),
+      { forceRefresh: true }
+    )
       .then((data) => {
         if (Array.isArray(data)) {
           setOverviewCaregivers(data);
@@ -3039,87 +3053,125 @@ const Dashboard: React.FC = () => {
   }, [getAuthHeaders]);
 
   const fetchOverviewFamilies = React.useCallback(() => {
-    fetchOverviewCaregivers();
-    return fetch('/api/contacts', {
-      headers: getAuthHeaders(),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch contacts');
-        return res.json();
-      })
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setOverviewFamilies(data);
+    setOverviewLoading(true);
+    const caregiversPromise = fetchOverviewCaregivers();
+    const contactsPromise = fetchWithSWR(
+      '/api/contacts',
+      () =>
+        fetch('/api/contacts', {
+          headers: getAuthHeaders(),
+        }).then((res) => {
+          if (!res.ok) throw new Error('Failed to fetch contacts');
+          return res.json();
+        }),
+      { forceRefresh: true }
+    );
+
+    return Promise.all([contactsPromise, caregiversPromise])
+      .then(([contactsData]) => {
+        if (Array.isArray(contactsData)) {
+          setOverviewFamilies(contactsData);
         }
-        return data;
+        return contactsData;
       })
-      .catch((err) => console.error(err));
+      .catch((err) => console.error(err))
+      .finally(() => {
+        setOverviewLoading(false);
+      });
   }, [getAuthHeaders, fetchOverviewCaregivers]);
 
-  const [members, setMembers] = React.useState<MemberRow[]>([]);
   const fetchMembers = React.useCallback(() => {
     if (!canReadMembers) return Promise.resolve([]);
-    return fetch('/api/members', {
-      headers: getAuthHeaders(),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch members');
-        return res.json();
-      })
+    setMembersLoading(true);
+    return fetchWithSWR(
+      '/api/members',
+      () =>
+        fetch('/api/members', {
+          headers: getAuthHeaders(),
+        }).then((res) => {
+          if (!res.ok) throw new Error('Failed to fetch members');
+          return res.json();
+        }),
+      { forceRefresh: true }
+    )
       .then((data) => {
         if (Array.isArray(data)) {
           setMembers(data);
         }
         return data;
       })
-      .catch((err) => console.error(err));
+      .catch((err) => console.error(err))
+      .finally(() => {
+        setMembersLoading(false);
+      });
   }, [canReadMembers, getAuthHeaders]);
 
   const fetchEmployees = React.useCallback(() => {
     if (!canReadEmployees) return Promise.resolve([]);
-    return fetch('/api/employees', {
-      headers: getAuthHeaders(),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch employees');
-        return res.json();
-      })
+    setEmployeesLoading(true);
+    return fetchWithSWR(
+      '/api/employees',
+      () =>
+        fetch('/api/employees', {
+          headers: getAuthHeaders(),
+        }).then((res) => {
+          if (!res.ok) throw new Error('Failed to fetch employees');
+          return res.json();
+        }),
+      { forceRefresh: true }
+    )
       .then((data) => {
         if (Array.isArray(data)) {
           setEmployees(data);
         }
         return data;
       })
-      .catch((err) => console.error(err));
+      .catch((err) => console.error(err))
+      .finally(() => {
+        setEmployeesLoading(false);
+      });
   }, [canReadEmployees, getAuthHeaders]);
 
   const fetchJobs = React.useCallback(() => {
     if (!canReadJobs) return Promise.resolve([]);
-    return fetch('/api/jobs', {
-      headers: getAuthHeaders(),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch jobs');
-        return res.json();
-      })
+    setJobsLoading(true);
+    return fetchWithSWR(
+      '/api/jobs',
+      () =>
+        fetch('/api/jobs', {
+          headers: getAuthHeaders(),
+        }).then((res) => {
+          if (!res.ok) throw new Error('Failed to fetch jobs');
+          return res.json();
+        }),
+      { forceRefresh: true }
+    )
       .then((data) => {
         if (Array.isArray(data)) {
           setJobs(data);
         }
         return data;
       })
-      .catch((err) => console.error(err));
+      .catch((err) => console.error(err))
+      .finally(() => {
+        setJobsLoading(false);
+      });
   }, [canReadJobs, getAuthHeaders]);
 
   const fetchAvailableRoles = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/roles', {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAvailableRoles(Array.isArray(data) ? data : (data?.roles || []));
-      }
+      const data = await fetchWithSWR(
+        '/api/roles',
+        async () => {
+          const res = await fetch('/api/roles', {
+            headers: getAuthHeaders(),
+          });
+          if (!res.ok) throw new Error('Failed to fetch roles');
+          return res.json();
+        },
+        { forceRefresh: true }
+      );
+      setAvailableRoles(Array.isArray(data) ? data : (data?.roles || []));
     } catch (err) {
       console.error('Failed to fetch available roles', err);
     }
@@ -3268,6 +3320,7 @@ const Dashboard: React.FC = () => {
           sessionStorage.setItem('kms_access_token', tokenToApply);
           setKmsAccessToken(tokenToApply);
           setKmsError(null);
+          setCachedData('/api/families', data);
           setFamilies(data);
           return true;
         }
@@ -3327,6 +3380,113 @@ const Dashboard: React.FC = () => {
     setKmsError(null);
     fetchFamilies('');
   }, [fetchFamilies]);
+
+  const handlePrefetchTab = React.useCallback(
+    (tabId: string) => {
+      switch (tabId) {
+        case 'contacts':
+          if (canReadOverview && overviewFamilies.length === 0) {
+            void fetchOverviewFamilies();
+          }
+          break;
+        case 'families':
+        case 'parents':
+        case 'children':
+        case 'hygieneBelehrung':
+        case 'mga':
+          if (canReadFamiliesAll && families.length === 0) {
+            void fetchFamilies();
+          }
+          if (canReadJobs && jobs.length === 0) {
+            void fetchJobs();
+          }
+          break;
+        case 'members':
+          if (canReadMembers && members.length === 0) {
+            void fetchMembers();
+          }
+          break;
+        case 'jobs':
+          if (canReadJobs && jobs.length === 0) {
+            void fetchJobs();
+            if (canReadJobRoles && availableRoles.length === 0) {
+              void fetchAvailableRoles();
+            }
+          }
+          break;
+        case 'employees':
+        case 'pa':
+          if (canReadEmployees && employees.length === 0) {
+            void fetchEmployees();
+          }
+          if (canReadJobs && jobs.length === 0) {
+            void fetchJobs();
+          }
+          break;
+        default:
+          break;
+      }
+    },
+    [
+      canReadOverview,
+      overviewFamilies.length,
+      fetchOverviewFamilies,
+      canReadFamiliesAll,
+      families.length,
+      fetchFamilies,
+      canReadJobs,
+      jobs.length,
+      fetchJobs,
+      canReadMembers,
+      members.length,
+      fetchMembers,
+      canReadJobRoles,
+      availableRoles.length,
+      fetchAvailableRoles,
+      canReadEmployees,
+      employees.length,
+      fetchEmployees,
+    ]
+  );
+
+  const [isTabTransitionPending, startTabTransition] = React.useTransition();
+  const isAnyBackgroundLoading =
+    isTabTransitionPending ||
+    (activeTab === 'contacts' && overviewLoading && overviewFamilies.length > 0) ||
+    ((activeTab === 'families' || activeTab === 'parents' || activeTab === 'children' || activeTab === 'hygieneBelehrung') &&
+      familiesLoading &&
+      families.length > 0) ||
+    (activeTab === 'members' && membersLoading && members.length > 0) ||
+    (activeTab === 'employees' && employeesLoading && employees.length > 0) ||
+    (activeTab === 'jobs' && jobsLoading && jobs.length > 0);
+  const showTopLoadingBar = useDelayedLoading(isAnyBackgroundLoading, { delayMs: 180 });
+
+  const handleTabClick = React.useCallback((tab: typeof activeTab) => {
+    handlePrefetchTab(String(tab));
+    setGlobalFilter('');
+    setIsMobileSearchOpen(false);
+    setMgaMobileOverflowOpen(false);
+    setReturnNav(null);
+    setHighlightTarget(null);
+    const prevTab = activeTab;
+    startTabTransition(() => {
+      setActiveTab(tab);
+    });
+    localStorage.setItem('thweb_active_tab', tab);
+    const currentHash = window.location.hash.replace('#', '');
+    const currentHashBase = currentHash.split('?')[0];
+    if (tab === 'contacts') {
+      window.location.hash = `contacts?view=${overviewGroupBy}`;
+    } else if (tab === 'mealPlan' && prevTab === 'mealPlan' && currentHashBase === 'mealPlan') {
+      if (currentHash !== 'mealPlan') {
+        window.location.hash = 'mealPlan';
+      } else {
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      }
+    } else if (currentHashBase !== tab) {
+      window.location.hash = tab;
+    }
+  }, [activeTab, overviewGroupBy, handlePrefetchTab]);
 
   // Fetch data on demand based on the active tab
   React.useEffect(() => {
@@ -5851,7 +6011,11 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         });
         if (res.ok) {
           const saved = await res.json();
-          setEmployees((prev) => prev.map((e) => (e.id === saved.id ? saved : e)));
+          setEmployees((prev) => {
+            const next = prev.map((e) => (e.id === saved.id ? saved : e));
+            setCachedData('/api/employees', next);
+            return next;
+          });
           if (canReadOverview) fetchOverviewCaregivers();
           pushAction({
             type: 'UPDATE_EMPLOYEE',
@@ -5892,7 +6056,11 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         });
         if (res.ok) {
           const saved = await res.json();
-          setEmployees((prev) => prev.map((e) => (e.id === saved.id ? saved : e)));
+          setEmployees((prev) => {
+            const next = prev.map((e) => (e.id === saved.id ? saved : e));
+            setCachedData('/api/employees', next);
+            return next;
+          });
           if (canReadOverview) fetchOverviewCaregivers();
           pushAction({
             type: 'UPDATE_EMPLOYEE',
@@ -5930,7 +6098,11 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               headers: getAuthHeaders(),
             });
             if (res.ok || res.status === 204) {
-              setEmployees((prev) => prev.filter((e) => e.id !== employee.id));
+              setEmployees((prev) => {
+                const next = prev.filter((e) => e.id !== employee.id);
+                setCachedData('/api/employees', next);
+                return next;
+              });
               if (canReadOverview) fetchOverviewCaregivers();
               purgeActionsForEntity(employee.id);
             } else {
@@ -5959,7 +6131,11 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         });
         if (res.ok) {
           const created = await res.json();
-          setEmployees((prev) => [...prev, created]);
+          setEmployees((prev) => {
+            const next = [...prev, created];
+            setCachedData('/api/employees', next);
+            return next;
+          });
           if (canReadOverview) fetchOverviewCaregivers();
           setAddEmployeeOpen(false);
           pushAction({
@@ -6028,6 +6204,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <TopLoadingBar active={showTopLoadingBar} />
       {isMobileSidebarOpen && (
         <div
           className="sidebar-backdrop"
@@ -6039,6 +6216,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleTabClick}
+        onPrefetchTab={handlePrefetchTab}
         perms={navPerms}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => {
@@ -6212,6 +6390,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           <SegmentedSubNav
             activeTab={activeTab}
             onSelectTab={handleTabClick}
+            onPrefetchTab={handlePrefetchTab}
             perms={navPerms}
             currentCategory={currentCategory}
             sidebarCollapsed={sidebarCollapsed}
@@ -6224,6 +6403,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               perms={navPerms}
               activeTab={activeTab}
               onSelectTab={handleTabClick}
+              onPrefetchTab={handlePrefetchTab}
             />
           ) : (
             <>
@@ -7378,6 +7558,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         ) : activeTab === 'contacts' ? (
           <ContactsTab
             data={overviewFamiliesTabData}
+            loading={overviewLoading && overviewFamilies.length === 0}
             isMobile={isMobile}
             canReadFamiliesAll={canReadFamiliesAll}
             overviewGroupBy={overviewGroupBy}
@@ -7393,6 +7574,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           <ParentsTab
             data={parentsFamilyData}
             families={families}
+            loading={(familiesLoading && families.length === 0) || (canReadJobs && jobsLoading && jobs.length === 0)}
             canWriteParents={canWriteParents}
             canWriteJobs={canWriteJobs}
             canWriteFamilies={canWriteFamilies}
@@ -7432,6 +7614,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           <ChildrenTab
             data={childrenFamilyData}
             families={families}
+            loading={familiesLoading && families.length === 0}
             canWriteChildren={canWriteChildren}
             canReadChildAllergies={canReadChildAllergies}
             canWriteChildAllergies={canWriteChildAllergies}
@@ -7462,6 +7645,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           <FamiliesTab
             data={familiesTabData}
             families={families}
+            loading={familiesLoading && families.length === 0}
             canWriteParents={canWriteParents}
             canWriteChildren={canWriteChildren}
             canWriteFamilies={canWriteFamilies}
@@ -7483,6 +7667,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           <DataTable
             key="hygieneBelehrung"
             data={parentsFamilyData}
+            loading={familiesLoading && families.length === 0}
             columns={hygieneColumns}
             getSubRows={(row: any) => row.parents}
             highlightedRowId={highlightedRowId}
@@ -7490,6 +7675,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         ) : activeTab === 'members' && canReadMembers ? (
           <MembersTab
             members={members}
+            loading={membersLoading && members.length === 0}
             searchQuery={globalFilter}
             highlightedRowId={highlightedRowId}
             canReadFamiliesAll={canReadFamiliesAll}
@@ -7500,6 +7686,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         ) : activeTab === 'employees' && canReadEmployees ? (
           <EmployeesTab
             employees={employees}
+            loading={(employeesLoading && employees.length === 0) || (canReadJobs && jobsLoading && jobs.length === 0)}
             searchQuery={globalFilter}
             highlightedRowId={highlightedRowId}
             canWriteEmployees={canWriteEmployees}
@@ -7522,6 +7709,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         ) : activeTab === 'jobs' && canReadJobs ? (
           <JobsTab
             jobs={jobs}
+            loading={jobsLoading && jobs.length === 0}
             canWriteJobs={canWriteJobs}
             canReadJobRoles={canReadJobRoles}
             canWriteJobRoles={canWriteJobRoles}
@@ -8334,13 +8522,13 @@ const AppContent: React.FC = () => {
     }
   }, [faviconUrl]);
 
-  if (loading) {
-    return <div>{t('loading')}</div>;
-  }
-
   // Kiosk endpoint (e.g. port 1443): serve KioskDashboard directly under / without login or portal navigation
   if (isKioskMode()) {
     return <KioskDashboard />;
+  }
+
+  if (loading) {
+    return <AppShellSkeleton />;
   }
 
   if (!user) {

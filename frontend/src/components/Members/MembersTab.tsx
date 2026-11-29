@@ -20,6 +20,7 @@ export interface MemberRow {
 
 export interface MembersTabProps {
   members: MemberRow[];
+  loading?: boolean;
   searchQuery?: string;
   highlightedRowId?: string | null;
   canReadFamiliesAll: boolean;
@@ -30,6 +31,7 @@ export interface MembersTabProps {
 
 export const MembersTab: React.FC<MembersTabProps> = ({
   members,
+  loading = false,
   searchQuery = '',
   highlightedRowId,
   canReadFamiliesAll,
@@ -233,6 +235,7 @@ export const MembersTab: React.FC<MembersTabProps> = ({
       key="members"
       className="card-table members-table"
       data={filteredMembers}
+      loading={loading}
       columns={memberColumns}
       emptySubRowsText={t('noMembersYet')}
       highlightedRowId={highlightedRowId}

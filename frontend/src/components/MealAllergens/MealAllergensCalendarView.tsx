@@ -18,6 +18,7 @@ import {
   getMonth5WeeksFlatDays,
   formatMonthYearLabel,
   getMonthForDateIn5WeekGrid,
+  getEffectiveTodayForMealCalendar,
   getDayBgVariant,
   getAllergensBadgeState,
   findNextUserCookingDate,
@@ -26,6 +27,7 @@ import {
   doesDayMatchSearch,
   findMostRecentMatchingDay,
 } from '../../utils/mealAllergens';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
 
 const AllergensInProgressIcon: React.FC<{ size?: number }> = ({ size = 12 }) => (
   <svg
@@ -76,12 +78,12 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
   const isMobile = useIsMobile();
 
   const [selectedYearMonth, setSelectedYearMonth] = useState<{ year: number; month: number }>(() => {
-    const base = initialDate || new Date();
+    const base = initialDate || getEffectiveTodayForMealCalendar();
     return getMonthForDateIn5WeekGrid(base);
   });
 
   const [selectedMonday, setSelectedMonday] = useState<Date>(() => {
-    const base = initialDate || new Date();
+    const base = initialDate || getEffectiveTodayForMealCalendar();
     return getMondayOfWeek(base);
   });
 
@@ -91,14 +93,29 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
     setSelectedMonday(getMondayOfWeek(initialDate));
   }, [initialDate]);
 
-  const [daysMap, setDaysMap] = useState<Record<string, MealAllergenDay>>({});
+  const visibleDates = useMemo(() => {
+    if (isMobile) {
+      return getWeekDays(selectedMonday);
+    }
+    return getMonth5WeeksFlatDays(selectedYearMonth.year, selectedYearMonth.month);
+  }, [isMobile, selectedMonday, selectedYearMonth]);
+
+  const startDateKey = formatDateKey(visibleDates[0]);
+  const endDateKey = formatDateKey(visibleDates[visibleDates.length - 1]);
+  const rangeCacheKey = `/api/meal-allergens?start_date=${encodeURIComponent(startDateKey)}&end_date=${encodeURIComponent(endDateKey)}`;
+
+  const [daysMap, setDaysMap] = useState<Record<string, MealAllergenDay>>(
+    () => getCachedData<Record<string, MealAllergenDay>>(rangeCacheKey) || {}
+  );
   const [globalNextCookingDate, setGlobalNextCookingDate] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(() => !hasCachedData(rangeCacheKey));
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeJumpedDate, setActiveJumpedDate] = useState<string | null>(null);
 
   const todayObj = todayDate || new Date();
   const todayKey = formatDateKey(todayObj);
+  const effectiveTodayObj = useMemo(() => getEffectiveTodayForMealCalendar(todayObj), [todayObj]);
+  const effectiveTodayKey = formatDateKey(effectiveTodayObj);
 
   useEffect(() => {
     let ignore = false;
@@ -108,9 +125,15 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        const res = await fetch('/api/meal-allergens?all=true', { headers });
-        if (!res.ok) return;
-        const data: MealAllergenDay[] = await res.json();
+        const data = await fetchWithSWR<MealAllergenDay[]>(
+          '/api/meal-allergens?all=true',
+          async () => {
+            const res = await fetch('/api/meal-allergens?all=true', { headers });
+            if (!res.ok) return [];
+            return res.json();
+          },
+          { forceRefresh: true }
+        );
         if (!ignore && Array.isArray(data)) {
           setGlobalNextCookingDate(findNextUserCookingDate(data, todayKey));
         }
@@ -124,38 +147,38 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
     };
   }, [token, refreshTrigger, todayKey]);
 
-  const visibleDates = useMemo(() => {
-    if (isMobile) {
-      return getWeekDays(selectedMonday);
-    }
-    return getMonth5WeeksFlatDays(selectedYearMonth.year, selectedYearMonth.month);
-  }, [isMobile, selectedMonday, selectedYearMonth]);
-
-  const startDateKey = formatDateKey(visibleDates[0]);
-  const endDateKey = formatDateKey(visibleDates[visibleDates.length - 1]);
-
   useEffect(() => {
+    const cached = getCachedData<Record<string, MealAllergenDay>>(rangeCacheKey);
+    if (cached) {
+      setDaysMap(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     let ignore = false;
     const fetchRange = async () => {
-      setLoading(true);
       try {
         const headers: Record<string, string> = {};
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        const res = await fetch(
-          `/api/meal-allergens?start_date=${encodeURIComponent(startDateKey)}&end_date=${encodeURIComponent(endDateKey)}`,
-          { headers }
+        const nextMap = await fetchWithSWR<Record<string, MealAllergenDay>>(
+          rangeCacheKey,
+          async () => {
+            const res = await fetch(rangeCacheKey, { headers });
+            if (!res.ok) {
+              throw new Error(`Failed to fetch meal allergens (${res.status})`);
+            }
+            const data: MealAllergenDay[] = await res.json();
+            const map: Record<string, MealAllergenDay> = {};
+            for (const d of data) {
+              map[d.date] = d;
+            }
+            return map;
+          },
+          { forceRefresh: true }
         );
-        if (!res.ok) {
-          throw new Error(`Failed to fetch meal allergens (${res.status})`);
-        }
-        const data: MealAllergenDay[] = await res.json();
         if (!ignore) {
-          const nextMap: Record<string, MealAllergenDay> = {};
-          for (const d of data) {
-            nextMap[d.date] = d;
-          }
           setDaysMap(nextMap);
           setLoading(false);
         }
@@ -167,11 +190,11 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
       }
     };
 
-    fetchRange();
+    void fetchRange();
     return () => {
       ignore = true;
     };
-  }, [startDateKey, endDateKey, token, refreshTrigger]);
+  }, [rangeCacheKey, token, refreshTrigger]);
 
   const handlePrevMonth = useCallback(() => {
     setSelectedYearMonth((prev) => {
@@ -201,6 +224,12 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
     });
   }, []);
 
+  const handleJumpToday = useCallback(() => {
+    const target = getEffectiveTodayForMealCalendar(todayDate || new Date());
+    setSelectedYearMonth(getMonthForDateIn5WeekGrid(target));
+    setSelectedMonday(getMondayOfWeek(target));
+  }, [todayDate]);
+
   const handleConfirmSearchJump = useCallback(() => {
     const trimmed = searchQuery.trim();
     if (!trimmed) return;
@@ -227,6 +256,16 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
     }
   }, [searchQuery, allEntries, daysMap, excludeDateFromSearchJump]);
 
+  useEffect(() => {
+    if (!highlightedDate) return;
+    const el = document.querySelector<HTMLElement>(
+      `[data-testid="${testIdPrefix}-day-box-${highlightedDate}"]`
+    );
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [highlightedDate, testIdPrefix]);
+
   const { week: weekNo } = getISOWeekNumber(selectedMonday);
   const weekRangeStr = formatWeekRange(selectedMonday);
   const monthYearLabel = formatMonthYearLabel(selectedYearMonth.year, selectedYearMonth.month);
@@ -250,59 +289,70 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
   return (
     <div className="meal-allergens-calendar-wrapper" data-testid={`${testIdPrefix}-calendar`}>
       <div className="meal-allergens-controls">
-        {!isMobile ? (
-          <div className="meal-allergens-selector" data-testid={`${testIdPrefix}-month-selector`}>
-            <button
-              type="button"
-              className="meal-allergens-nav-arrow"
-              onClick={handlePrevMonth}
-              aria-label={t('previousMonth')}
-              title={t('previousMonth')}
-              data-testid={`${testIdPrefix}-prev-month`}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <div className="meal-allergens-period-label" data-testid={`${testIdPrefix}-month-label`}>
-              {monthYearLabel}
+        <div className="meal-allergens-controls-left">
+          {!isMobile ? (
+            <div className="meal-allergens-selector" data-testid={`${testIdPrefix}-month-selector`}>
+              <button
+                type="button"
+                className="meal-allergens-nav-arrow"
+                onClick={handlePrevMonth}
+                aria-label={t('previousMonth')}
+                title={t('previousMonth')}
+                data-testid={`${testIdPrefix}-prev-month`}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <div className="meal-allergens-period-label" data-testid={`${testIdPrefix}-month-label`}>
+                {monthYearLabel}
+              </div>
+              <button
+                type="button"
+                className="meal-allergens-nav-arrow"
+                onClick={handleNextMonth}
+                aria-label={t('nextMonth')}
+                title={t('nextMonth')}
+                data-testid={`${testIdPrefix}-next-month`}
+              >
+                <ChevronRight size={18} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="meal-allergens-nav-arrow"
-              onClick={handleNextMonth}
-              aria-label={t('nextMonth')}
-              title={t('nextMonth')}
-              data-testid={`${testIdPrefix}-next-month`}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-        ) : (
-          <div className="meal-allergens-selector" data-testid={`${testIdPrefix}-week-selector`}>
-            <button
-              type="button"
-              className="meal-allergens-nav-arrow"
-              onClick={handlePrevWeek}
-              aria-label={t('previousWeek')}
-              title={t('previousWeek')}
-              data-testid={`${testIdPrefix}-prev-week`}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <div className="meal-allergens-period-label" data-testid={`${testIdPrefix}-week-label`}>
-              {t('calendarWeek')} {weekNo} ({weekRangeStr})
+          ) : (
+            <div className="meal-allergens-selector" data-testid={`${testIdPrefix}-week-selector`}>
+              <button
+                type="button"
+                className="meal-allergens-nav-arrow"
+                onClick={handlePrevWeek}
+                aria-label={t('previousWeek')}
+                title={t('previousWeek')}
+                data-testid={`${testIdPrefix}-prev-week`}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <div className="meal-allergens-period-label" data-testid={`${testIdPrefix}-week-label`}>
+                {t('calendarWeek')} {weekNo} ({weekRangeStr})
+              </div>
+              <button
+                type="button"
+                className="meal-allergens-nav-arrow"
+                onClick={handleNextWeek}
+                aria-label={t('nextWeek')}
+                title={t('nextWeek')}
+                data-testid={`${testIdPrefix}-next-week`}
+              >
+                <ChevronRight size={18} />
+              </button>
             </div>
-            <button
-              type="button"
-              className="meal-allergens-nav-arrow"
-              onClick={handleNextWeek}
-              aria-label={t('nextWeek')}
-              title={t('nextWeek')}
-              data-testid={`${testIdPrefix}-next-week`}
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-        )}
+          )}
+
+          <button
+            type="button"
+            className="meal-allergens-today-btn"
+            onClick={handleJumpToday}
+            data-testid={`${testIdPrefix}-today-btn`}
+          >
+            {t('today')}
+          </button>
+        </div>
 
         {enableSearch && (
           <div className="meal-allergens-search-bar">
@@ -364,9 +414,9 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
           const { dayName, dateStr } = formatDayHeader(dateObj);
           const isMatched = enableSearch && doesDayMatchSearch(dayData, searchQuery);
           const isHighlighted = highlightedDate === dateKey;
-          const isActiveJump = activeJumpedDate === dateKey || isHighlighted;
+          const isActiveJump = enableSearch && activeJumpedDate === dateKey;
           const isOutsideMonth = !isMobile && dateObj.getMonth() !== selectedYearMonth.month;
-          const isToday = dateKey === todayKey;
+          const isToday = dateKey === effectiveTodayKey;
           const isUserCooking = Boolean(dayData.is_current_user_cooking);
           const isNextUserCooking = isUserCooking && nextUserCookingDate === dateKey;
 

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { reauthManager } from '../utils/reauthManager';
 import { isMockAuthMode } from '../config/appConfig';
+import { setDataCacheScope } from '../utils/dataCache';
 
 const COLD_START_REAUTH_KEY = 'thweb_cold_reauth_ts';
 const COLD_START_REAUTH_COOLDOWN_MS = 15_000;
@@ -161,6 +162,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           // ignore
         }
         const data = await res.json();
+        const simScope = data?.simulation?.active
+          ? `${data.simulation.mode}:${data.simulation.simulated_user || ''}:${(data.simulation.simulated_roles || []).join(',')}:${(data.simulation.simulated_permissions || []).join(',')}`
+          : 'none';
+        setDataCacheScope(`${data?.email || ''}|${simScope}|${token || ''}`);
         setUser(data);
         setAuthError(null);
       } else if (res.status === 401 || (res.status === 403 && (res.headers.get('content-type') || '').includes('text/html'))) {

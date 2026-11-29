@@ -18,6 +18,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { t, CURRENT_LOCALE } from '../../utils/i18n';
 import { CalendarDropdown, type MarkedDateRange } from '../CalendarDropdown';
 import { CellPopover } from '../Table/CellPopover';
+import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
 import './VolunteerAbsences.css';
 
 export interface VolunteerAbsence {
@@ -103,8 +104,12 @@ export const VolunteerAbsencesTab: React.FC = () => {
   const canWrite = hasPermission('volunteers.absences.write');
   const isMobile = useIsMobile();
 
-  const [absences, setAbsences] = useState<VolunteerAbsence[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [absences, setAbsences] = useState<VolunteerAbsence[]>(
+    () => getCachedData<VolunteerAbsence[]>('/api/volunteer-absences') || []
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !hasCachedData('/api/volunteer-absences')
+  );
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
 
   const [currentYear, setCurrentYear] = useState<number>(() => new Date().getFullYear());
@@ -133,8 +138,12 @@ export const VolunteerAbsencesTab: React.FC = () => {
   const [deletingAbsence, setDeletingAbsence] = useState<VolunteerAbsence | null>(null);
 
   // Settings states
-  const [bufdiName, setBufdiName] = useState<string>('BuFDI');
-  const [savedBufdiName, setSavedBufdiName] = useState<string>('BuFDI');
+  const [bufdiName, setBufdiName] = useState<string>(
+    () => getCachedData<string>('/api/volunteer-absences/settings') || 'BuFDI'
+  );
+  const [savedBufdiName, setSavedBufdiName] = useState<string>(
+    () => getCachedData<string>('/api/volunteer-absences/settings') || 'BuFDI'
+  );
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
   const [settingsSavedSuccess, setSettingsSavedSuccess] = useState<boolean>(false);
   const [bufdiPopoverOpen, setBufdiPopoverOpen] = useState<boolean>(false);
@@ -169,16 +178,25 @@ export const VolunteerAbsencesTab: React.FC = () => {
 
   const fetchAbsences = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!hasCachedData('/api/volunteer-absences')) {
+        setLoading(true);
+      }
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch('/api/volunteer-absences', { headers });
-      if (!res.ok) {
-        throw new Error(`Failed to fetch volunteer absences: ${res.status}`);
-      }
-      const data: VolunteerAbsence[] = await res.json();
-      setAbsences(data || []);
+      const data = await fetchWithSWR<VolunteerAbsence[]>(
+        '/api/volunteer-absences',
+        async () => {
+          const res = await fetch('/api/volunteer-absences', { headers });
+          if (!res.ok) {
+            throw new Error(`Failed to fetch volunteer absences: ${res.status}`);
+          }
+          const json: VolunteerAbsence[] = await res.json();
+          return json || [];
+        },
+        { forceRefresh: true }
+      );
+      setAbsences(data);
     } catch (err) {
       console.error('Error fetching volunteer absences:', err);
     } finally {
@@ -191,13 +209,18 @@ export const VolunteerAbsencesTab: React.FC = () => {
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      const res = await fetch('/api/volunteer-absences/settings', { headers });
-      if (res.ok) {
-        const data = await res.json();
-        const name = data.bufdi_name || 'BuFDI';
-        setBufdiName(name);
-        setSavedBufdiName(name);
-      }
+      const name = await fetchWithSWR<string>(
+        '/api/volunteer-absences/settings',
+        async () => {
+          const res = await fetch('/api/volunteer-absences/settings', { headers });
+          if (!res.ok) return 'BuFDI';
+          const data = await res.json();
+          return data.bufdi_name || 'BuFDI';
+        },
+        { forceRefresh: true }
+      );
+      setBufdiName(name);
+      setSavedBufdiName(name);
     } catch (err) {
       console.error('Error fetching volunteer absence settings:', err);
     }

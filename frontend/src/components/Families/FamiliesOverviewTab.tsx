@@ -27,6 +27,7 @@ export interface ChildGroupStatus {
 
 export interface ContactsTabProps {
   data: any[];
+  loading?: boolean;
   isMobile: boolean;
   canReadFamiliesAll: boolean;
   overviewGroupBy: 'family' | 'group' | 'job' | 'caregiver';
@@ -62,6 +63,7 @@ export interface OverviewRowItem {
 
 export const ContactsTab: React.FC<ContactsTabProps> = ({
   data,
+  loading = false,
   isMobile,
   canReadFamiliesAll,
   overviewGroupBy,
@@ -419,6 +421,7 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
       key="contacts"
       className="overview-table"
       data={data}
+      loading={loading}
       columns={overviewColumns}
       getSubRows={overviewGroupBy === 'caregiver' ? undefined : (row: any) => row.subRows}
       hideHeader

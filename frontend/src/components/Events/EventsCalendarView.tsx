@@ -11,6 +11,7 @@ import {
 } from '../../utils/mealPlan';
 import { formatMonthYearLabel } from '../../utils/mealAllergens';
 import { CellPopover } from '../Table/CellPopover';
+import { fetchWithSWR, getCachedData } from '../../utils/dataCache';
 import {
   type CalendarEvent,
   getMonth7ColDays,
@@ -141,11 +142,6 @@ export const EventsCalendarView: React.FC<EventsCalendarViewProps> = ({
     }
   }, [selectedYearMonth, selectedMonday]);
 
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [maxFittingByDate, setMaxFittingByDate] = useState<Record<string, number>>({});
-  const [morePopover, setMorePopover] = useState<{ dateKey: string; anchorEl: HTMLElement } | null>(null);
-
   const visibleDates = useMemo(() => {
     if (isMobile) {
       return getWeek7Days(selectedMonday);
@@ -155,24 +151,42 @@ export const EventsCalendarView: React.FC<EventsCalendarViewProps> = ({
 
   const startDateKey = formatDateKey(visibleDates[0]);
   const endDateKey = formatDateKey(visibleDates[visibleDates.length - 1]);
+  const rangeCacheKey = `/api/events?start_date=${encodeURIComponent(startDateKey)}&end_date=${encodeURIComponent(endDateKey)}`;
+
+  const [events, setEvents] = useState<CalendarEvent[]>(
+    () => getCachedData<CalendarEvent[]>(rangeCacheKey) || []
+  );
+  const [loading, setLoading] = useState<boolean>(() => !getCachedData(rangeCacheKey));
+  const [maxFittingByDate, setMaxFittingByDate] = useState<Record<string, number>>({});
+  const [morePopover, setMorePopover] = useState<{ dateKey: string; anchorEl: HTMLElement } | null>(null);
 
   useEffect(() => {
+    const cached = getCachedData<CalendarEvent[]>(rangeCacheKey);
+    if (cached) {
+      setEvents(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     let ignore = false;
     const fetchRange = async () => {
-      setLoading(true);
       try {
         const headers: Record<string, string> = {};
         if (token) headers['Authorization'] = `Bearer ${token}`;
-        const res = await fetch(
-          `/api/events?start_date=${encodeURIComponent(startDateKey)}&end_date=${encodeURIComponent(endDateKey)}`,
-          { headers }
+        const data = await fetchWithSWR<CalendarEvent[]>(
+          rangeCacheKey,
+          async () => {
+            const res = await fetch(rangeCacheKey, { headers });
+            if (!res.ok) {
+              throw new Error(`Failed to load events (${res.status})`);
+            }
+            const json: CalendarEvent[] = await res.json();
+            return Array.isArray(json) ? json : [];
+          },
+          { forceRefresh: true }
         );
-        if (!res.ok) {
-          throw new Error(`Failed to load events (${res.status})`);
-        }
-        const data: CalendarEvent[] = await res.json();
         if (!ignore) {
-          setEvents(Array.isArray(data) ? data : []);
+          setEvents(data);
           setLoading(false);
         }
       } catch (err) {
@@ -186,7 +200,7 @@ export const EventsCalendarView: React.FC<EventsCalendarViewProps> = ({
     return () => {
       ignore = true;
     };
-  }, [startDateKey, endDateKey, token, refreshTrigger]);
+  }, [rangeCacheKey, token, refreshTrigger]);
 
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {};

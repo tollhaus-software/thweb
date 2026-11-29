@@ -31,6 +31,7 @@ export interface Employee {
 
 export interface EmployeesTabProps {
   employees: Employee[];
+  loading?: boolean;
   searchQuery?: string;
   highlightedRowId?: string | null;
   canWriteEmployees: boolean;
@@ -55,6 +56,7 @@ export interface EmployeesTabProps {
 
 export const EmployeesTab: React.FC<EmployeesTabProps> = ({
   employees,
+  loading = false,
   searchQuery = '',
   highlightedRowId,
   canWriteEmployees,
@@ -422,6 +424,7 @@ export const EmployeesTab: React.FC<EmployeesTabProps> = ({
         key="employees"
         className="card-table employees-table"
         data={filteredEmployees}
+        loading={loading}
         columns={employeeColumns}
         emptySubRowsText={t('noEmployeesYet') || 'Keine Mitarbeiter vorhanden'}
         highlightedRowId={highlightedRowId}

@@ -481,6 +481,22 @@ export function formatMonthYearLabel(
 }
 
 /**
+ * Given a Date, returns the effective weekday Date for the Mon-Fri meal plan calendar:
+ * - Monday through Friday return the same date (at local midnight)
+ * - Saturday (+2 days) and Sunday (+1 day) advance to the upcoming Monday
+ */
+export function getEffectiveTodayForMealCalendar(now: Date = new Date()): Date {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = d.getDay();
+  if (day === 6) {
+    d.setDate(d.getDate() + 2);
+  } else if (day === 0) {
+    d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+/**
  * Given a Date, returns the { year, month } whose 5-week (25 Mon-Fri boxes) grid contains that date.
  */
 export function getMonthForDateIn5WeekGrid(date: Date): { year: number; month: number } {

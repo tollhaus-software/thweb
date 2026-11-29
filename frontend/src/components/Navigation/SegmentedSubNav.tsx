@@ -12,6 +12,7 @@ import {
 export interface SegmentedSubNavProps {
   activeTab: TabId | string;
   onSelectTab: (tabId: TabId) => void;
+  onPrefetchTab?: (tabId: TabId | string) => void;
   perms?: UserPermissionsContext;
   currentCategory?: NavigationCategory | string;
   sidebarCollapsed?: boolean;
@@ -30,6 +31,7 @@ export interface SegmentedSubNavProps {
 export const SegmentedSubNav: React.FC<SegmentedSubNavProps> = ({
   activeTab,
   onSelectTab,
+  onPrefetchTab,
   perms,
   currentCategory,
   sidebarCollapsed = false,
@@ -105,6 +107,7 @@ export const SegmentedSubNav: React.FC<SegmentedSubNavProps> = ({
               className={`tab-btn segment-btn ${isActive ? 'active' : ''}`}
               data-active={isActive ? 'true' : 'false'}
               onClick={() => onSelectTab(sub.id)}
+              onMouseEnter={() => onPrefetchTab?.(sub.id)}
               title={label}
             >
               {label}

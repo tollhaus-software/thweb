@@ -24,6 +24,7 @@ import { MgaLinkIcon } from '../MgaLinkIcon';
 export interface SidebarProps {
   activeTab: TabId | string;
   onSelectTab: (tabId: TabId | string) => void;
+  onPrefetchTab?: (tabId: TabId | string) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   isMobileOpen: boolean;
@@ -59,6 +60,7 @@ export interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
+  onPrefetchTab,
   collapsed,
   onToggleCollapse,
   isMobileOpen,
@@ -168,6 +170,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isEffectiveCollapsed = collapsed && !isMobileOpen;
 
+  const handleCategoryPrefetch = (catId: NavigationCategory) => {
+    if (!onPrefetchTab || catId === 'more') return;
+    if (categoryHasLandingPage(catId, perms)) {
+      onPrefetchTab(catId);
+    } else {
+      onPrefetchTab(getFirstPermittedTabForCategory(catId, perms));
+    }
+  };
+
   const handleCategoryClick = (catId: NavigationCategory) => {
     if (catId === 'more') {
       if (isEffectiveCollapsed) {
@@ -261,6 +272,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <div
                       className={`sidebar-nav-item category-header tab-btn ${isCatActive ? 'active' : ''}`}
                       onClick={() => handleCategoryClick(cat.id)}
+                      onMouseEnter={() => handleCategoryPrefetch(cat.id)}
                       title={catLabel}
                       aria-label={cat.accessibleName || catLabel}
                       data-active={isCatActive ? 'true' : 'false'}
@@ -304,6 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               type="button"
                               className={`sidebar-sub-item tab-btn ${isSubActive ? 'active' : ''}`}
                               onClick={() => handleTabClick(sub.id)}
+                              onMouseEnter={() => onPrefetchTab?.(sub.id)}
                               aria-label={sub.accessibleName || subLabel}
                               data-active={isSubActive ? 'true' : 'false'}
                               data-testid={`sidebar-subtab-${sub.id}`}
@@ -322,6 +335,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     type="button"
                     className={`sidebar-nav-item category-item tab-btn ${isCatActive ? 'active' : ''}`}
                     onClick={() => handleCategoryClick(cat.id)}
+                    onMouseEnter={() => handleCategoryPrefetch(cat.id)}
                     aria-label={cat.accessibleName || catLabel}
                     data-active={isCatActive ? 'true' : 'false'}
                     title={catLabel}

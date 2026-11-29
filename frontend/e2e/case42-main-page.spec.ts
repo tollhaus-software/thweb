@@ -175,16 +175,27 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('main-page')).toBeVisible();
 
-    // 13. Clicking today's food content on Start page navigates to #mealPlan and highlights that date's cell
+    // 13. Clicking today's food content on Start page navigates to #mealPlan and flashes that date's cell twice then quickly fades out
     await page.getByTestId('main-page-food-content').click();
-    await page.waitForLoadState('networkidle');
     expect(page.url()).toContain(`#mealPlan?date=${targetDateStr}`);
     const highlightedTodayCell = page.getByTestId(`meal-allergens-day-box-${targetDateStr}`);
     await expect(highlightedTodayCell).toBeVisible();
     await expect(highlightedTodayCell).toHaveClass(/is-highlighted/);
     await expect(highlightedTodayCell).toHaveAttribute('data-is-highlighted', 'true');
+    const animInfo = await highlightedTodayCell.evaluate((el) => {
+      const cs = window.getComputedStyle(el);
+      return {
+        name: cs.animationName,
+        duration: cs.animationDuration,
+        fillMode: cs.animationFillMode,
+      };
+    });
+    expect(animInfo.name).toBe('mealDayBoxHighlightPulse');
+    expect(animInfo.duration).toBe('1.3s');
+    expect(animInfo.fillMode).toBe('forwards');
+    await expect(highlightedTodayCell).toHaveAttribute('data-is-highlighted', 'false', { timeout: 2500 });
 
-    // Navigate back to Start page, expand week, and click a week day card -> navigates to #mealPlan and highlights that clicked date's cell
+    // Navigate back to Start page, expand week, and click a week day card -> navigates to #mealPlan and flashes that clicked date's cell twice then fades out
     await headerLogo.click();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('main-page-week-expanded')).toBeVisible();
@@ -192,12 +203,12 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     const weekDayTestId = await firstWeekDay.getAttribute('data-testid');
     const clickedWeekDate = weekDayTestId!.replace('main-page-week-day-', '');
     await firstWeekDay.click();
-    await page.waitForLoadState('networkidle');
     expect(page.url()).toContain(`#mealPlan?date=${clickedWeekDate}`);
     const highlightedWeekCell = page.getByTestId(`meal-allergens-day-box-${clickedWeekDate}`);
     await expect(highlightedWeekCell).toBeVisible();
     await expect(highlightedWeekCell).toHaveClass(/is-highlighted/);
     await expect(highlightedWeekCell).toHaveAttribute('data-is-highlighted', 'true');
+    await expect(highlightedWeekCell).toHaveAttribute('data-is-highlighted', 'false', { timeout: 2500 });
 
     // Pressing the browser Back button returns to the Start page with the week overview still expanded!
     await page.goBack();
@@ -299,6 +310,14 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     await expandBtn.click();
     await expect(page.getByTestId('main-page-week-expanded')).toBeVisible();
     await expect(page.locator('.main-page-week-title')).toHaveText('Kommende Woche');
+
+    // On Saturday, opening #mealPlan applies the "today highlight" (is-today) on the next Monday (2026-11-16)
+    await page.goto('/#mealPlan');
+    await page.waitForLoadState('networkidle');
+    const nextMondayBox = page.getByTestId(`meal-allergens-day-box-${mondayStr}`);
+    await expect(nextMondayBox).toBeVisible();
+    await expect(nextMondayBox).toHaveClass(/is-today/);
+    await expect(nextMondayBox).toHaveAttribute('data-is-today', 'true');
   });
 
   test('Friday handling: shows "Essen heute" and "Kommende Woche anzeigen"', async ({ request, page }) => {

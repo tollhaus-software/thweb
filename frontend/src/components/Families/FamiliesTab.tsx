@@ -16,6 +16,7 @@ import type { Family, Child } from '../../types/family';
 export interface FamiliesTabProps {
   data: any[];
   families: Family[];
+  loading?: boolean;
   canWriteParents: boolean;
   canWriteChildren: boolean;
   canWriteFamilies: boolean;
@@ -37,6 +38,7 @@ export interface FamiliesTabProps {
 export const FamiliesTab: React.FC<FamiliesTabProps> = ({
   data,
   families,
+  loading = false,
   canWriteParents,
   canWriteChildren,
   canWriteFamilies,
@@ -464,6 +466,7 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
       key="families"
       className="card-table families-table"
       data={data}
+      loading={loading}
       columns={familyColumns}
       highlightedRowId={highlightedRowId}
       stickyFirstColumn
