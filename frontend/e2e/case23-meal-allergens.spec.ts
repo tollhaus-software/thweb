@@ -4,6 +4,7 @@ import {
   MAIN_ALLERGENS,
   getMonth5WeeksFlatDays,
   getDayBgVariant,
+  getAllergensBadgeState,
   hasAllergensEntered,
   findNextUserCookingDate,
   getSuggestedEntriesForCook,
@@ -47,7 +48,10 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     expect(formatDateKey(feb2026Days[19])).toBe('2026-02-27');
 
     // 2. Day background & Allergene badge rules:
-    // Cells are no longer colored by allergen status; instead hasAllergensEntered is true for finalized and not_finalized
+    // Cells are no longer colored by allergen status; instead getAllergensBadgeState returns:
+    // - 'finalized' when status is 'finalized'
+    // - 'in_progress' when at least one meal component exists and status is 'not_finalized'
+    // - 'none' when status is 'not_finalized' with 0 components, 'unspecified', or 'not_relevant'
     const todayKey = '2026-10-22';
     const pastKey = '2026-10-19';
     const futureKey = '2026-10-23';
@@ -57,8 +61,25 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     expect(getDayBgVariant({ date: todayKey, status: 'not_finalized', has_plan_meal: true }, todayKey)).toBe('default');
     expect(getDayBgVariant({ date: pastKey, status: 'unspecified', has_plan_meal: true }, todayKey)).toBe('default');
 
+    expect(getAllergensBadgeState({ status: 'finalized', meal_components: [] })).toBe('finalized');
+    expect(
+      getAllergensBadgeState({
+        status: 'not_finalized',
+        meal_components: [{ name: 'Suppe', allergens: [] }],
+      })
+    ).toBe('in_progress');
+    expect(getAllergensBadgeState({ status: 'not_finalized', meal_components: [] })).toBe('none');
+    expect(getAllergensBadgeState({ status: 'unspecified', meal_components: [] })).toBe('none');
+    expect(getAllergensBadgeState({ status: 'not_relevant', meal_components: [{ name: 'Suppe', allergens: [] }] })).toBe('none');
+
     expect(hasAllergensEntered({ status: 'finalized' })).toBe(true);
-    expect(hasAllergensEntered({ status: 'not_finalized' })).toBe(true);
+    expect(
+      hasAllergensEntered({
+        status: 'not_finalized',
+        meal_components: [{ name: 'Suppe', allergens: [] }],
+      })
+    ).toBe(true);
+    expect(hasAllergensEntered({ status: 'not_finalized', meal_components: [] })).toBe(false);
     expect(hasAllergensEntered({ status: 'unspecified' })).toBe(false);
     expect(hasAllergensEntered({ status: 'not_relevant' })).toBe(false);
 
@@ -927,7 +948,15 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
       'data-has-allergens-badge',
       'true'
     );
+    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
+      'data-allergens-badge-state',
+      'finalized'
+    );
     await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toBeVisible();
+    await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toHaveAttribute(
+      'data-badge-state',
+      'finalized'
+    );
     await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toContainText('Allergene');
 
     // 13. Re-open finalized day -> verify status shows "Abgeschlossen", finalize button is disabled, and NO warning banner is shown
@@ -961,7 +990,14 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
       'data-has-allergens-badge',
       'true'
     );
-    await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toBeVisible();
+    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
+      'data-allergens-badge-state',
+      'in_progress'
+    );
+    const inProgressBadge = page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`);
+    await expect(inProgressBadge).toBeVisible();
+    await expect(inProgressBadge).toHaveAttribute('data-badge-state', 'in_progress');
+    await expect(inProgressBadge.getByTestId('allergens-in-progress-icon')).toBeVisible();
 
     // 15. Open unseeded day without cook or components -> verify reference box displays "Nichts eingetragen" once, and finalize button is disabled
     let unseededBox = page.getByTestId(`meal-allergens-day-box-${unseededDate}`);

@@ -297,10 +297,24 @@
   line-height: 1.25;
 }
 
+.meal-allergen-status-badge.status-in_progress,
+.meal-allergen-status-badge.status-not_finalized {
+  background-color: #fef3c7;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
 :root[data-theme="dark"] .meal-allergen-status-badge {
   background-color: rgba(34, 197, 94, 0.18);
   color: #86efac;
   border-color: rgba(34, 197, 94, 0.4);
+}
+
+:root[data-theme="dark"] .meal-allergen-status-badge.status-in_progress,
+:root[data-theme="dark"] .meal-allergen-status-badge.status-not_finalized {
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.42);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -308,6 +322,13 @@
     background-color: rgba(34, 197, 94, 0.18);
     color: #86efac;
     border-color: rgba(34, 197, 94, 0.4);
+  }
+
+  :root:not([data-theme="light"]) .meal-allergen-status-badge.status-in_progress,
+  :root:not([data-theme="light"]) .meal-allergen-status-badge.status-not_finalized {
+    background-color: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border-color: rgba(245, 158, 11, 0.42);
   }
 }
 

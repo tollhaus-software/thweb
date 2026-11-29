@@ -497,15 +497,42 @@ export function getMonthForDateIn5WeekGrid(date: Date): { year: number; month: n
 
 export type DayBgVariant = 'finalized' | 'not_finalized_upcoming' | 'overdue' | 'default';
 
+export type AllergensBadgeState = 'finalized' | 'in_progress' | 'none';
+
 /**
- * Checks whether allergens have been entered for a day (status is 'finalized' or 'not_finalized',
- * corresponding to when the cell would previously have been green or yellow).
+ * Determines the allergens status badge state for a day:
+ * - 'finalized' when status is 'finalized'
+ * - 'in_progress' when at least one meal component exists and status is not 'finalized' or 'not_relevant'
+ * - 'none' otherwise
  */
-export function hasAllergensEntered(
-  day: { status?: MealAllergenStatus | string; has_allergen_record?: boolean }
-): boolean {
+export function getAllergensBadgeState(day: {
+  status?: MealAllergenStatus | string;
+  has_allergen_record?: boolean;
+  meal_components?: MealAllergenComponent[];
+}): AllergensBadgeState {
   const status = day.status || 'unspecified';
-  return status === 'finalized' || status === 'not_finalized';
+  if (status === 'finalized') {
+    return 'finalized';
+  }
+  if (status === 'not_relevant') {
+    return 'none';
+  }
+  const hasComponents = Array.isArray(day.meal_components) && day.meal_components.length > 0;
+  if (hasComponents && (status === 'not_finalized' || Boolean(day.has_allergen_record))) {
+    return 'in_progress';
+  }
+  return 'none';
+}
+
+/**
+ * Checks whether an allergens badge (finalized or in-progress) should be shown for a day.
+ */
+export function hasAllergensEntered(day: {
+  status?: MealAllergenStatus | string;
+  has_allergen_record?: boolean;
+  meal_components?: MealAllergenComponent[];
+}): boolean {
+  return getAllergensBadgeState(day) !== 'none';
 }
 
 /**

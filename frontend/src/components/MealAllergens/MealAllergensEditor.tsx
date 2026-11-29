@@ -422,8 +422,31 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
     setIsCooksPopoverOpen(false);
     setCooksAnchorEl(null);
     setCooksQuickFilter('');
-    persistChanges(mealComponents, selectedCooks, cookCustomName);
-  }, [mealComponents, selectedCooks, cookCustomName, persistChanges]);
+
+    const currentCookKeys = selectedCooks.map((c) => getCookOptionKey(c));
+    const cooksChanged =
+      currentCookKeys.length !== initialSelectedCookKeys.size ||
+      currentCookKeys.some((k) => !initialSelectedCookKeys.has(k));
+    const origCustomName = day.has_allergen_record
+      ? (day.cook_custom_name || '').trim()
+      : selectedCooks.length === 0
+      ? (day.plan_cook_name || '').trim()
+      : '';
+    const customNameChanged = cookCustomName.trim() !== origCustomName;
+
+    if (cooksChanged || customNameChanged) {
+      persistChanges(mealComponents, selectedCooks, cookCustomName);
+    }
+  }, [
+    mealComponents,
+    selectedCooks,
+    cookCustomName,
+    initialSelectedCookKeys,
+    day.has_allergen_record,
+    day.cook_custom_name,
+    day.plan_cook_name,
+    persistChanges,
+  ]);
 
   const handleToggleCookOption = useCallback(
     (opt: CookOption) => {
@@ -1003,10 +1026,7 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
               <button
                 type="button"
                 className="meal-allergens-popover-done-btn"
-                onClick={() => {
-                  persistChanges(mealComponents, selectedCooks, cookCustomName);
-                  handleCloseCooksPopover();
-                }}
+                onClick={handleCloseCooksPopover}
                 data-testid="cooks-popover-done-btn"
               >
                 {t('done')}

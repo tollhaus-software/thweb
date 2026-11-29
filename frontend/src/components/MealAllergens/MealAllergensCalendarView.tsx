@@ -19,13 +19,35 @@ import {
   formatMonthYearLabel,
   getMonthForDateIn5WeekGrid,
   getDayBgVariant,
-  hasAllergensEntered,
+  getAllergensBadgeState,
   findNextUserCookingDate,
   getAllergenShortLabel,
   getDistinctAllergens,
   doesDayMatchSearch,
   findMostRecentMatchingDay,
 } from '../../utils/mealAllergens';
+
+const AllergensInProgressIcon: React.FC<{ size?: number }> = ({ size = 12 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    data-testid="allergens-in-progress-icon"
+  >
+    {/* Solid right half of the circle */}
+    <path d="M 12 2.5 A 9.5 9.5 0 0 1 12 21.5" />
+    {/* Dashed left half of the circle */}
+    <path d="M 12 21.5 A 9.5 9.5 0 0 1 12 2.5" strokeDasharray="1.6 3.3" />
+    {/* Checkmark inside */}
+    <path d="M 8.2 12.3 L 10.9 15 L 16 9.5" />
+  </svg>
+);
 
 interface MealAllergensCalendarViewProps {
   onSelectDay: (day: MealAllergenDay) => void;
@@ -337,7 +359,8 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
           const dateKey = formatDateKey(dateObj);
           const dayData = daysMap[dateKey] || createEmptyMealAllergenDay(dateKey);
           const bgVariant = getDayBgVariant(dayData, todayKey);
-          const showAllergensBadge = hasAllergensEntered(dayData);
+          const allergensBadgeState = getAllergensBadgeState(dayData);
+          const showAllergensBadge = allergensBadgeState !== 'none';
           const { dayName, dateStr } = formatDayHeader(dateObj);
           const isMatched = enableSearch && doesDayMatchSearch(dayData, searchQuery);
           const isHighlighted = highlightedDate === dateKey;
@@ -379,6 +402,7 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
               data-bg-variant={bgVariant}
               data-status={dayData.status}
               data-has-allergens-badge={showAllergensBadge ? 'true' : 'false'}
+              data-allergens-badge-state={allergensBadgeState}
               data-is-today={isToday ? 'true' : 'false'}
               data-is-user-cooking={isUserCooking ? 'true' : 'false'}
               data-is-next-user-cooking={isNextUserCooking ? 'true' : 'false'}
@@ -426,10 +450,15 @@ export const MealAllergensCalendarView: React.FC<MealAllergensCalendarViewProps>
                 >
                   {showAllergensBadge && (
                     <span
-                      className={`meal-allergen-status-badge status-${dayData.status}`}
+                      className={`meal-allergen-status-badge status-${allergensBadgeState}`}
                       data-testid={`${testIdPrefix}-allergens-badge-${dateKey}`}
+                      data-badge-state={allergensBadgeState}
                     >
-                      <Check size={12} strokeWidth={2.5} />
+                      {allergensBadgeState === 'finalized' ? (
+                        <Check size={12} strokeWidth={2.5} />
+                      ) : (
+                        <AllergensInProgressIcon size={12} />
+                      )}
                       <span>{t('allergensEnteredBadge')}</span>
                     </span>
                   )}
