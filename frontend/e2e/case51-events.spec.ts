@@ -399,6 +399,33 @@ test.describe('Test Case 51: Events Calendar, Day Editor, TSV Import & Start Pag
     const icsUrl = await page.getByTestId('events-sync-ics-url-input').inputValue();
     expect(icsUrl).toMatch(/\/sync\/[A-Za-z0-9_-]{43}\/calendar\.ics$/);
 
+    // Verify expandable platform sections and Google Kalender section content
+    const appleToggle = page.getByTestId('events-sync-apple-toggle');
+    await expect(appleToggle).toContainText('Einrichten auf iPhone, iPad & Mac (Apple Kalender)');
+
+    const googleToggle = page.getByTestId('events-sync-google-toggle');
+    await expect(googleToggle).toContainText('Einrichten auf Google Kalender');
+    await expect(googleToggle).not.toContainText('Android & Google Kalender');
+    await expect(googleToggle).toHaveAttribute('aria-expanded', 'false');
+    await googleToggle.click();
+    await expect(googleToggle).toHaveAttribute('aria-expanded', 'true');
+
+    const googleBody = page.getByTestId('events-sync-google-body');
+    await expect(googleBody).toBeVisible();
+    await expect(googleBody).toContainText('Schritt 1: Kalender .ics URL kopieren:');
+    await expect(page.getByTestId('events-sync-google-copy-btn')).toContainText('Kopieren');
+    await expect(googleBody).toContainText('Schritt 2: Google Kalender öffnen und die kopierte URL dort eintragen:');
+    await expect(page.getByTestId('events-sync-google-link')).toContainText('Öffnen');
+    await expect(page.getByTestId('events-sync-google-hints')).toContainText(
+      'Falls sich auf dem Handy die Google-Kalender-App statt der Webseite öffnet: Halten Sie den Button „Öffnen“ gedrückt und wählen „In neuem Browser-Tab öffnen“.'
+    );
+    const step3 = page.getByTestId('events-sync-google-step3');
+    await expect(step3).toContainText('Schritt 3: In der Google Kalender App auf dem Handy aktivieren');
+    await expect(step3).toContainText('3.1. Öffne die Google Kalender App');
+    await expect(step3).toContainText('3.2. ☰ → Einstellungen → [Ihr Google-Konto] → Weitere anzeigen');
+    await expect(step3).toContainText('3.3. Tollhaus');
+    await expect(step3).toContainText('3.4. Aktiviere die Option „Synchronisieren“.');
+
     // Navigating away and back to Termine > Abo keeps the active sync URL visible
     await page.getByTestId('sidebar-subtab-events').click();
     await expect(page.getByTestId('events-tab')).toBeVisible();
@@ -414,7 +441,13 @@ test.describe('Test Case 51: Events Calendar, Day Editor, TSV Import & Start Pag
     expect(feedText).toContain('BEGIN:VCALENDAR');
     expect(feedText).toContain('SUMMARY:Laternenfest');
 
-    // Revoke link from UI and verify status returns to inactive and subsequent fetch returns 404
+    // Revoke link from UI (inside expandable Erweitert section) and verify status returns to inactive and subsequent fetch returns 404
+    const advancedToggle = page.getByTestId('events-sync-advanced-toggle');
+    await expect(advancedToggle).toContainText('Erweitert');
+    await expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
+    await advancedToggle.click();
+    await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('events-sync-rotate-btn')).toBeVisible();
     await page.getByTestId('events-sync-revoke-btn').click();
     await expect(page.getByTestId('events-sync-revoked-banner')).toBeVisible();
     await expect(page.getByTestId('events-sync-status-inactive')).toBeVisible();

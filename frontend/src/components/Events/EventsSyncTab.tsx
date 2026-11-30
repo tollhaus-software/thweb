@@ -5,10 +5,11 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
+  ChevronUp,
   Copy,
   ExternalLink,
   RefreshCw,
+  Settings,
   Smartphone,
   Trash2,
 } from 'lucide-react';
@@ -38,7 +39,9 @@ interface UserSyncTokenIssuedResponse {
 }
 
 export const EventsSyncTab: React.FC = () => {
-  const { token: authToken } = useAuth();
+  const { user, token: authToken } = useAuth();
+  const givenName = (user?.first_name || '').trim();
+  const calendarName = givenName ? `Tollhaus (${givenName})` : 'Tollhaus';
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +51,7 @@ export const EventsSyncTab: React.FC = () => {
   const [copied, setCopied] = useState<boolean>(false);
   const [appleExpanded, setAppleExpanded] = useState<boolean>(false);
   const [googleExpanded, setGoogleExpanded] = useState<boolean>(false);
+  const [advancedExpanded, setAdvancedExpanded] = useState<boolean>(false);
 
   const buildAuthHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = {};
@@ -309,7 +313,10 @@ export const EventsSyncTab: React.FC = () => {
                 </div>
               </div>
 
-              <div className="events-sync-platform-card" data-testid="events-sync-apple-card">
+              <div
+                className={`events-sync-platform-card ${appleExpanded ? 'is-expanded' : ''}`}
+                data-testid="events-sync-apple-card"
+              >
                 <button
                   type="button"
                   className="events-sync-platform-toggle"
@@ -321,7 +328,10 @@ export const EventsSyncTab: React.FC = () => {
                     <Smartphone size={17} />
                     <strong>{t('eventsSyncAppleTitle')}</strong>
                   </div>
-                  {appleExpanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                  <span className="events-sync-platform-expand-cta">
+                    <span>{appleExpanded ? t('eventsSyncCollapseLabel') : t('eventsSyncExpandLabel')}</span>
+                    {appleExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
                 </button>
                 {appleExpanded && (
                   <div className="events-sync-platform-body" data-testid="events-sync-apple-body">
@@ -351,7 +361,10 @@ export const EventsSyncTab: React.FC = () => {
                 )}
               </div>
 
-              <div className="events-sync-platform-card" data-testid="events-sync-google-card">
+              <div
+                className={`events-sync-platform-card ${googleExpanded ? 'is-expanded' : ''}`}
+                data-testid="events-sync-google-card"
+              >
                 <button
                   type="button"
                   className="events-sync-platform-toggle"
@@ -363,67 +376,114 @@ export const EventsSyncTab: React.FC = () => {
                     <Calendar size={17} />
                     <strong>{t('eventsSyncGoogleTitle')}</strong>
                   </div>
-                  {googleExpanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                  <span className="events-sync-platform-expand-cta">
+                    <span>{googleExpanded ? t('eventsSyncCollapseLabel') : t('eventsSyncExpandLabel')}</span>
+                    {googleExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
                 </button>
                 {googleExpanded && (
                   <div className="events-sync-platform-body" data-testid="events-sync-google-body">
-                    <p className="events-sync-platform-desc">{t('eventsSyncGoogleDesc')}</p>
-                    <div className="events-sync-platform-actions">
-                      <button
-                        type="button"
-                        className="events-secondary-btn"
-                        onClick={handleCopyUrl}
-                        disabled={!activeIcsUrl}
-                        data-testid="events-sync-google-copy-btn"
-                      >
-                        {copied ? <Check size={15} /> : <Copy size={15} />}
-                        <span>{copied ? t('eventsSyncCopiedBtn') : t('eventsSyncGoogleCopyStepBtn')}</span>
-                      </button>
-                      <a
-                        href={activeGoogleCalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="events-primary-btn events-sync-link-btn"
-                        data-testid="events-sync-google-link"
-                      >
-                        <ExternalLink size={15} />
-                        <span>{t('eventsSyncGoogleBtn')}</span>
-                      </a>
+                    <div className="events-sync-google-steps">
+                      <div className="events-sync-google-step">
+                        <p className="events-sync-google-step-label">
+                          <strong>{t('eventsSyncGoogleStep1Prefix')}</strong> {t('eventsSyncGoogleStep1Label')}
+                        </p>
+                        <button
+                          type="button"
+                          className="events-secondary-btn events-sync-google-step-btn"
+                          onClick={handleCopyUrl}
+                          disabled={!activeIcsUrl}
+                          data-testid="events-sync-google-copy-btn"
+                        >
+                          {copied ? <Check size={15} /> : <Copy size={15} />}
+                          <span>{copied ? t('eventsSyncCopiedBtn') : t('eventsSyncGoogleCopyBtn')}</span>
+                        </button>
+                      </div>
+                      <div className="events-sync-google-step">
+                        <p className="events-sync-google-step-label">
+                          <strong>{t('eventsSyncGoogleStep2Prefix')}</strong> {t('eventsSyncGoogleStep2Label')}
+                        </p>
+                        <a
+                          href={activeGoogleCalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="events-secondary-btn events-sync-link-btn events-sync-google-step-btn"
+                          data-testid="events-sync-google-link"
+                        >
+                          <ExternalLink size={15} />
+                          <span>{t('eventsSyncGoogleOpenBtn')}</span>
+                        </a>
+                        <p className="events-sync-platform-hint" data-testid="events-sync-google-hints">
+                          <b>{t('eventsSyncGoogleHintMobilePrefix')}</b>: {t('eventsSyncGoogleHintMobileSuffix')}
+                        </p>
+                      </div>
+                      <div className="events-sync-google-step" data-testid="events-sync-google-step3">
+                        <p className="events-sync-google-step-label">
+                          <strong>{t('eventsSyncGoogleStep3Prefix')}</strong> {t('eventsSyncGoogleStep3Label')}
+                        </p>
+                        <div className="events-sync-google-substeps" data-testid="events-sync-google-substeps">
+                          <p className="events-sync-google-substep">{t('eventsSyncGoogleStep3Sub1')}</p>
+                          <p className="events-sync-google-substep">{t('eventsSyncGoogleStep3Sub2')}</p>
+                          <p className="events-sync-google-substep">
+                            {t('eventsSyncGoogleStep3Sub3').replace('{calendarName}', calendarName)}
+                          </p>
+                          <p className="events-sync-google-substep">{t('eventsSyncGoogleStep3Sub4')}</p>
+                        </div>
+                      </div>
                     </div>
-                    <ul className="events-sync-platform-hints" data-testid="events-sync-google-hints">
-                      <li>{t('eventsSyncGoogleHintMobile')}</li>
-                      <li>{t('eventsSyncGoogleHintSync')}</li>
-                    </ul>
                   </div>
                 )}
               </div>
 
-              <div className="events-sync-rotate-box" data-testid="events-sync-existing-notice">
-                <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.48 }}>
-                  {t('eventsSyncRotateHint')}
-                </p>
-                <div className="events-sync-platform-actions">
-                  <button
-                    type="button"
-                    className="events-secondary-btn"
-                    onClick={handleIssueToken}
-                    disabled={actionLoading}
-                    data-testid="events-sync-rotate-btn"
-                  >
-                    <RefreshCw size={15} />
-                    <span>{t('eventsSyncRotateBtn')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="events-secondary-btn events-sync-revoke-btn"
-                    onClick={handleRevokeToken}
-                    disabled={actionLoading}
-                    data-testid="events-sync-revoke-btn"
-                  >
-                    <Trash2 size={15} />
-                    <span>{t('eventsSyncRevokeBtn')}</span>
-                  </button>
-                </div>
+              <div
+                className={`events-sync-platform-card ${advancedExpanded ? 'is-expanded' : ''}`}
+                data-testid="events-sync-existing-notice"
+              >
+                <button
+                  type="button"
+                  className="events-sync-platform-toggle"
+                  onClick={() => setAdvancedExpanded((prev) => !prev)}
+                  aria-expanded={advancedExpanded}
+                  data-testid="events-sync-advanced-toggle"
+                >
+                  <div className="events-sync-platform-header">
+                    <Settings size={17} />
+                    <strong>{t('eventsSyncAdvancedTitle')}</strong>
+                  </div>
+                  <span className="events-sync-platform-expand-cta">
+                    <span>{advancedExpanded ? t('eventsSyncCollapseLabel') : t('eventsSyncAdvancedExpandLabel')}</span>
+                    {advancedExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
+                </button>
+                {advancedExpanded && (
+                  <div className="events-sync-platform-body" data-testid="events-sync-advanced-body">
+                    <p className="events-sync-platform-desc">
+                      {t('eventsSyncRotateHint')}
+                    </p>
+                    <div className="events-sync-platform-actions">
+                      <button
+                        type="button"
+                        className="events-secondary-btn"
+                        onClick={handleIssueToken}
+                        disabled={actionLoading}
+                        data-testid="events-sync-rotate-btn"
+                      >
+                        <RefreshCw size={15} />
+                        <span>{t('eventsSyncRotateBtn')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="events-secondary-btn events-sync-revoke-btn"
+                        onClick={handleRevokeToken}
+                        disabled={actionLoading}
+                        data-testid="events-sync-revoke-btn"
+                      >
+                        <Trash2 size={15} />
+                        <span>{t('eventsSyncRevokeBtn')}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )}
