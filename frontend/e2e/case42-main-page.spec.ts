@@ -52,6 +52,20 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
     const d = String(targetDate.getDate()).padStart(2, '0');
     const targetDateStr = `${y}-${m}-${d}`;
 
+    const seedRes = await request.post('/api/test/meal-plan', {
+      data: [
+        {
+          date: targetDateStr,
+          cook_name: 'Sabine Koch',
+          meal_components: [
+            'Kürbissuppe',
+            'Vollkornnudeln mit Tomatensauce',
+          ],
+        },
+      ],
+    });
+    expect(seedRes.ok()).toBeTruthy();
+
     const putRes = await request.put(`/api/meal-allergens/${targetDateStr}`, {
       headers: {
         Authorization: 'Bearer developer@example.com',
@@ -60,8 +74,9 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
       data: {
         cook_custom_name: 'Sabine Koch',
         meal_components: [
-          { name: 'Kürbissuppe', allergens: ['sellerie'] },
-          { name: 'Vollkornnudeln mit Tomatensauce', allergens: ['gluten'] },
+          { name: 'Kürbissuppe (Allergen-Editor)', allergens: ['sellerie'] },
+          { name: 'Vollkornnudeln (Allergen-Editor)', allergens: ['gluten'] },
+          { name: 'Tomatensauce (Allergen-Editor)', allergens: [] },
         ],
       },
     });
@@ -102,10 +117,11 @@ test.describe('Test Case 42: Main Page (Default Homepage, Cook, Food, and Rest o
       await expect(foodTitle).toHaveText('Essen heute');
     }
 
-    // Food components list
+    // Food components list (shows kochplan components rather than allergen editor components, consistent with #mealPlan)
     const mealList = page.getByTestId('main-page-meal-components');
     await expect(mealList).toContainText('Kürbissuppe');
     await expect(mealList).toContainText('Vollkornnudeln mit Tomatensauce');
+    await expect(mealList).not.toContainText('Allergen-Editor');
 
     // Cook name in parentheses under food components
     const cookName = page.getByTestId('main-page-cook-name');

@@ -288,10 +288,10 @@ export const MainPage: React.FC<MainPageProps> = ({
               if (res.ok) {
                 const data = await res.json();
                 whoIsCooking = data.who_is_cooking || '';
-                if (data.allergen_meal_components && data.allergen_meal_components.length > 0) {
-                  components = data.allergen_meal_components.map((c: { name: string }) => c.name);
-                } else if (data.meal_components && data.meal_components.length > 0) {
+                if (data.meal_components && data.meal_components.length > 0) {
                   components = data.meal_components;
+                } else if (data.allergen_meal_components && data.allergen_meal_components.length > 0) {
+                  components = data.allergen_meal_components.map((c: { name: string }) => c.name);
                 }
               }
             } catch {
