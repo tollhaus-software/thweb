@@ -24,7 +24,7 @@ DECLARE
     tbl TEXT;
 BEGIN
     FOREACH tbl IN ARRAY ARRAY[
-        'users', 'roles', 'user_roles', 'user_sync_tokens', 'calendar_events',
+        'users', 'roles', 'user_roles', 'calendar_events',
         'meal_plan_from_sheets', 'meal_allergens', 'families', 'parents',
         'children', 'children_group_changes', 'employees', 'jobs',
         'parent_jobs', 'employee_jobs'
@@ -38,6 +38,16 @@ BEGIN
             END IF;
         END IF;
     END LOOP;
+
+    -- Restrict thweb_sync_ro / thweb_sync_dev_ro on user_sync_tokens to non-secret columns only (never token_nonce)
+    IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'thweb_sync_ro') THEN
+        REVOKE SELECT ON TABLE user_sync_tokens FROM thweb_sync_ro;
+        GRANT SELECT (id, user_email, user_id, token_hash, label, created_at, updated_at) ON TABLE user_sync_tokens TO thweb_sync_ro;
+    END IF;
+    IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'thweb_sync_dev_ro') THEN
+        REVOKE SELECT ON TABLE user_sync_tokens FROM thweb_sync_dev_ro;
+        GRANT SELECT (id, user_email, user_id, token_hash, label, created_at, updated_at) ON TABLE user_sync_tokens TO thweb_sync_dev_ro;
+    END IF;
 END
 $$;
 -- +goose StatementEnd

@@ -120,7 +120,11 @@ export const EventsSyncTab: React.FC = () => {
   }, [buildAuthHeaders]);
 
   const activeToken = issued?.token || tokenInfo?.token || '';
-  const activeIcsUrl = issued?.ics_url || tokenInfo?.ics_url || '';
+  const rawIcsUrl = issued?.ics_url || tokenInfo?.ics_url || '';
+  const activeIcsUrl =
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? rawIcsUrl.replace(/^http:\/\//i, 'https://')
+      : rawIcsUrl;
   const activeWebcalUrl = issued?.webcal_url || tokenInfo?.webcal_url || '';
   const activeGoogleCalUrl = issued?.google_cal_url || tokenInfo?.google_cal_url || '';
 

@@ -30,7 +30,27 @@ func resolveSyncUserEmail(u *models.UserWithPermissions) string {
 	return models.CanonicalEmail(u.Email)
 }
 
+func isLocalhostHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if idx := strings.LastIndex(h, ":"); idx != -1 && !strings.HasSuffix(h, "]") {
+		h = h[:idx]
+	}
+	return h == "localhost" || h == "127.0.0.1" || h == "[::1]" || strings.HasSuffix(h, ".localhost")
+}
+
 func externalSchemeAndHost(r *http.Request) (scheme string, host string) {
+	host = strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(r.Host)
+	}
+	if host == "" {
+		host = "tollhaus.app"
+	}
+
+	if !isLocalhostHost(host) {
+		return "https", host
+	}
+
 	scheme = strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
 	if scheme != "http" && scheme != "https" {
 		if r.TLS != nil {
@@ -38,13 +58,6 @@ func externalSchemeAndHost(r *http.Request) (scheme string, host string) {
 		} else {
 			scheme = "http"
 		}
-	}
-	host = strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = strings.TrimSpace(r.Host)
-	}
-	if host == "" {
-		host = "tollhaus.app"
 	}
 	return scheme, host
 }

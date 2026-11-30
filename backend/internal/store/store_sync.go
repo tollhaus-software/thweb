@@ -1,14 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -23,16 +22,6 @@ var (
 	ErrInvalidSyncToken  = errors.New("invalid sync token")
 )
 
-func syncTokenHMACKey() []byte {
-	if s := strings.TrimSpace(os.Getenv("SYNC_TOKEN_HMAC_SECRET")); s != "" {
-		return []byte(s)
-	}
-	if s := strings.TrimSpace(os.Getenv("PROXY_SHARED_SECRET")); s != "" {
-		return []byte(s)
-	}
-	return []byte("thweb-local-dev-sync-hmac-secret-key")
-}
-
 // IsValidSyncTokenFormat checks if the given string is a 43-char base64url token (256 bits).
 func IsValidSyncTokenFormat(token string) bool {
 	return len(token) == 43 && syncTokenFormatRegex.MatchString(token)
@@ -44,32 +33,28 @@ func HashSyncToken(token string) []byte {
 	return sum[:]
 }
 
-// DeriveSyncToken deterministically derives a 256-bit (43-char base64url) capability token
-// from the server HMAC secret, the canonical user email, and the per-token 256-bit random nonce.
-func DeriveSyncToken(userEmail string, nonce []byte) string {
-	norm := models.CanonicalEmail(userEmail)
-	mac := hmac.New(sha256.New, syncTokenHMACKey())
-	mac.Write([]byte("thweb-sync-token-v1:"))
-	mac.Write([]byte(norm))
-	mac.Write([]byte(":"))
-	mac.Write(nonce)
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+// EncodeSyncTokenNonce encodes a 32-byte (256-bit) token_nonce into its 43-char base64url token string.
+func EncodeSyncTokenNonce(nonce []byte) string {
+	if len(nonce) != 32 {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(nonce)
 }
 
-// GenerateSyncTokenForUser generates a fresh 256-bit random nonce, derives the deterministic
-// HMAC-SHA256 token for the user, and computes its SHA-256 hash for sync_server lookup.
-func GenerateSyncTokenForUser(userEmail string) (plaintext string, hash []byte, nonce []byte, err error) {
+// GenerateSyncToken generates a fresh 256-bit (32-byte) cryptographically random token_nonce,
+// its 43-char base64url plaintext token, and its 32-byte SHA-256 token_hash.
+func GenerateSyncToken() (plaintext string, hash []byte, nonce []byte, err error) {
 	var buf [32]byte
 	if _, err := rand.Read(buf[:]); err != nil {
-		return "", nil, nil, fmt.Errorf("failed to generate random sync token nonce: %w", err)
+		return "", nil, nil, fmt.Errorf("failed to generate random sync token: %w", err)
 	}
 	nonce = buf[:]
-	plaintext = DeriveSyncToken(userEmail, nonce)
+	plaintext = EncodeSyncTokenNonce(nonce)
 	hash = HashSyncToken(plaintext)
 	return plaintext, hash, nonce, nil
 }
 
-// GetUserSyncTokenInfo returns metadata and the reconstructed active sync token for the user.
+// GetUserSyncTokenInfo returns metadata and the active sync token for the user.
 func (s *Store) GetUserSyncTokenInfo(ctx context.Context, userEmail string) (models.UserSyncTokenInfo, error) {
 	if s == nil || s.db == nil {
 		return models.UserSyncTokenInfo{HasToken: false}, nil
@@ -80,13 +65,13 @@ func (s *Store) GetUserSyncTokenInfo(ctx context.Context, userEmail string) (mod
 	}
 
 	var label string
-	var tokenNonce []byte
+	var tokenHash, tokenNonce []byte
 	var createdAt, updatedAt time.Time
 	err := s.db.QueryRow(ctx, `
-		SELECT label, token_nonce, created_at, updated_at
+		SELECT label, token_hash, token_nonce, created_at, updated_at
 		FROM user_sync_tokens
 		WHERE user_email = $1
-	`, norm).Scan(&label, &tokenNonce, &createdAt, &updatedAt)
+	`, norm).Scan(&label, &tokenHash, &tokenNonce, &createdAt, &updatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return models.UserSyncTokenInfo{HasToken: false}, nil
@@ -94,8 +79,11 @@ func (s *Store) GetUserSyncTokenInfo(ctx context.Context, userEmail string) (mod
 		return models.UserSyncTokenInfo{}, err
 	}
 	var token string
-	if len(tokenNonce) > 0 {
-		token = DeriveSyncToken(norm, tokenNonce)
+	if len(tokenNonce) == 32 {
+		candidate := EncodeSyncTokenNonce(tokenNonce)
+		if bytes.Equal(HashSyncToken(candidate), tokenHash) {
+			token = candidate
+		}
 	}
 	return models.UserSyncTokenInfo{
 		HasToken:  true,
@@ -106,8 +94,9 @@ func (s *Store) GetUserSyncTokenInfo(ctx context.Context, userEmail string) (mod
 	}, nil
 }
 
-// UpsertUserSyncToken generates a new 256-bit sync token nonce for the user, derives the HMAC token,
-// and stores both token_hash and token_nonce in user_sync_tokens, replacing any previous sync token.
+// UpsertUserSyncToken generates a new 256-bit sync token for the user and stores both
+// token_hash (for sync_server lookup) and token_nonce (accessible only to the main server,
+// restricted from thweb_sync_ro via column-level SELECT privileges).
 func (s *Store) UpsertUserSyncToken(ctx context.Context, userEmail string, userID *uuid.UUID, label string) (plaintext string, createdAt time.Time, updatedAt time.Time, err error) {
 	if s == nil || s.db == nil {
 		return "", time.Time{}, time.Time{}, errors.New("store not initialized")
@@ -127,7 +116,7 @@ func (s *Store) UpsertUserSyncToken(ctx context.Context, userEmail string, userI
 		uidPtr = &uidCopy
 	}
 
-	plaintext, hash, nonce, err := GenerateSyncTokenForUser(norm)
+	plaintext, hash, nonce, err := GenerateSyncToken()
 	if err != nil {
 		return "", time.Time{}, time.Time{}, err
 	}

@@ -35,7 +35,7 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
         tbl TEXT;
     BEGIN
         FOREACH tbl IN ARRAY ARRAY[
-            'users', 'roles', 'user_roles', 'user_sync_tokens', 'calendar_events',
+            'users', 'roles', 'user_roles', 'calendar_events',
             'meal_plan_from_sheets', 'meal_allergens', 'families', 'parents',
             'children', 'children_group_changes', 'employees', 'jobs',
             'parent_jobs', 'employee_jobs'
@@ -44,6 +44,10 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
                 EXECUTE format('GRANT SELECT ON TABLE %I TO thweb_sync_ro', tbl);
             END IF;
         END LOOP;
+        IF EXISTS (SELECT FROM pg_catalog.pg_tables WHERE schemaname = 'public' AND tablename = 'user_sync_tokens') THEN
+            REVOKE SELECT ON TABLE user_sync_tokens FROM thweb_sync_ro;
+            GRANT SELECT (id, user_email, user_id, token_hash, label, created_at, updated_at) ON TABLE user_sync_tokens TO thweb_sync_ro;
+        END IF;
     END
     \$$;
 EOSQL
