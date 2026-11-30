@@ -155,6 +155,17 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
     const brandTitle = page.locator('header .header-brand h1');
     await expect(brandTitle).toHaveText('TH Portal');
 
+    const sidebarBrandText = page.locator('.app-sidebar .sidebar-brand .sidebar-brand-text');
+    await expect(sidebarBrandText).toBeVisible();
+    await expect(sidebarBrandText).toHaveText('TH Portal');
+
+    // Collapsing sidebar on desktop hides sidebar brand text and leaves only the expand button
+    await page.locator('.sidebar-collapse-btn').click();
+    await expect(sidebarBrandText).toBeHidden();
+    await expect(page.locator('.sidebar-collapse-btn')).toBeVisible();
+    await page.locator('.sidebar-collapse-btn').click();
+    await expect(sidebarBrandText).toBeVisible();
+
     // 2. Mobile viewport (<= 768px) displays "TH"
     await page.setViewportSize({ width: 600, height: 800 });
     await expect(brandTitle).toHaveText('TH');
@@ -166,7 +177,8 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
         GOOGLE_CLIENT_ID: 'mock',
         GOOGLE_PROTECTED_DATA_CLIENT_ID: 'mock-protected-data',
         APP_TITLE: 'Tollhaus Portal',
-        APP_LOGO_URL: '/favicon.svg',
+        APP_LOGO_URL: '/apple-touch-icon.png',
+        APP_FAVICON_URL: '/favicon.svg',
       };
       localStorage.setItem('token', 'developer@example.com');
     });
@@ -178,9 +190,24 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
 
     const desktopLogo = page.locator('header .header-brand img.app-header-logo');
     await expect(desktopLogo).toBeVisible();
+    await expect(desktopLogo).toHaveAttribute('src', '/apple-touch-icon.png');
 
     const mobileFavicon = page.locator('header .header-brand img.app-header-favicon');
     await expect(mobileFavicon).toBeHidden();
+
+    // Sidebar on desktop shows full logo when expanded, and hides logo when collapsed (showing only the expand button)
+    const sidebarLogo = page.locator('.app-sidebar .sidebar-brand img.sidebar-logo');
+    await expect(sidebarLogo).toBeVisible();
+    await expect(sidebarLogo).toHaveAttribute('src', '/apple-touch-icon.png');
+
+    await page.locator('.sidebar-collapse-btn').click();
+    await expect(sidebarLogo).toBeHidden();
+    await expect(page.locator('.sidebar-collapse-btn')).toBeVisible();
+
+    // Expand again
+    await page.locator('.sidebar-collapse-btn').click();
+    await expect(sidebarLogo).toBeVisible();
+    await expect(sidebarLogo).toHaveAttribute('src', '/apple-touch-icon.png');
 
     // 2. Mobile viewport (<= 768px)
     await page.setViewportSize({ width: 600, height: 800 });

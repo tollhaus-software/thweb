@@ -168,7 +168,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const isEffectiveCollapsed = collapsed && !isMobileOpen;
+  const isEffectiveCollapsed = collapsed && !isMobileOpen && !isMobile;
 
   const handleCategoryPrefetch = (catId: NavigationCategory) => {
     if (!onPrefetchTab || catId === 'more') return;
@@ -217,13 +217,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       {/* Sidebar Header with Brand and Toggle */}
       <div className="sidebar-header">
-        <div className="sidebar-brand">
-          {appLogoUrl ? (
-            <img src={appLogoUrl} alt={appTitle} className="sidebar-logo" />
-          ) : (
-            <span className="sidebar-brand-text">{appTitle}</span>
-          )}
-        </div>
+        {!isEffectiveCollapsed && (
+          <div className="sidebar-brand">
+            {appLogoUrl ? (
+              <img src={appLogoUrl} alt={appTitle} className="sidebar-logo" />
+            ) : (
+              <span className="sidebar-brand-text">{appTitle}</span>
+            )}
+          </div>
+        )}
 
         {/* Mobile Close Button */}
         <button

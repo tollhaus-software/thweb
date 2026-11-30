@@ -76,6 +76,8 @@
   letter-spacing: -0.01em;
 }
 
+.app-sidebar.collapsed .sidebar-brand,
+.app-sidebar.collapsed .sidebar-logo,
 .app-sidebar.collapsed .sidebar-brand-text {
   display: none;
 }
