@@ -715,9 +715,7 @@ test.describe('Test Case 1: Membership Lifecycle & Collision Prevention', () => 
       await mgaTab.click();
     }
     const elternBtn = page.getByRole('button', { name: 'Eltern(MGA)' });
-    if (await elternBtn.isVisible()) {
-      await elternBtn.click();
-    }
+    await elternBtn.click();
     const parentRow = page.locator('tr', { hasText: 'Felix' }).filter({ hasText: 'Sommer' });
     await expect(parentRow).toBeVisible();
 
@@ -752,12 +750,9 @@ test.describe('Test Case 1: Membership Lifecycle & Collision Prevention', () => 
       await mgaTab.click();
     }
     const membersTabBtn = page.getByRole('button', { name: 'Vereinsmitglieder', exact: true });
-    if (await membersTabBtn.isVisible()) {
-      await membersTabBtn.click();
-    }
+    await membersTabBtn.click();
     const memberRow = page.locator('.data-table tbody tr', { hasText: 'Felix Sommer' });
     await expect(memberRow).toBeVisible();
-    await expect(memberRow).toContainText('Voll');
     await expect(memberRow).toContainText('Voll');
   });
 });
