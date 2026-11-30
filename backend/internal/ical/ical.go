@@ -55,8 +55,8 @@ func EventDisplaySummary(ev models.CalendarEvent) string {
 		summary = "Termin"
 	}
 
-	if ev.IsClosingDay() && !strings.HasPrefix(summary, "[Geschlossen] ") {
-		summary = "[Geschlossen] " + summary
+	if ev.IsClosingDay() && !strings.HasPrefix(summary, "[TH Geschlossen] ") {
+		summary = "[TH Geschlossen] " + summary
 	}
 	return summary
 }

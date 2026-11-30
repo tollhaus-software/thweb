@@ -106,7 +106,7 @@ func TestRenderCalendar_AllDayTimedAndCookingEvents(t *testing.T) {
 		"UID:11111111-2222-3333-4444-555555555555@tollhaus.app\r\n",
 		"DTSTART;VALUE=DATE:20261224\r\n",
 		"DTEND;VALUE=DATE:20270101\r\n",
-		"SUMMARY:[Geschlossen] Schließzeit Tollhaus\r\n",
+		"SUMMARY:[TH Geschlossen] Schließzeit Tollhaus\r\n",
 		// Event 2: timed event with default +2h end time
 		"UID:66666666-7777-8888-9999-aaaaaaaaaaaa@tollhaus.app\r\n",
 		"DTSTART;TZID=Europe/Berlin:20261201T193000\r\n",

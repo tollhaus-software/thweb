@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +66,7 @@ func buildSyncURLs(r *http.Request, token string) (icsURL, webcalURL, googleCalU
 	path := fmt.Sprintf("/sync/%s/calendar.ics", token)
 	icsURL = fmt.Sprintf("%s://%s%s", scheme, host, path)
 	webcalURL = fmt.Sprintf("webcal://%s%s", host, path)
-	googleCalURL = "https://calendar.google.com/calendar/r?cid=" + url.QueryEscape(icsURL)
+	googleCalURL = "https://calendar.google.com/calendar/r/settings/addbyurl"
 	return icsURL, webcalURL, googleCalURL
 }
 

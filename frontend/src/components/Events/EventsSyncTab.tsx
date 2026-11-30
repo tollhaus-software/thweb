@@ -4,6 +4,8 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   ExternalLink,
   RefreshCw,
@@ -44,6 +46,8 @@ export const EventsSyncTab: React.FC = () => {
   const [tokenInfo, setTokenInfo] = useState<UserSyncTokenInfo | null>(null);
   const [issued, setIssued] = useState<UserSyncTokenIssuedResponse | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
+  const [appleExpanded, setAppleExpanded] = useState<boolean>(false);
+  const [googleExpanded, setGoogleExpanded] = useState<boolean>(false);
 
   const buildAuthHeaders = useCallback((): Record<string, string> => {
     const h: Record<string, string> = {};
@@ -126,9 +130,7 @@ export const EventsSyncTab: React.FC = () => {
       ? rawIcsUrl.replace(/^http:\/\//i, 'https://')
       : rawIcsUrl;
   const activeWebcalUrl = issued?.webcal_url || tokenInfo?.webcal_url || '';
-  const activeGoogleCalUrl = activeIcsUrl
-    ? `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(activeIcsUrl)}`
-    : issued?.google_cal_url || tokenInfo?.google_cal_url || '';
+  const activeGoogleCalUrl = 'https://calendar.google.com/calendar/r/settings/addbyurl';
 
   const handleDownloadMobileConfig = useCallback(async () => {
     setError(null);
@@ -308,52 +310,92 @@ export const EventsSyncTab: React.FC = () => {
               </div>
 
               <div className="events-sync-platform-card" data-testid="events-sync-apple-card">
-                <div className="events-sync-platform-header">
-                  <Smartphone size={17} />
-                  <strong>{t('eventsSyncAppleTitle')}</strong>
-                </div>
-                <p className="events-sync-platform-desc">{t('eventsSyncAppleDesc')}</p>
-                <div className="events-sync-platform-actions">
-                  <button
-                    type="button"
-                    className="events-primary-btn"
-                    onClick={handleDownloadMobileConfig}
-                    data-testid="events-sync-apple-profile-btn"
-                  >
-                    <Smartphone size={15} />
-                    <span>{t('eventsSyncAppleProfileBtn')}</span>
-                  </button>
-                  {activeWebcalUrl && (
-                    <a
-                      href={activeWebcalUrl}
-                      className="events-secondary-btn events-sync-link-btn"
-                      data-testid="events-sync-webcal-link"
-                    >
-                      <ExternalLink size={15} />
-                      <span>{t('eventsSyncWebcalBtn')}</span>
-                    </a>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  className="events-sync-platform-toggle"
+                  onClick={() => setAppleExpanded((prev) => !prev)}
+                  aria-expanded={appleExpanded}
+                  data-testid="events-sync-apple-toggle"
+                >
+                  <div className="events-sync-platform-header">
+                    <Smartphone size={17} />
+                    <strong>{t('eventsSyncAppleTitle')}</strong>
+                  </div>
+                  {appleExpanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                </button>
+                {appleExpanded && (
+                  <div className="events-sync-platform-body" data-testid="events-sync-apple-body">
+                    <p className="events-sync-platform-desc">{t('eventsSyncAppleDesc')}</p>
+                    <div className="events-sync-platform-actions">
+                      <button
+                        type="button"
+                        className="events-primary-btn"
+                        onClick={handleDownloadMobileConfig}
+                        data-testid="events-sync-apple-profile-btn"
+                      >
+                        <Smartphone size={15} />
+                        <span>{t('eventsSyncAppleProfileBtn')}</span>
+                      </button>
+                      {activeWebcalUrl && (
+                        <a
+                          href={activeWebcalUrl}
+                          className="events-secondary-btn events-sync-link-btn"
+                          data-testid="events-sync-webcal-link"
+                        >
+                          <ExternalLink size={15} />
+                          <span>{t('eventsSyncWebcalBtn')}</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="events-sync-platform-card" data-testid="events-sync-google-card">
-                <div className="events-sync-platform-header">
-                  <Calendar size={17} />
-                  <strong>{t('eventsSyncGoogleTitle')}</strong>
-                </div>
-                <p className="events-sync-platform-desc">{t('eventsSyncGoogleDesc')}</p>
-                <div className="events-sync-platform-actions">
-                  <a
-                    href={activeGoogleCalUrl || '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="events-primary-btn events-sync-link-btn"
-                    data-testid="events-sync-google-link"
-                  >
-                    <ExternalLink size={15} />
-                    <span>{t('eventsSyncGoogleBtn')}</span>
-                  </a>
-                </div>
+                <button
+                  type="button"
+                  className="events-sync-platform-toggle"
+                  onClick={() => setGoogleExpanded((prev) => !prev)}
+                  aria-expanded={googleExpanded}
+                  data-testid="events-sync-google-toggle"
+                >
+                  <div className="events-sync-platform-header">
+                    <Calendar size={17} />
+                    <strong>{t('eventsSyncGoogleTitle')}</strong>
+                  </div>
+                  {googleExpanded ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                </button>
+                {googleExpanded && (
+                  <div className="events-sync-platform-body" data-testid="events-sync-google-body">
+                    <p className="events-sync-platform-desc">{t('eventsSyncGoogleDesc')}</p>
+                    <div className="events-sync-platform-actions">
+                      <button
+                        type="button"
+                        className="events-secondary-btn"
+                        onClick={handleCopyUrl}
+                        disabled={!activeIcsUrl}
+                        data-testid="events-sync-google-copy-btn"
+                      >
+                        {copied ? <Check size={15} /> : <Copy size={15} />}
+                        <span>{copied ? t('eventsSyncCopiedBtn') : t('eventsSyncGoogleCopyStepBtn')}</span>
+                      </button>
+                      <a
+                        href={activeGoogleCalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="events-primary-btn events-sync-link-btn"
+                        data-testid="events-sync-google-link"
+                      >
+                        <ExternalLink size={15} />
+                        <span>{t('eventsSyncGoogleBtn')}</span>
+                      </a>
+                    </div>
+                    <ul className="events-sync-platform-hints" data-testid="events-sync-google-hints">
+                      <li>{t('eventsSyncGoogleHintMobile')}</li>
+                      <li>{t('eventsSyncGoogleHintSync')}</li>
+                    </ul>
+                  </div>
+                )}
               </div>
 
               <div className="events-sync-rotate-box" data-testid="events-sync-existing-notice">

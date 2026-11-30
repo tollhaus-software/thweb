@@ -746,11 +746,28 @@
 .events-sync-platform-card {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.85rem 0.95rem;
   border-radius: 10px;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.events-sync-platform-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.85rem 0.95rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-h);
+  font-family: inherit;
+  text-align: left;
+}
+
+.events-sync-platform-toggle:hover {
+  background: var(--bg-hover);
 }
 
 .events-sync-platform-header {
@@ -761,9 +778,29 @@
   color: var(--text-h);
 }
 
+.events-sync-platform-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0 0.95rem 0.9rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+
 .events-sync-platform-desc {
   margin: 0;
   font-size: 0.84rem;
+  line-height: 1.44;
+  color: var(--text-secondary);
+}
+
+.events-sync-platform-hints {
+  margin: 0.15rem 0 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
   line-height: 1.44;
   color: var(--text-secondary);
 }
