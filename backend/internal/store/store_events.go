@@ -457,6 +457,7 @@ type UserEventScope struct {
 	ParentID           *uuid.UUID
 	EmployeeID         *uuid.UUID
 	FamilyID           *uuid.UUID
+	FirstName          string
 	CanReadEvents      bool
 	IncludeAllGroupEAs bool
 }
@@ -491,6 +492,17 @@ func (s *Store) ResolveUserEventScope(ctx context.Context, user *models.UserWith
 		}
 	}
 
+	var firstName string
+	if s.db != nil {
+		if parentID != nil && *parentID != uuid.Nil {
+			_ = s.db.QueryRow(ctx, "SELECT COALESCE(first_name, '') FROM parents WHERE id = $1", *parentID).Scan(&firstName)
+		}
+		if strings.TrimSpace(firstName) == "" && employeeID != nil && *employeeID != uuid.Nil {
+			_ = s.db.QueryRow(ctx, "SELECT COALESCE(first_name, '') FROM employees WHERE id = $1", *employeeID).Scan(&firstName)
+		}
+	}
+	firstName = strings.TrimSpace(firstName)
+
 	canReadEvents := user.HasPermission("events.all.read")
 	includeAllGroupEAs := employeeID != nil || (familyID == nil && (user.HasPermission("events.all.write") || user.HasPermission("families.all.read")))
 
@@ -498,6 +510,7 @@ func (s *Store) ResolveUserEventScope(ctx context.Context, user *models.UserWith
 		ParentID:           parentID,
 		EmployeeID:         employeeID,
 		FamilyID:           familyID,
+		FirstName:          firstName,
 		CanReadEvents:      canReadEvents,
 		IncludeAllGroupEAs: includeAllGroupEAs,
 	}
@@ -548,9 +561,9 @@ func (s *Store) ListCalendarEventsForUser(
 }
 
 // ListScopedICSCalendarEventsForUser returns all calendar events and personal cooking duties
-// in [startDate, endDate], filtering group-specific parents' evenings (ea_kleine_gruppe,
-// ea_grosse_gruppe, ea_hort) to match the user's family children group on that date unless
-// scope.IncludeAllGroupEAs is true.
+// in [startDate, endDate] (excluding school holiday "ferien" events), filtering group-specific
+// parents' evenings (ea_kleine_gruppe, ea_grosse_gruppe, ea_hort) to match the user's family
+// children group on that date unless scope.IncludeAllGroupEAs is true.
 func (s *Store) ListScopedICSCalendarEventsForUser(
 	ctx context.Context,
 	startDate, endDate string,
@@ -560,23 +573,25 @@ func (s *Store) ListScopedICSCalendarEventsForUser(
 	if err != nil {
 		return nil, err
 	}
-	if scope.IncludeAllGroupEAs {
-		return allEvents, nil
-	}
 
 	filtered := make([]models.CalendarEvent, 0, len(allEvents))
 	for _, ev := range allEvents {
-		reqGroup := requiredGroupForEventType(ev.EventType)
-		if reqGroup > 0 {
-			if scope.FamilyID == nil || *scope.FamilyID == uuid.Nil {
-				continue
-			}
-			ok, err := s.familyHasChildInGroupOnDate(ctx, *scope.FamilyID, ev.StartDate, reqGroup)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
+		if ev.EventType == "ferien" {
+			continue
+		}
+		if !scope.IncludeAllGroupEAs {
+			reqGroup := requiredGroupForEventType(ev.EventType)
+			if reqGroup > 0 {
+				if scope.FamilyID == nil || *scope.FamilyID == uuid.Nil {
+					continue
+				}
+				ok, err := s.familyHasChildInGroupOnDate(ctx, *scope.FamilyID, ev.StartDate, reqGroup)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					continue
+				}
 			}
 		}
 		filtered = append(filtered, ev)

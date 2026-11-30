@@ -126,7 +126,9 @@ export const EventsSyncTab: React.FC = () => {
       ? rawIcsUrl.replace(/^http:\/\//i, 'https://')
       : rawIcsUrl;
   const activeWebcalUrl = issued?.webcal_url || tokenInfo?.webcal_url || '';
-  const activeGoogleCalUrl = issued?.google_cal_url || tokenInfo?.google_cal_url || '';
+  const activeGoogleCalUrl = activeIcsUrl
+    ? `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(activeIcsUrl)}`
+    : issued?.google_cal_url || tokenInfo?.google_cal_url || '';
 
   const handleDownloadMobileConfig = useCallback(async () => {
     setError(null);

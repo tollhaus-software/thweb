@@ -152,13 +152,18 @@ func EventUID(ev models.CalendarEvent, parentID, employeeID *uuid.UUID) string {
 }
 
 // RenderCalendar renders a slice of CalendarEvents into an RFC 5545 VCALENDAR payload.
-func RenderCalendar(events []models.CalendarEvent, now time.Time, parentID, employeeID *uuid.UUID) string {
+func RenderCalendar(events []models.CalendarEvent, now time.Time, parentID, employeeID *uuid.UUID, givenName ...string) string {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	} else {
 		now = now.UTC()
 	}
 	nowStamp := now.Format("20060102T150405Z")
+
+	calName := "Tollhaus"
+	if len(givenName) > 0 && strings.TrimSpace(givenName[0]) != "" {
+		calName = fmt.Sprintf("Tollhaus (%s)", strings.TrimSpace(givenName[0]))
+	}
 
 	var b strings.Builder
 	writeProp := func(line string) {
@@ -170,7 +175,8 @@ func RenderCalendar(events []models.CalendarEvent, now time.Time, parentID, empl
 	writeProp("PRODID:-//Tollhaus Stuttgart//thweb//DE")
 	writeProp("CALSCALE:GREGORIAN")
 	writeProp("METHOD:PUBLISH")
-	writeProp("X-WR-CALNAME:Tollhaus")
+	writeProp("NAME:" + EscapeText(calName))
+	writeProp("X-WR-CALNAME:" + EscapeText(calName))
 	writeProp("X-WR-TIMEZONE:Europe/Berlin")
 	writeProp("REFRESH-INTERVAL;VALUE=DURATION:PT1H")
 	writeProp("X-PUBLISHED-TTL:PT1H")

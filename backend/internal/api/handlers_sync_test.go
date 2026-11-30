@@ -94,12 +94,14 @@ func TestCalendarICSSync_Tokens_MobileConfig_And_FeedScoping(t *testing.T) {
 
 	evKleineID := uuid.New()
 	evHortID := uuid.New()
+	evFerienID := uuid.New()
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO calendar_events (id, event_type, title, description, location, start_date, end_date, start_time, is_facility_closed)
 		VALUES
-			($1, 'ea_kleine_gruppe', '', 'Wichtige Themen', 'Gruppenraum', $3::date, $3::date, '19:30'::time, false),
-			($2, 'ea_hort', '', 'Hort Themen', 'Hortraum', $4::date, $4::date, '20:00'::time, false)
-	`, evKleineID, evHortID, nextMonthDate, nextMonthDate2); err != nil {
+			($1, 'ea_kleine_gruppe', '', 'Wichtige Themen', 'Gruppenraum', $4::date, $4::date, '19:30'::time, false),
+			($2, 'ea_hort', '', 'Hort Themen', 'Hortraum', $5::date, $5::date, '20:00'::time, false),
+			($3, 'ferien', 'Herbstferien', 'Schulferien', '', $4::date, $5::date, NULL, false)
+	`, evKleineID, evHortID, evFerienID, nextMonthDate, nextMonthDate2); err != nil {
 		t.Fatalf("failed to insert calendar events: %v", err)
 	}
 
@@ -117,7 +119,7 @@ func TestCalendarICSSync_Tokens_MobileConfig_And_FeedScoping(t *testing.T) {
 	defer func() {
 		_, _ = pool.Exec(ctx, "DELETE FROM user_sync_tokens WHERE user_email = $1", parentEmail)
 		_, _ = pool.Exec(ctx, "DELETE FROM users WHERE id = $1", userID)
-		_, _ = pool.Exec(ctx, "DELETE FROM calendar_events WHERE id IN ($1, $2)", evKleineID, evHortID)
+		_, _ = pool.Exec(ctx, "DELETE FROM calendar_events WHERE id IN ($1, $2, $3)", evKleineID, evHortID, evFerienID)
 		_, _ = pool.Exec(ctx, "DELETE FROM meal_plan_from_sheets WHERE date = $1", cookingDate)
 		_, _ = pool.Exec(ctx, "DELETE FROM families WHERE id = $1", famID)
 	}()
@@ -246,14 +248,19 @@ func TestCalendarICSSync_Tokens_MobileConfig_And_FeedScoping(t *testing.T) {
 	}
 	icsText := recFeed.Body.String()
 	if !strings.Contains(icsText, "BEGIN:VCALENDAR\r\n") ||
+		!strings.Contains(icsText, "X-WR-CALNAME:Tollhaus (Clara)\r\n") ||
+		!strings.Contains(icsText, "NAME:Tollhaus (Clara)\r\n") ||
 		!strings.Contains(icsText, evKleineID.String()+"@tollhaus.app") ||
 		!strings.Contains(icsText, "SUMMARY:Elternabend Kleine Gruppe\r\n") ||
 		!strings.Contains(icsText, fmt.Sprintf("UID:cooking-%s-%s@tollhaus.app", cookingDate, parentID.String())) ||
 		!strings.Contains(icsText, "SUMMARY:Kochdienst (Tollhaus)\r\n") {
-		t.Errorf("ICS feed missing expected Kleine Gruppe event or personal cooking duty:\n%s", icsText)
+		t.Errorf("ICS feed missing expected Kleine Gruppe event, calendar name, or personal cooking duty:\n%s", icsText)
 	}
 	if strings.Contains(icsText, evHortID.String()) || strings.Contains(icsText, "Elternabend Hort") {
 		t.Errorf("ICS feed for Kleine Gruppe parent should NOT include Elternabend Hort:\n%s", icsText)
+	}
+	if strings.Contains(icsText, evFerienID.String()) || strings.Contains(icsText, "Herbstferien") {
+		t.Errorf("ICS feed should NOT include ferien (school holiday) events:\n%s", icsText)
 	}
 
 	// 9. HEAD /sync/<token>/calendar.ics returns 200 with empty body

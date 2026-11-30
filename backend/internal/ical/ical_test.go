@@ -93,12 +93,13 @@ func TestRenderCalendar_AllDayTimedAndCookingEvents(t *testing.T) {
 		},
 	}
 
-	ics := RenderCalendar(events, now, &parentID, nil)
+	ics := RenderCalendar(events, now, &parentID, nil, "Clara")
 
 	mustContain := []string{
 		"BEGIN:VCALENDAR\r\n",
 		"PRODID:-//Tollhaus Stuttgart//thweb//DE\r\n",
-		"X-WR-CALNAME:Tollhaus\r\n",
+		"NAME:Tollhaus (Clara)\r\n",
+		"X-WR-CALNAME:Tollhaus (Clara)\r\n",
 		"BEGIN:VTIMEZONE\r\n",
 		"TZID:Europe/Berlin\r\n",
 		// Event 1: multi-day schliesszeit (exclusive DTEND = 20270101)

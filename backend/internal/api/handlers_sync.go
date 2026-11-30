@@ -67,7 +67,7 @@ func buildSyncURLs(r *http.Request, token string) (icsURL, webcalURL, googleCalU
 	path := fmt.Sprintf("/sync/%s/calendar.ics", token)
 	icsURL = fmt.Sprintf("%s://%s%s", scheme, host, path)
 	webcalURL = fmt.Sprintf("webcal://%s%s", host, path)
-	googleCalURL = "https://calendar.google.com/calendar/r?cid=" + url.QueryEscape(webcalURL)
+	googleCalURL = "https://calendar.google.com/calendar/r?cid=" + url.QueryEscape(icsURL)
 	return icsURL, webcalURL, googleCalURL
 }
 
@@ -366,7 +366,7 @@ func NewSyncHTTPHandler(appStore *store.Store, rolesCfg *roles.Config) http.Hand
 			return
 		}
 
-		icsPayload := ical.RenderCalendar(events, now, scope.ParentID, scope.EmployeeID)
+		icsPayload := ical.RenderCalendar(events, now, scope.ParentID, scope.EmployeeID, scope.FirstName)
 
 		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 		w.Header().Set("Content-Disposition", `inline; filename="tollhaus-kalender.ics"`)
