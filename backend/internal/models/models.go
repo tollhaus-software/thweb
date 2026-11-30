@@ -299,6 +299,7 @@ var AllKnownPermissions = []string{
 	"events.all.read",
 	"events.all.write",
 	"events.all.import",
+	"events.ics",
 }
 
 // IntersectPermissions returns the intersection of effective permissions between actual and simulated.
@@ -1683,6 +1684,28 @@ type EnqueueTestEmailRequest struct {
 	Subject string `json:"subject,omitempty"`
 	Body    string `json:"body,omitempty"`
 }
+
+type UserSyncTokenInfo struct {
+	HasToken     bool       `json:"has_token"`
+	Token        string     `json:"token,omitempty"`
+	IcsURL       string     `json:"ics_url,omitempty"`
+	WebcalURL    string     `json:"webcal_url,omitempty"`
+	GoogleCalURL string     `json:"google_cal_url,omitempty"`
+	Label        string     `json:"label,omitempty"`
+	CreatedAt    *time.Time `json:"created_at,omitempty"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+}
+
+type UserSyncTokenIssuedResponse struct {
+	Token         string    `json:"token"`
+	IcsURL        string    `json:"ics_url"`
+	WebcalURL     string    `json:"webcal_url"`
+	GoogleCalURL  string    `json:"google_cal_url"`
+	Label         string    `json:"label"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
 
 
 

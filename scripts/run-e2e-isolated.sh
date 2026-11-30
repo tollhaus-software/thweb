@@ -52,6 +52,23 @@ for i in $(seq 0 $((E2E_WORKERS - 1))); do
       db:
         condition: service_healthy
 
+  sync-$i:
+    image: thweb-backend:e2e
+    command: ["/app/sync_server"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://thweb_sync_ro:thweb_app_dev_secret@db:5432/thweb_$i?sslmode=require
+      ROLES_FILE: /etc/thweb/local_dev_roles.yaml
+      SYNC_LISTEN_ADDR: ":8090"
+      METRICS_ADDR: ":9100"
+    volumes:
+      - $REPO_ROOT/local_dev_roles.yaml:/etc/thweb/local_dev_roles.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      backend-$i:
+        condition: service_started
+
   frontend-$i:
     image: thweb-frontend:e2e
     build:
@@ -63,11 +80,14 @@ for i in $(seq 0 $((E2E_WORKERS - 1))); do
       USE_TLS: "false"
       DOMAIN_NAME: localhost
       BACKEND_HOST: backend-$i
+      SYNC_HOST: sync-$i
+      SYNC_PORT: "8090"
     volumes:
       - $REPO_ROOT/testing/privacy:/etc/thweb/privacy:ro
       - $REPO_ROOT/testing/info-pages:/etc/thweb/info-pages:ro
     depends_on:
       - backend-$i
+      - sync-$i
 
   oauth2-proxy-$i:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5

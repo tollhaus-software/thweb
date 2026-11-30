@@ -33,25 +33,34 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(metrics.Middleware)
 
-	// Public routes
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
-	})
-
-	// Test-only endpoints (only enabled when mock auth is active)
-	if authenticator.AllowMockAuth {
-		r.Post("/api/test/reset", server.HandleTestReset)
-		r.Post("/api/test/meal-plan", server.HandleTestSeedMealPlan)
-		r.Post("/api/test/yellow-bag", server.HandleTestSeedYellowBag)
+	// Token-gated public sync feed endpoint (mounted outside middleware.Logger so tokens are never logged)
+	if authenticator != nil {
+		syncHandler := NewSyncHTTPHandler(appStore, authenticator.RolesConfig)
+		r.Handle("/sync/*", syncHandler)
+		r.Handle("/sync", syncHandler)
 	}
 
-	// Protected routes
 	r.Group(func(r chi.Router) {
-		r.Use(authenticator.Middleware)
+		r.Use(middleware.Logger)
+		r.Use(metrics.Middleware)
+
+		// Public routes
+		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("ok"))
+		})
+
+		// Test-only endpoints (only enabled when mock auth is active)
+		if authenticator != nil && authenticator.AllowMockAuth {
+			r.Post("/api/test/reset", server.HandleTestReset)
+			r.Post("/api/test/meal-plan", server.HandleTestSeedMealPlan)
+			r.Post("/api/test/yellow-bag", server.HandleTestSeedYellowBag)
+		}
+
+		// Protected routes
+		r.Group(func(r chi.Router) {
+			r.Use(authenticator.Middleware)
 
 		// WebSocket endpoint (authenticated & origin-checked)
 		r.Handle("/ws", hub)
@@ -174,6 +183,16 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 		r.With(auth.RequirePermission("events.all.write")).Put("/api/events/{id}", server.HandleUpdateCalendarEvent)
 		r.With(auth.RequirePermission("events.all.write")).Delete("/api/events/{id}", server.HandleDeleteCalendarEvent)
 
+		// Calendar (.ics) Sync Token Self-Service & Apple .mobileconfig Profile
+		r.With(auth.RequirePermission("events.ics")).Get("/api/sync-tokens", server.HandleGetSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Post("/api/sync-tokens", server.HandleIssueSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Delete("/api/sync-tokens", server.HandleRevokeSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Get("/api/sync-tokens/mobileconfig", server.HandleDownloadSyncMobileConfig)
+		r.With(auth.RequirePermission("events.ics")).Get("/api/sync/token", server.HandleGetSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Post("/api/sync/token", server.HandleIssueSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Delete("/api/sync/token", server.HandleRevokeSyncToken)
+		r.With(auth.RequirePermission("events.ics")).Get("/api/sync/mobileconfig", server.HandleDownloadSyncMobileConfig)
+
 		// Childcare Fees Calculation
 		r.With(auth.RequirePermission("fees.self.read")).Post("/api/fees/calculate", server.HandleCalculateFees)
 
@@ -218,6 +237,7 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 		// Job Associations
 		r.With(auth.RequireAnyPermission("families.all.write", "jobs.all.write")).Put("/api/parents/{id}/jobs", server.HandleSetParentJobs)
 		r.With(auth.RequireAnyPermission("employees.all.write", "jobs.all.write")).Put("/api/employees/{id}/jobs", server.HandleSetEmployeeJobs)
+		})
 	})
 
 	return r

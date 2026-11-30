@@ -30,6 +30,7 @@ import { MealPlanPrintView } from './components/MealPlan/MealPlanPrintView';
 import { MealAllergensTab } from './components/MealAllergens/MealAllergensTab';
 import { EventsTab } from './components/Events/EventsTab';
 import { EventsImportTab } from './components/Events/EventsImportTab';
+import { EventsSyncTab } from './components/Events/EventsSyncTab';
 import { getCalendarEventDisplayTitle } from './utils/calendarEvents';
 import { PersonalHygieneTab } from './components/Hygiene/PersonalHygieneTab';
 import { HygieneDocumentTab } from './components/Hygiene/HygieneDocumentTab';
@@ -1233,7 +1234,8 @@ const ALL_AVAILABLE_PERMISSIONS = [
   'volunteers.absences.write',
   'events.all.read',
   'events.all.write',
-  'events.all.import'
+  'events.all.import',
+  'events.ics'
 ];
 
 interface AdminViewProps {
@@ -1917,6 +1919,7 @@ const Dashboard: React.FC = () => {
   const canWriteJobRoles = hasPermission('job.role_assignment.write');
   const canReadVolunteerAbsences = hasPermission('volunteers.absences.read') || hasPermission('volunteers.absences.write');
   const canReadEvents = hasPermission('events.all.read') || hasPermission('events.all.write') || hasPermission('events.all.import');
+  const canSyncEventsIcs = hasPermission('events.ics');
   const canImportEvents = hasPermission('events.all.import');
   const canSelfService = hasPermission('families.self.selfservice') && Boolean(user?.family_id);
 
@@ -2012,6 +2015,7 @@ const Dashboard: React.FC = () => {
   const navPerms: UserPermissionsContext = React.useMemo(() => ({
     canReadOverview,
     canReadEvents,
+    canSyncEventsIcs,
     canImportEvents,
     canReadFamiliesAll,
     canReadFees,
@@ -2036,6 +2040,7 @@ const Dashboard: React.FC = () => {
   }), [
     canReadOverview,
     canReadEvents,
+    canSyncEventsIcs,
     canImportEvents,
     canReadFamiliesAll,
     canReadFees,
@@ -2074,6 +2079,7 @@ const Dashboard: React.FC = () => {
     const initialPerms: UserPermissionsContext = {
       canReadOverview,
       canReadEvents,
+      canSyncEventsIcs,
       canImportEvents,
       canReadFamiliesAll,
       canReadFees,
@@ -2108,6 +2114,7 @@ const Dashboard: React.FC = () => {
     if (
       (hash === 'main' && isMainPageActiveInitial) ||
       (hash === 'events' && canReadEvents) ||
+      (hash === 'eventsSync' && canReadEvents && canSyncEventsIcs) ||
       (hash === 'eventsImport' && canImportEvents) ||
       (hash === 'contacts' && canReadOverview) ||
       (hash === 'families' && canReadFamiliesAll) ||
@@ -2141,6 +2148,7 @@ const Dashboard: React.FC = () => {
     if (
       (saved === 'main' && isMainPageActiveInitial) ||
       (saved === 'events' && canReadEvents) ||
+      (saved === 'eventsSync' && canReadEvents && canSyncEventsIcs) ||
       (saved === 'eventsImport' && canImportEvents) ||
       (saved === 'contacts' && canReadOverview) ||
       (saved === 'families' && canReadFamiliesAll) ||
@@ -2276,6 +2284,16 @@ const Dashboard: React.FC = () => {
       }
     } else if (activeTab === 'events' && !canReadEvents) {
       if (canReadOverview) {
+        fallback = 'contacts';
+      } else if (canReadFees) {
+        fallback = 'childcareFees';
+      } else if (canReadFamiliesAll) {
+        fallback = 'families';
+      }
+    } else if (activeTab === 'eventsSync' && (!canReadEvents || !canSyncEventsIcs)) {
+      if (canReadEvents) {
+        fallback = 'events';
+      } else if (canReadOverview) {
         fallback = 'contacts';
       } else if (canReadFees) {
         fallback = 'childcareFees';
@@ -3630,6 +3648,7 @@ const Dashboard: React.FC = () => {
         (isMainPageActive && (!hash || hash === 'main' || hash === 'home')) ||
         (!hash && (canReadOverview || canReadFamiliesAll)) ||
         (hash === 'events' && canReadEvents) ||
+        (hash === 'eventsSync' && canReadEvents && canSyncEventsIcs) ||
         (hash === 'eventsImport' && canImportEvents) ||
         (hash === 'contacts' && canReadOverview) ||
         (hash === 'parents' && canReadFamiliesAll) ||
@@ -6836,7 +6855,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             );
           };
 
-          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsImport' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealPlanWeekly' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
+          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsSync' && activeTab !== 'eventsImport' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealPlanWeekly' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
             (activeTab === 'families' || activeTab === 'parents' || activeTab === 'children') ? (
               <>
               <div className="mga-controls-container">
@@ -7748,6 +7767,8 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               <VolunteerAbsencesTab />
             ) : activeTab === 'events' && canReadEvents ? (
               <EventsTab />
+            ) : activeTab === 'eventsSync' && canReadEvents && canSyncEventsIcs ? (
+              <EventsSyncTab />
             ) : activeTab === 'eventsImport' && canImportEvents ? (
               <EventsImportTab />
             ) : activeTab === 'admin' && canManageUsers ? (

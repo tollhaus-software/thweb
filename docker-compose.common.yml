@@ -11,6 +11,10 @@ services:
         chown 70:70 /tmp/server.key /tmp/server.crt
         chmod 600 /tmp/server.key
         chmod 644 /tmp/server.crt
+        (
+          until pg_isready -U postgres -d thweb >/dev/null 2>&1; do sleep 1; done
+          /bin/bash /docker-entrypoint-initdb.d/00_init_db.sh >/dev/null 2>&1 || true
+        ) &
         exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
     environment:
       POSTGRES_USER: postgres
@@ -23,7 +27,7 @@ services:
       - ./testing/certs/postgres/server.key:/etc/postgres-certs/server.key:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d thweb"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d thweb && psql -U postgres -d thweb -tAc \"SELECT 1 FROM pg_roles WHERE rolname='thweb_sync_ro'\" | grep -q 1"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -46,6 +50,25 @@ services:
       db:
         condition: service_healthy
 
+  sync:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["/app/sync_server"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${SYNC_DATABASE_URL:-postgres://thweb_sync_ro:${THWEB_DB_APP_PASSWORD:-thweb_app_dev_secret}@db:5432/thweb?sslmode=require}
+      ROLES_FILE: /etc/thweb/local_dev_roles.yaml
+      SYNC_LISTEN_ADDR: ":8090"
+      METRICS_ADDR: ":9100"
+    volumes:
+      - ./local_dev_roles.yaml:/etc/thweb/local_dev_roles.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
   frontend:
     build:
       context: ./frontend
@@ -63,6 +86,7 @@ services:
       - ${INFO_PAGES_DIR:-./testing/info-pages}:/etc/thweb/info-pages:ro
     depends_on:
       - backend
+      - sync
 
   oauth2-proxy:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5

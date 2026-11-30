@@ -359,4 +359,89 @@ test.describe('Test Case 51: Events Calendar, Day Editor, TSV Import & Start Pag
     await expect(items).toHaveCount(3);
     await expect(card).not.toContainText('Kochdienst');
   });
+
+  test('offers .ics calendar subscription under Termine > Abo subtab only when user has events.ics permission, shows status, generates sync token, serves RFC 5545 feed, and revokes token', async ({
+    request,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 860 });
+    await page.clock.setFixedTime(new Date('2026-11-01T09:00:00'));
+
+    // Seed a calendar event
+    const createRes = await request.post('/api/events', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: {
+        event_type: 'laternenfest',
+        start_date: '2026-11-11',
+        end_date: '2026-11-11',
+        start_time: '17:00',
+        description: 'Treffpunkt im Hof',
+      },
+    });
+    expect(createRes.ok()).toBeTruthy();
+
+    // 1. User with events.all.read + events.ics (e.g. developer / admin) sees "Termine > Abo" subtab
+    await page.goto('/#events');
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('events-tab')).toBeVisible();
+
+    const syncSubtab = page.getByTestId('sidebar-subtab-eventsSync');
+    await expect(syncSubtab).toBeVisible();
+    await syncSubtab.click();
+
+    await expect(page.getByTestId('events-sync-tab')).toBeVisible();
+    await expect(page.getByTestId('events-sync-status-inactive')).toBeVisible();
+
+    // Generate personal subscription link
+    await page.getByTestId('events-sync-generate-btn').click();
+    await expect(page.getByTestId('events-sync-status-active')).toBeVisible();
+    await expect(page.getByTestId('events-sync-issued-box')).toBeVisible();
+    const icsUrl = await page.getByTestId('events-sync-ics-url-input').inputValue();
+    expect(icsUrl).toMatch(/\/sync\/[A-Za-z0-9_-]{43}\/calendar\.ics$/);
+
+    // Navigating away and back to Termine > Abo keeps the active sync URL visible
+    await page.getByTestId('sidebar-subtab-events').click();
+    await expect(page.getByTestId('events-tab')).toBeVisible();
+    await syncSubtab.click();
+    await expect(page.getByTestId('events-sync-status-active')).toBeVisible();
+    await expect(page.getByTestId('events-sync-ics-url-input')).toHaveValue(icsUrl);
+
+    // Fetch the .ics feed directly via the generated token URL (no auth header needed)
+    const icsPath = new URL(icsUrl).pathname;
+    const feedRes = await request.get(icsPath);
+    expect(feedRes.ok()).toBeTruthy();
+    const feedText = await feedRes.text();
+    expect(feedText).toContain('BEGIN:VCALENDAR');
+    expect(feedText).toContain('SUMMARY:Laternenfest');
+
+    // Revoke link from UI and verify status returns to inactive and subsequent fetch returns 404
+    await page.getByTestId('events-sync-revoke-btn').click();
+    await expect(page.getByTestId('events-sync-revoked-banner')).toBeVisible();
+    await expect(page.getByTestId('events-sync-status-inactive')).toBeVisible();
+
+    const revokedFeedRes = await request.get(icsPath);
+    expect(revokedFeedRes.status()).toBe(404);
+
+    // 2. User with events.all.read but WITHOUT events.ics (e.g. viewer role) does NOT see the "Abo" subtab
+    const viewerEmail = 'viewer.no.ics@tollhaus-stuttgart.de';
+    const createUserRes = await request.post('/api/admin/users', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: {
+        email: viewerEmail,
+        roles: ['viewer'],
+        permissions: [],
+      },
+    });
+    expect(createUserRes.ok()).toBeTruthy();
+
+    const viewerPage = await page.context().newPage();
+    await viewerPage.addInitScript((email) => {
+      localStorage.setItem('token', email);
+    }, viewerEmail);
+    await viewerPage.goto('/#events');
+    await viewerPage.waitForLoadState('networkidle');
+    await expect(viewerPage.getByTestId('events-tab')).toBeVisible();
+    await expect(viewerPage.getByTestId('sidebar-subtab-eventsSync')).toHaveCount(0);
+    await viewerPage.close();
+  });
 });

@@ -149,4 +149,5 @@ roles:
 | `events.all.read` | View Tollhaus calendar events in the "Termine" tab and upcoming events card | Parents, Staff, Board |
 | `events.all.write` | Create, edit, and delete Tollhaus calendar events (implies `events.all.read`) | Board, MGA, Educators, Administrators |
 | `events.all.import` | Bulk import Tollhaus calendar events from TSV (implies `events.all.read`) | Administrators |
+| `events.ics` | Subscribe to personal read-only `.ics` calendar feed and generate mobile sync tokens | Administrators |
 | `permissions.simulate` | Access the role & permissions simulator to test view and API scoping | Administrators |

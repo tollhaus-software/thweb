@@ -12,6 +12,11 @@ services:
     ports: # Exposed in local testing config for convenience
       - "8080:8080"
 
+  sync:
+    container_name: thweb-sync
+    ports: # Exposed in local testing config for convenience
+      - "8090:8090"
+
   frontend:
     container_name: thweb-frontend
 

@@ -68,7 +68,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: ['**/info-pages/**'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api/, /^\/ws/, /^\/oauth2/, /^\/health/, /^\/metrics/, /^\/info-pages/],
+        navigateFallbackDenylist: [/^\/api/, /^\/sync/, /^\/ws/, /^\/oauth2/, /^\/health/, /^\/metrics/, /^\/info-pages/],
       }
     })
   ],
@@ -78,6 +78,10 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
+      '/sync': {
         target: 'http://localhost:8080',
         changeOrigin: true,
       },

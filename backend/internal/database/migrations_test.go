@@ -421,6 +421,16 @@ func TestApplySchemaMigrations(t *testing.T) {
 	if lastCookingDayColType != "boolean" {
 		t.Errorf("expected dashboard_todos.on_last_cooking_day_of_week data_type \"boolean\", got %q", lastCookingDayColType)
 	}
+
+	var syncTokensTable string
+	err = testDB.QueryRow(`
+		SELECT table_name
+		FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name = 'user_sync_tokens';
+	`).Scan(&syncTokensTable)
+	if err != nil {
+		t.Fatalf("expected user_sync_tokens table to exist after migrations: %v", err)
+	}
 }
 
 func TestSQLCanonicalEmailParityWithGo(t *testing.T) {

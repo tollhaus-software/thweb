@@ -65,6 +65,31 @@ var (
 			Help: "Current number of rows with status='failed' in email_outbox.",
 		},
 	)
+
+	SyncRequestsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "thweb_sync_requests_total",
+			Help: "Total number of sync feed requests processed, partitioned by protocol, method, and status code.",
+		},
+		[]string{"protocol", "method", "status"},
+	)
+
+	SyncGateRejectionsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "thweb_sync_gate_rejections_total",
+			Help: "Total number of sync token gate rejections, partitioned by reason.",
+		},
+		[]string{"reason"},
+	)
+
+	SyncRequestDurationSeconds = promauto.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "thweb_sync_request_duration_seconds",
+			Help:    "Sync request latency distribution in seconds, partitioned by protocol.",
+			Buckets: prometheus.DefBuckets,
+		},
+		[]string{"protocol"},
+	)
 )
 
 // AllowedClientFeatures defines the bounded allow-list of feature names accepted by POST /api/activity.
@@ -138,7 +163,7 @@ func MapRouteToFeature(routePattern, rawPath string) string {
 		return "memberships"
 	case strings.HasPrefix(p, "/api/jobs") || strings.HasSuffix(p, "/jobs"):
 		return "jobs"
-	case strings.HasPrefix(p, "/api/events"):
+	case strings.HasPrefix(p, "/api/events") || strings.HasPrefix(p, "/api/sync") || strings.HasPrefix(p, "/sync"):
 		return "events"
 	case strings.HasPrefix(p, "/api/employees"):
 		return "employees"

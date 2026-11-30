@@ -6,4 +6,4 @@ if [ ! -f ".env.mock" ]; then
   exit 1
 fi
 
-docker compose --env-file .env.mock up -d --build --no-deps backend frontend
+docker compose --env-file .env.mock up -d --build --no-deps backend sync frontend

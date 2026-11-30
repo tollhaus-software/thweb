@@ -21,12 +21,14 @@ import {
   Home,
   FileText,
   ListTodo,
+  Rss,
 } from 'lucide-react';
 import { t } from './i18n';
 
 export type TabId =
   | 'main'
   | 'events'
+  | 'eventsSync'
   | 'eventsImport'
   | 'contacts'
   | 'families'
@@ -56,6 +58,7 @@ export type NavigationCategory = 'main' | 'events' | 'contacts' | 'mga' | 'fees'
 export interface UserPermissionsContext {
   canReadOverview: boolean;
   canReadEvents?: boolean;
+  canSyncEventsIcs?: boolean;
   canImportEvents?: boolean;
   canReadFamiliesAll: boolean;
   canReadFees: boolean;
@@ -142,6 +145,16 @@ export const NAVIGATION_CATEGORIES: NavCategory[] = [
         defaultDescription: 'Kita-Kalender, Schließzeiten, Elternabende und Feste.',
         icon: CalendarDays,
         isVisible: (ctx) => Boolean(ctx.canReadEvents),
+      },
+      {
+        id: 'eventsSync',
+        labelKey: 'subtabEventsSync',
+        defaultLabel: 'Abo',
+        accessibleName: 'Abo',
+        descriptionKey: 'subtabDescEventsSync',
+        defaultDescription: 'Tollhaus-Termine und persönliche Kochdienste als Live-Kalender (.ics) abonnieren.',
+        icon: Rss,
+        isVisible: (ctx) => Boolean(ctx.canReadEvents && ctx.canSyncEventsIcs),
       },
       {
         id: 'eventsImport',

@@ -547,6 +547,43 @@ func (s *Store) ListCalendarEventsForUser(
 	return events, nil
 }
 
+// ListScopedICSCalendarEventsForUser returns all calendar events and personal cooking duties
+// in [startDate, endDate], filtering group-specific parents' evenings (ea_kleine_gruppe,
+// ea_grosse_gruppe, ea_hort) to match the user's family children group on that date unless
+// scope.IncludeAllGroupEAs is true.
+func (s *Store) ListScopedICSCalendarEventsForUser(
+	ctx context.Context,
+	startDate, endDate string,
+	scope UserEventScope,
+) ([]models.CalendarEvent, error) {
+	allEvents, err := s.ListCalendarEventsForUser(ctx, startDate, endDate, scope)
+	if err != nil {
+		return nil, err
+	}
+	if scope.IncludeAllGroupEAs {
+		return allEvents, nil
+	}
+
+	filtered := make([]models.CalendarEvent, 0, len(allEvents))
+	for _, ev := range allEvents {
+		reqGroup := requiredGroupForEventType(ev.EventType)
+		if reqGroup > 0 {
+			if scope.FamilyID == nil || *scope.FamilyID == uuid.Nil {
+				continue
+			}
+			ok, err := s.familyHasChildInGroupOnDate(ctx, *scope.FamilyID, ev.StartDate, reqGroup)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		filtered = append(filtered, ev)
+	}
+	return filtered, nil
+}
+
 func insertCalendarEventTx(ctx context.Context, tx pgx.Tx, ev models.CalendarEvent, email string) (models.CalendarEvent, error) {
 	if ev.ID == uuid.Nil {
 		ev.ID = uuid.New()

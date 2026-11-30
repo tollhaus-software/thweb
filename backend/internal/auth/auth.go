@@ -489,6 +489,7 @@ func (a *Authenticator) RolesAndPermissionsForTriggers(triggers []string, ctx ..
 					"allergies.summary.read",
 					"meal_allergens.read",
 					"meal_allergens.write",
+					"events.all.read",
 				}
 			case roles.AutoGrantCaregiverIdentifierEmail:
 				rIDs = []string{"caregiver_default"}
@@ -509,6 +510,7 @@ func (a *Authenticator) RolesAndPermissionsForTriggers(triggers []string, ctx ..
 					"allergies.summary.read",
 					"meal_allergens.read",
 					"meal_allergens.write",
+					"events.all.read",
 				}
 			}
 		}
@@ -806,6 +808,152 @@ func (a *Authenticator) ResolveSimulatedUser(ctx context.Context, cfg models.Sim
 	return simUser, nil
 }
 
+// ResolveUserByEmail resolves a user's full roles, effective permissions, and parent/employee/family IDs
+// from the database (both users table and verified parent/employee identifier emails).
+// Returns pgx.ErrNoRows if the email is neither in the users table nor a verified identifier email.
+func (a *Authenticator) ResolveUserByEmail(ctx context.Context, rawEmail string) (*models.UserWithPermissions, error) {
+	email := models.CanonicalEmail(rawEmail)
+	if email == "" {
+		return nil, pgx.ErrNoRows
+	}
+	if a == nil || a.Store == nil {
+		u := &models.UserWithPermissions{Email: email}
+		u.EnsureImpliedPermissions()
+		return u, nil
+	}
+
+	user, err := a.Store.GetUserWithPermissionsByEmail(ctx, email)
+	if err != nil {
+		if err != pgx.ErrNoRows {
+			return nil, err
+		}
+		parentID, familyID, pErr := a.Store.GetParentInfoByIdentifierEmail(ctx, email)
+		if pErr != nil {
+			return nil, pErr
+		}
+		empID, empTypes, eErr := a.Store.GetEmployeeInfoByIdentifierEmail(ctx, email)
+		if eErr != nil {
+			return nil, eErr
+		}
+
+		var jobRoles []string
+		if parentID != nil {
+			if jr, err := a.Store.GetJobRolesForParent(ctx, *parentID); err == nil {
+				jobRoles = append(jobRoles, jr...)
+			}
+		}
+		if empID != nil {
+			if jr, err := a.Store.GetJobRolesForEmployee(ctx, *empID); err == nil {
+				jobRoles = append(jobRoles, jr...)
+			}
+		}
+
+		triggers := a.TriggersForIdentifierEmail(familyID, empTypes)
+		if len(triggers) == 0 && len(jobRoles) == 0 {
+			return nil, pgx.ErrNoRows
+		}
+		identRoles, identPerms := a.RolesAndPermissionsForTriggers(triggers, ctx)
+
+		allRolesMap := make(map[string]bool)
+		for _, r := range identRoles {
+			allRolesMap[r] = true
+		}
+		for _, r := range jobRoles {
+			allRolesMap[r] = true
+		}
+		var combinedRoles []string
+		for r := range allRolesMap {
+			combinedRoles = append(combinedRoles, r)
+		}
+
+		jobRolePerms := a.PermissionsForRoles(ctx, jobRoles)
+
+		allPermsMap := make(map[string]bool)
+		for _, p := range identPerms {
+			allPermsMap[p] = true
+		}
+		for _, p := range jobRolePerms {
+			allPermsMap[p] = true
+		}
+		effectivePerms := make([]string, 0, len(allPermsMap))
+		for p := range allPermsMap {
+			effectivePerms = append(effectivePerms, p)
+		}
+
+		user = &models.UserWithPermissions{
+			Email:                email,
+			Roles:                combinedRoles,
+			Permissions:          identPerms,
+			EffectivePermissions: effectivePerms,
+			FamilyID:             familyID,
+			ParentID:             parentID,
+			EmployeeID:           empID,
+		}
+	} else {
+		parentID, familyID, pErr := a.Store.GetParentInfoByIdentifierEmail(ctx, email)
+		if pErr == nil && familyID != nil {
+			user.FamilyID = familyID
+			user.ParentID = parentID
+		}
+		empID, empTypes, _ := a.Store.GetEmployeeInfoByIdentifierEmail(ctx, email)
+		if empID != nil {
+			user.EmployeeID = empID
+		}
+		triggers := a.TriggersForIdentifierEmail(familyID, empTypes)
+
+		var jobRoles []string
+		if parentID != nil {
+			if jr, err := a.Store.GetJobRolesForParent(ctx, *parentID); err == nil {
+				jobRoles = append(jobRoles, jr...)
+			}
+		}
+		if empID != nil {
+			if jr, err := a.Store.GetJobRolesForEmployee(ctx, *empID); err == nil {
+				jobRoles = append(jobRoles, jr...)
+			}
+		}
+
+		if len(triggers) > 0 || len(jobRoles) > 0 {
+			identRoles, implicitPerms := a.RolesAndPermissionsForTriggers(triggers, ctx)
+			for _, ir := range append(identRoles, jobRoles...) {
+				found := false
+				for _, r := range user.Roles {
+					if r == ir {
+						found = true
+						break
+					}
+				}
+				if !found {
+					user.Roles = append(user.Roles, ir)
+				}
+			}
+			jobRolePerms := a.PermissionsForRoles(ctx, jobRoles)
+			permSet := make(map[string]bool)
+			for _, p := range user.EffectivePermissions {
+				permSet[p] = true
+			}
+			for _, p := range implicitPerms {
+				permSet[p] = true
+			}
+			for _, p := range jobRolePerms {
+				permSet[p] = true
+			}
+			user.EffectivePermissions = make([]string, 0, len(permSet))
+			for p := range permSet {
+				user.EffectivePermissions = append(user.EffectivePermissions, p)
+			}
+		}
+	}
+
+	user.EnsureImpliedPermissions()
+	if len(user.Roles) > 0 {
+		denied := a.DeniedPermissionsForRoles(ctx, user.Roles)
+		user.RemovePermissions(denied)
+	}
+	return user, nil
+}
+
+// GetUser returns the authenticated user from the request context.
 func GetUser(ctx context.Context) *models.UserWithPermissions {
 	user, ok := ctx.Value(UserContextKey).(*models.UserWithPermissions)
 	if !ok {
