@@ -34,6 +34,7 @@ export type TabId =
   | 'families'
   | 'parents'
   | 'children'
+  | 'occupancyVisual'
   | 'alumni'
   | 'members'
   | 'jobs'
@@ -61,6 +62,7 @@ export interface UserPermissionsContext {
   canSyncEventsIcs?: boolean;
   canImportEvents?: boolean;
   canReadFamiliesAll: boolean;
+  canReadOccupancyVisual?: boolean;
   canReadFees: boolean;
   canReadFeesAll?: boolean;
   hasFamily?: boolean;
@@ -225,6 +227,16 @@ export const NAVIGATION_CATEGORIES: NavCategory[] = [
         defaultDescription: 'Kinderstammdaten, Gruppen, Geburtstage, Impfstatus und Einschulung.',
         icon: Baby,
         isVisible: (ctx) => ctx.canReadFamiliesAll,
+      },
+      {
+        id: 'occupancyVisual',
+        labelKey: 'subtabOccupancyVisual',
+        defaultLabel: 'Belegung (visuell)',
+        accessibleName: 'Belegung (visuell)',
+        descriptionKey: 'subtabDescOccupancyVisual',
+        defaultDescription: 'Visuelle Darstellung der Gruppenbelegung und Gruppenwechsel im Zeitverlauf.',
+        icon: Calendar,
+        isVisible: (ctx) => Boolean(ctx.canReadFamiliesAll && ctx.canReadOccupancyVisual),
       },
       {
         id: 'members',

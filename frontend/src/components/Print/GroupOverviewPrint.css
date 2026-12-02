@@ -1,5 +1,5 @@
 /* =========================================================
-   Group Overview Print & Preview Styles
+   Group Overview Print & PDF Preview Styles
    ========================================================= */
 
 /* Options Dialog */
@@ -114,7 +114,7 @@
 }
 
 /* =========================================================
-   Print Preview Modal
+   PDF Print Preview Modal
    ========================================================= */
 
 .print-preview-modal-overlay {
@@ -147,206 +147,157 @@
   gap: 0.75rem;
 }
 
+.print-preview-toolbar-left {
+  min-width: 0;
+}
+
+.print-preview-toolbar-right {
+  flex-shrink: 0;
+}
+
 .print-preview-toolbar-title {
   font-size: 1rem;
   font-weight: 600;
   color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-preview-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 0.4rem 0.75rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.print-preview-toolbar-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.print-preview-toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.print-preview-print-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: var(--primary, #2563eb);
+  color: #ffffff;
+  border: none;
+  padding: 0.45rem 1rem;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.print-preview-print-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.print-preview-close-btn {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.print-preview-close-btn:hover {
+  color: #f8fafc;
 }
 
 .print-preview-canvas {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem;
   background: #475569;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2rem;
 }
 
-/* Screen representation of A4 landscape page */
-.print-page {
-  background: #ffffff;
-  color: #0f172a;
-  width: 297mm;
-  max-width: 100%;
-  min-height: 210mm;
-  height: auto;
-  padding: 10mm 12mm;
-  box-sizing: border-box;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+/* Seamless PDF viewer integration on the slate preview backdrop */
+.group-overview-pdf-viewer.pdf-pages-viewer {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  overflow-x: hidden;
+}
+
+.group-overview-pdf-viewer .pdf-pages-list {
+  gap: 1.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.group-overview-pdf-viewer .pdf-pages-canvas {
   border-radius: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.print-preview-status {
+  color: #f1f5f9;
   display: flex;
   flex-direction: column;
-}
-
-.print-page-header {
-  margin-bottom: 4mm;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.print-page-title {
-  margin: 0;
-  font-size: 16pt;
-  font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.01em;
-}
-
-.print-page-date {
-  font-size: 8.5pt;
-  color: #64748b;
-  font-weight: 500;
-}
-
-.print-table-wrapper {
-  width: 100%;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Table with thicker borders and bold text */
-.print-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  color: #0f172a;
-  border: 2.5px solid #0f172a;
-  font-weight: 600;
-}
-
-.print-table td {
-  border: 1.5px solid #334155;
-  padding: 3px 6px;
-  vertical-align: middle;
-  word-break: break-word;
-  overflow: hidden;
-  box-sizing: border-box;
-  font-weight: 600;
-}
-
-.print-table .phone-line {
-  line-height: 1.35;
-  margin: 1px 0;
-}
-
-.print-empty-group-msg {
-  padding: 2rem 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 3rem 1rem;
   text-align: center;
-  color: #64748b;
-  font-size: 10.5pt;
-  font-style: italic;
-  font-weight: 500;
+  font-size: 0.95rem;
 }
 
-/* =========================================================
-   A4 Landscape Print Styles
-   ========================================================= */
-
-@page {
-  size: A4 landscape;
-  margin: 8mm 10mm;
+.print-preview-error {
+  color: #fecaca;
 }
 
-@media print {
-  html,
-  body {
-    height: auto !important;
-    min-height: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #ffffff !important;
-    color: #000000 !important;
-    overflow: visible !important;
+.print-preview-error p {
+  margin: 0;
+}
+
+@media (max-width: __MOBILE_BREAKPOINT__) {
+  .print-preview-toolbar {
+    padding: 0 0.75rem;
+    gap: 0.5rem;
   }
 
-  body:has(> .print-portal-root) > *:not(.print-portal-root) {
-    display: none !important;
-  }
-
-  .print-portal-root {
-    display: block !important;
-    position: static !important;
-    background: #ffffff !important;
-    height: auto !important;
-    min-height: auto !important;
-    margin: 0 !important;
-    padding: 0 !important;
-  }
-
-  .print-preview-modal-overlay {
-    position: static !important;
-    background: #ffffff !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    overflow: visible !important;
-    display: block !important;
-    height: auto !important;
-    min-height: auto !important;
-  }
-
-  .print-preview-toolbar,
-  .no-print {
-    display: none !important;
+  .print-preview-toolbar-left,
+  .print-preview-toolbar-right {
+    gap: 0.5rem;
   }
 
   .print-preview-canvas {
-    padding: 0 !important;
-    margin: 0 !important;
-    background: transparent !important;
-    overflow: visible !important;
-    display: block !important;
-    gap: 0 !important;
-    height: auto !important;
-    min-height: auto !important;
+    padding: 0.75rem 0.5rem;
   }
 
-  .print-page {
-    width: 100% !important;
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: 185mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    break-after: page !important;
-    page-break-after: always !important;
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-    overflow: hidden !important;
-    box-sizing: border-box !important;
-    display: flex !important;
-    flex-direction: column !important;
+  .group-overview-pdf-viewer .pdf-pages-list {
+    gap: 0.75rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .print-preview-toolbar-title,
+  .print-preview-download-label {
+    display: none;
   }
 
-  .print-page:last-child,
-  .print-page:last-of-type {
-    break-after: avoid !important;
-    page-break-after: avoid !important;
-  }
-
-  .print-page-header {
-    border-bottom: none !important;
-    padding-bottom: 0 !important;
-    margin-bottom: 3mm !important;
-  }
-
-  .print-table {
-    border: 3px solid #000000 !important;
-    font-weight: 600 !important;
-  }
-
-  .print-table td {
-    border: 2px solid #000000 !important;
-    font-weight: 600 !important;
-  }
-
-  * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+  .print-preview-download-btn {
+    padding: 0.4rem 0.55rem;
   }
 }

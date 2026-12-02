@@ -77,6 +77,7 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 		})
 		r.With(auth.RequirePermission("contacts.all.read")).Get("/api/contacts", server.HandleListContacts)
 		r.With(auth.RequirePermission("contacts.all.read")).Get("/api/contacts/caregivers", server.HandleListCaregiverContacts)
+		r.With(auth.RequirePermission("contacts.print.group_overview")).Get("/api/contacts/group-overview.pdf", server.HandleGroupOverviewPDF)
 		r.With(auth.RequirePermission("families.all.read")).Get("/api/families", server.HandleListFamilies)
 		r.With(auth.RequirePermission("audit.view")).Get("/api/audit-logs", server.HandleListAuditLogs)
 

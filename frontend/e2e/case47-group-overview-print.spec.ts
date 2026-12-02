@@ -1,4 +1,22 @@
 import { test, expect } from '@playwright/test';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+async function extractPdfPageTexts(pdfBuffer: Buffer): Promise<string[]> {
+  const data = new Uint8Array(pdfBuffer);
+  const loadingTask = pdfjsLib.getDocument({ data, useSystemFonts: true });
+  const doc = await loadingTask.promise;
+  const pageTexts: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    const text = content.items
+      .map((item) => ('str' in item ? item.str : ''))
+      .join(' ');
+    pageTexts.push(text);
+  }
+  await loadingTask.destroy();
+  return pageTexts;
+}
 
 test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', () => {
   test.beforeEach(async ({ request, page }) => {
@@ -16,7 +34,7 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     await expect(page.locator('.sidebar-nav-item', { hasText: 'Kontakte' })).toBeVisible();
   });
 
-  test('verifies print toolbar button, menu, options dialog, preview tables and formatting', async ({ request, page }) => {
+  test('verifies print toolbar button, menu, options dialog, PDF preview pages and filtering', async ({ request, page }) => {
     // 1. Seed test families with parents and children in different groups and various phone types
     // Family 1: Child in Kleine Gruppe (Group 1) with 2 parents:
     //   Parent 1 (Marge) has Mobile and Festnetz
@@ -146,139 +164,166 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     await expect(phoneLandlineCb).not.toBeChecked();
     await expect(phoneWorkCb).not.toBeChecked();
 
-    // Select Festnetz and Job so all phone types are active for testing multiple phone lines per cell
+    // Select Festnetz and Job so all phone types are active
     await phoneLandlineCb.click();
     await phoneWorkCb.click();
     await expect(phoneLandlineCb).toBeChecked();
     await expect(phoneWorkCb).toBeChecked();
 
-    // 5. Click "Continue/Weiter" -> Opens Preview
+    // 5. Click "Continue/Weiter" -> Fetches server-side PDF & renders PDF preview
     const continueBtn = page.locator('[data-testid="print-options-continue"]');
     await expect(continueBtn).toBeVisible();
-    await continueBtn.click();
 
-    // 6. In preview:
-    // Verify preview toolbar with Print button, Back button, and Close button
+    const pdfResponsePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/contacts/group-overview.pdf') && res.status() === 200
+    );
+    await continueBtn.click();
+    const pdfRes = await pdfResponsePromise;
+    expect(pdfRes.headers()['content-type']).toContain('application/pdf');
+
+    // Verify the generated PDF bytes & extracted text content for all 3 pages
+    const pdfBuffer = await pdfRes.body();
+    expect(pdfBuffer.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    const pageTexts = await extractPdfPageTexts(pdfBuffer);
+    expect(pageTexts).toHaveLength(3);
+
+    // Page 1: Kleine Gruppe -> Maggie Simpson, Homer sorted before Marge, address_list=false excluded
+    expect(pageTexts[0]).toContain('Kleine Gruppe');
+    expect(pageTexts[0]).toContain('Maggie');
+    expect(pageTexts[0]).toContain('Simpson');
+    expect(pageTexts[0]).toContain('Homer Simpson');
+    expect(pageTexts[0]).toContain('0171 333333');
+    expect(pageTexts[0]).toContain('089 444444');
+    expect(pageTexts[0]).toContain('Marge Simpson');
+    expect(pageTexts[0]).toContain('0171 111111');
+    expect(pageTexts[0]).toContain('089 222222');
+    expect(pageTexts[0]).not.toContain('089 777777');
+    expect(pageTexts[0]).not.toContain('089 999999');
+    expect(pageTexts[0].indexOf('Homer Simpson')).toBeLessThan(pageTexts[0].indexOf('Marge Simpson'));
+
+    // Page 2: Grosse Gruppe -> Stewie Griffin
+    expect(pageTexts[1]).toContain('Grosse Gruppe');
+    expect(pageTexts[1]).toContain('Stewie');
+    expect(pageTexts[1]).toContain('Griffin');
+    expect(pageTexts[1]).toContain('0172 555555');
+    expect(pageTexts[1]).toContain('0172 666666');
+
+    // Page 3: Hort -> empty message
+    expect(pageTexts[2]).toContain('Hort');
+    expect(pageTexts[2]).toContain('Keine Kinder in dieser Gruppe');
+
+    // 6. Verify preview toolbar and 3 rendered PDF canvas pages
     const previewPrintBtn = page.locator('[data-testid="print-preview-print-button"]');
+    const previewDownloadBtn = page.locator('[data-testid="print-preview-download-button"]');
     const previewBackBtn = page.locator('[data-testid="print-preview-back-button"]');
     const previewCloseBtn = page.locator('[data-testid="print-preview-close-button"]');
     await expect(previewPrintBtn).toBeVisible();
+    await expect(previewPrintBtn).toBeEnabled();
+    await expect(previewDownloadBtn).toBeVisible();
+    await expect(previewDownloadBtn).toBeEnabled();
     await expect(previewBackBtn).toBeVisible();
     await expect(previewCloseBtn).toBeVisible();
 
-    // Verify pages: each selected group has its own page
-    const printPages = page.locator('.print-page');
-    // We selected 3 groups (Kleine Gruppe, Grosse Gruppe, Hort) -> 3 pages
-    await expect(printPages).toHaveCount(3);
+    const renderedPages = page.locator('[data-testid^="group-overview-pdf-page-"]');
+    await expect(renderedPages).toHaveCount(3);
+    await expect(renderedPages.nth(0)).toBeVisible();
 
-    // Verify Page 1 (Kleine Gruppe):
-    const page1 = printPages.nth(0);
-    await expect(page1.locator('.print-page-title')).toContainText('Kleine Gruppe');
-
-    // Verify table has NO column headers (no th elements)
-    await expect(page1.locator('th')).toHaveCount(0);
-
-    // Verify table has borders on all cell sides
-    const firstCell = page1.locator('tbody tr td').first();
-    await expect(firstCell).toHaveCSS('border-top-style', 'solid');
-    await expect(firstCell).toHaveCSS('border-bottom-style', 'solid');
-    await expect(firstCell).toHaveCSS('border-left-style', 'solid');
-    await expect(firstCell).toHaveCSS('border-right-style', 'solid');
-
-    // Verify table takes up all horizontal space
-    const table1 = page1.locator('.print-table');
-    await expect(table1).toBeVisible();
-
-    // Verify row for Maggie Simpson
-    const maggieRow = page1.locator('tbody tr').filter({ hasText: 'Maggie' });
-    await expect(maggieRow).toBeVisible();
-    const cells = maggieRow.locator('td');
-    await expect(cells).toHaveCount(6);
-
-    // Columns:
-    // 1: child given name -> Maggie
-    await expect(cells.nth(0)).toHaveText('Maggie');
-    // 2: child surname -> Simpson
-    await expect(cells.nth(1)).toHaveText('Simpson');
-    // 3: parent 1 full name -> Homer Simpson (sorted alphabetically Homer before Marge)
-    await expect(cells.nth(2)).toHaveText('Homer Simpson');
-    // 4: parent 1 phone -> Homer's phones (Mobile 0171 333333 and Job 089 444444 on separate lines)
-    const p1PhoneLines = cells.nth(3).locator('.phone-line');
-    await expect(p1PhoneLines).toHaveCount(2);
-    await expect(p1PhoneLines.nth(0)).toHaveText('0171 333333');
-    await expect(p1PhoneLines.nth(1)).toHaveText('089 444444');
-    // 5: parent 2 full name -> Marge Simpson
-    await expect(cells.nth(4)).toHaveText('Marge Simpson');
-    // 6: parent 2 phone -> Marge's phones (Mobile 0171 111111 and Landline 089 222222 on separate lines)
-    const p2PhoneLines = cells.nth(5).locator('.phone-line');
-    await expect(p2PhoneLines).toHaveCount(2);
-    await expect(p2PhoneLines.nth(0)).toHaveText('0171 111111');
-    await expect(p2PhoneLines.nth(1)).toHaveText('089 222222');
-
-    // Verify Page 2 (Grosse Gruppe) has Stewie Griffin
-    const page2 = printPages.nth(1);
-    await expect(page2.locator('.print-page-title')).toContainText('Grosse Gruppe');
-    const stewieRow = page2.locator('tbody tr').filter({ hasText: 'Stewie' });
-    await expect(stewieRow).toBeVisible();
+    // Verify rendered PDF page has A4 landscape aspect ratio (297 / 210 ≈ 1.414)
+    const desktopPageBox = await renderedPages.nth(0).boundingBox();
+    expect(desktopPageBox).not.toBeNull();
+    const desktopAspect = desktopPageBox!.width / desktopPageBox!.height;
+    expect(desktopAspect).toBeGreaterThan(1.35);
+    expect(desktopAspect).toBeLessThan(1.48);
 
     // 7. Test Back navigation: Click "Zurück" -> Returns to options dialog
     await previewBackBtn.click();
     await expect(dialogTitle).toBeVisible();
 
-    // 8. Test filtering:
-    // Uncheck Grosse Gruppe and Hort -> Only Kleine Gruppe selected
+    // 8. Test filtering: Only Kleine Gruppe + Mobile selected
     await group2Cb.click();
     await group3Cb.click();
     await expect(group2Cb).not.toBeChecked();
     await expect(group3Cb).not.toBeChecked();
 
-    // Uncheck Festnetz and Job -> Only Mobile selected
     await phoneLandlineCb.click();
     await phoneWorkCb.click();
     await expect(phoneLandlineCb).not.toBeChecked();
     await expect(phoneWorkCb).not.toBeChecked();
 
-    // Click Continue
+    const filteredPdfPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/contacts/group-overview.pdf') && res.status() === 200
+    );
     await continueBtn.click();
+    const filteredRes = await filteredPdfPromise;
 
-    // Now only 1 page should exist
-    await expect(page.locator('.print-page')).toHaveCount(1);
-    const filteredPage = page.locator('.print-page').nth(0);
-    await expect(filteredPage.locator('.print-page-title')).toContainText('Kleine Gruppe');
+    const filteredTexts = await extractPdfPageTexts(await filteredRes.body());
+    expect(filteredTexts).toHaveLength(1);
+    expect(filteredTexts[0]).toContain('Kleine Gruppe');
+    expect(filteredTexts[0]).toContain('0171 333333');
+    expect(filteredTexts[0]).toContain('0171 111111');
+    expect(filteredTexts[0]).not.toContain('089 444444');
+    expect(filteredTexts[0]).not.toContain('089 222222');
 
-    // In Homer's phone cell, only Mobile (0171 333333) should be shown, not Job
-    const updatedMaggieRow = filteredPage.locator('tbody tr').filter({ hasText: 'Maggie' });
-    const updatedCells = updatedMaggieRow.locator('td');
-    const updatedP1Phones = updatedCells.nth(3).locator('.phone-line');
-    await expect(updatedP1Phones).toHaveCount(1);
-    await expect(updatedP1Phones.nth(0)).toHaveText('0171 333333');
+    // Now only 1 PDF canvas page should be rendered
+    await expect(page.locator('[data-testid^="group-overview-pdf-page-"]')).toHaveCount(1);
 
-    // In Marge's phone cell, only Mobile (0171 111111) should be shown, not Landline
-    const updatedP2Phones = updatedCells.nth(5).locator('.phone-line');
-    await expect(updatedP2Phones).toHaveCount(1);
-    await expect(updatedP2Phones.nth(0)).toHaveText('0171 111111');
+    // Verify clicking Print on desktop mounts the print host and triggers top-level window.print()
+    // (never triggering a file download or popup window)
+    let downloadTriggered = false;
+    let popupTriggered = false;
+    page.on('download', () => {
+      downloadTriggered = true;
+    });
+    page.on('popup', () => {
+      popupTriggered = true;
+    });
 
-    // Verify under @media print when Group Overview preview is open:
-    // #root is hidden, preview toolbar is hidden, and the print page table is visible
+    await page.evaluate(() => {
+      (window as unknown as { __windowPrintCalls: number; __printHostPagesDuringPrint: number }).__windowPrintCalls = 0;
+      (window as unknown as { __windowPrintCalls: number; __printHostPagesDuringPrint: number }).__printHostPagesDuringPrint = 0;
+      window.print = () => {
+        (window as unknown as { __windowPrintCalls: number }).__windowPrintCalls += 1;
+        const host = document.querySelector('[data-testid="pdf-print-host"]');
+        (window as unknown as { __printHostPagesDuringPrint: number }).__printHostPagesDuringPrint = host
+          ? host.querySelectorAll('.pdf-print-page img').length
+          : 0;
+      };
+    });
+
+    await previewPrintBtn.click();
+    await expect.poll(async () =>
+      page.evaluate(() => (window as unknown as { __windowPrintCalls: number }).__windowPrintCalls)
+    ).toBe(1);
+    const pagesInPrintHost = await page.evaluate(
+      () => (window as unknown as { __printHostPagesDuringPrint: number }).__printHostPagesDuringPrint
+    );
+    expect(pagesInPrintHost).toBe(1);
+    expect(downloadTriggered).toBe(false);
+    expect(popupTriggered).toBe(false);
+
+    // Under @media print while print host is active, #root is hidden and print host is visible
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('#root')).toBeHidden();
-    await expect(page.locator('.print-preview-toolbar')).toBeHidden();
-    await expect(filteredPage).toBeVisible();
-    await expect(updatedMaggieRow).toBeVisible();
+    await expect(page.locator('[data-testid="pdf-print-host"]')).toBeVisible();
     await page.emulateMedia({ media: 'screen' });
 
-    // 9. Close preview
-    await page.locator('[data-testid="print-preview-close-button"]').click();
-    await expect(page.locator('.print-preview-modal-overlay')).toHaveCount(0);
+    // Dispatching afterprint cleans up the temporary print host and style tag
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('[data-testid="pdf-print-host"]')).toHaveCount(0);
+    await expect(page.locator('style[data-pdf-print-style="true"]')).toHaveCount(0);
 
-    // Regression check: when Group Overview print modal is closed, #root must remain visible in @media print
+    // After cleanup, #root remains visible under @media print
     await page.emulateMedia({ media: 'print' });
     await expect(page.locator('#root')).toBeVisible();
     await page.emulateMedia({ media: 'screen' });
+
+    // 9. Close preview
+    await previewCloseBtn.click();
+    await expect(page.locator('.print-preview-modal-overlay')).toHaveCount(0);
   });
 
-  test('only shows print button to users with contacts.print.group_overview permission', async ({ page }) => {
-    // 1. Simulate parent_default role (no contacts.print.group_overview) -> print button should be hidden
+  test('only shows print button and serves PDF to users with contacts.print.group_overview permission', async ({ page }) => {
+    // 1. Simulate parent_default role (no contacts.print.group_overview) -> print button hidden & PDF endpoint returns 403
     const simParentRes = await page.request.post('/api/simulation', {
       headers: { Authorization: 'Bearer developer@example.com' },
       data: {
@@ -292,7 +337,12 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     await page.reload();
     await expect(page.locator('[data-testid="print-toolbar-button"]')).toHaveCount(0);
 
-    // 2. Simulate caregiver_default role (has contacts.print.group_overview) -> print button should be visible
+    const forbiddenPdfRes = await page.request.get('/api/contacts/group-overview.pdf?groups=1&phone_types=mobile', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+    });
+    expect(forbiddenPdfRes.status()).toBe(403);
+
+    // 2. Simulate caregiver_default role (has contacts.print.group_overview) -> print button visible & PDF endpoint returns 200
     const simCaregiverRes = await page.request.post('/api/simulation', {
       headers: { Authorization: 'Bearer developer@example.com' },
       data: {
@@ -307,6 +357,12 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     const printBtn = page.locator('[data-testid="print-toolbar-button"]');
     await expect(printBtn).toBeVisible();
     await expect(printBtn).toHaveText('');
+
+    const allowedPdfRes = await page.request.get('/api/contacts/group-overview.pdf?groups=1&phone_types=mobile', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+    });
+    expect(allowedPdfRes.status()).toBe(200);
+    expect(allowedPdfRes.headers()['content-type']).toContain('application/pdf');
   });
 
   test('renders print menu anchored to the print button on mobile instead of a bottom sheet', async ({ page }) => {
@@ -339,5 +395,166 @@ test.describe('Test Case 47: Print Contact Data Per Group (Gruppenübersicht)', 
     // Entire popover fits horizontally on screen
     expect(popoverBox!.x).toBeGreaterThanOrEqual(0);
     expect(popoverBox!.x + popoverBox!.width).toBeLessThanOrEqual(375);
+  });
+
+  test('renders scaled A4 landscape PDF preview on mobile and shares PDF via Web Share API on iOS PWA', async ({ request, page }) => {
+    // Seed a family in Kleine Gruppe
+    const famRes = await request.post('/api/families', {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: {
+        parents: [
+          {
+            first_name: 'Anna-Lena',
+            last_name: 'Mustermann',
+            emails: [{ value: 'anna@example.com', address_list: true }],
+            phones: [{ value: '0171 12345678', type: 'mobile', address_list: true }],
+          },
+          {
+            first_name: 'Christoph',
+            last_name: 'Mustermann',
+            emails: [{ value: 'christoph@example.com', address_list: true }],
+            phones: [{ value: '0172 98765432', type: 'mobile', address_list: true }],
+          },
+        ],
+      },
+    });
+    expect(famRes.ok()).toBeTruthy();
+    const fam = await famRes.json();
+
+    const childId = crypto.randomUUID();
+    await request.post(`/api/families/${fam.id}/children`, {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: { id: childId, family_id: fam.id, first_name: 'Maximilian', last_name: 'Mustermann', birth_date: '2022-05-01' },
+    });
+    await request.post(`/api/children/${childId}/group_changes`, {
+      headers: { Authorization: 'Bearer developer@example.com' },
+      data: { child_id: childId, change_date: '2024-01-01', target_group: 1 },
+    });
+
+    // Simulate iOS standalone PWA with Web Share API file support
+    await page.addInitScript(() => {
+      Object.defineProperty(window.navigator, 'userAgent', {
+        get: () =>
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'standalone', {
+        get: () => true,
+        configurable: true,
+      });
+      const sharedCalls: Array<{ fileName: string; fileType: string; fileSize: number; title?: string }> = [];
+      (window as unknown as { __sharedPdfCalls: typeof sharedCalls }).__sharedPdfCalls = sharedCalls;
+      Object.defineProperty(window.navigator, 'canShare', {
+        value: (data?: ShareData) => Boolean(data?.files && data.files.length > 0),
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'share', {
+        value: async (data?: ShareData) => {
+          const f = data?.files?.[0];
+          sharedCalls.push({
+            fileName: f ? f.name : '',
+            fileType: f ? f.type : '',
+            fileSize: f ? f.size : 0,
+            title: data?.title,
+          });
+        },
+        configurable: true,
+      });
+    });
+
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.reload();
+
+    await page.locator('[data-testid="print-toolbar-button"]').click();
+    await page.locator('[data-testid="print-menu-item-group-overview"]').click();
+    await page.locator('[data-testid="print-options-continue"]').click();
+
+    // Verify all preview toolbar buttons fit horizontally within 375px mobile viewport
+    for (const testId of [
+      'print-preview-back-button',
+      'print-preview-download-button',
+      'print-preview-print-button',
+      'print-preview-close-button',
+    ]) {
+      const btn = page.locator(`[data-testid="${testId}"]`);
+      await expect(btn).toBeVisible();
+      const box = await btn.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+    }
+
+    // Verify rendered PDF page fits cleanly inside 375px with true A4 landscape aspect ratio
+    const page1Canvas = page.locator('[data-testid="group-overview-pdf-page-1"]');
+    await expect(page1Canvas).toBeVisible();
+    const pageBox = await page1Canvas.boundingBox();
+    expect(pageBox).not.toBeNull();
+    expect(pageBox!.x).toBeGreaterThanOrEqual(0);
+    expect(pageBox!.x + pageBox!.width).toBeLessThanOrEqual(375);
+    const aspectRatio = pageBox!.width / pageBox!.height;
+    expect(aspectRatio).toBeGreaterThan(1.35);
+    expect(aspectRatio).toBeLessThan(1.48);
+
+    // Zero horizontal overflow on preview canvas
+    const overflow = await page.locator('.print-preview-canvas').evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
+
+    // Tap Print on iOS PWA -> must invoke Web Share API with the generated PDF File
+    const printBtn = page.locator('[data-testid="print-preview-print-button"]');
+    await expect(printBtn).toBeEnabled();
+    await printBtn.click();
+
+    const sharedCalls = await page.evaluate(
+      () => (window as unknown as { __sharedPdfCalls: Array<{ fileName: string; fileType: string; fileSize: number }> }).__sharedPdfCalls
+    );
+    expect(sharedCalls).toHaveLength(1);
+    expect(sharedCalls[0].fileType).toBe('application/pdf');
+    expect(sharedCalls[0].fileName).toMatch(/^Gruppenuebersicht_.*\.pdf$/);
+    expect(sharedCalls[0].fileSize).toBeGreaterThan(1000);
+  });
+
+  test('uses direct window.print() on Android instead of Share Sheet or download', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window.navigator, 'userAgent', {
+        get: () =>
+          'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        configurable: true,
+      });
+      (window as unknown as { __androidPrintCalls: number; __androidShareCalls: number }).__androidPrintCalls = 0;
+      (window as unknown as { __androidPrintCalls: number; __androidShareCalls: number }).__androidShareCalls = 0;
+      Object.defineProperty(window.navigator, 'canShare', {
+        value: () => true,
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'share', {
+        value: async () => {
+          (window as unknown as { __androidShareCalls: number }).__androidShareCalls += 1;
+        },
+        configurable: true,
+      });
+      window.print = () => {
+        (window as unknown as { __androidPrintCalls: number }).__androidPrintCalls += 1;
+      };
+    });
+
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.reload();
+
+    await page.locator('[data-testid="print-toolbar-button"]').click();
+    await page.locator('[data-testid="print-menu-item-group-overview"]').click();
+    await page.locator('[data-testid="print-options-continue"]').click();
+    await expect(page.locator('[data-testid="group-overview-pdf-page-1"]')).toBeVisible();
+
+    await page.locator('[data-testid="print-preview-print-button"]').click();
+    await expect.poll(async () =>
+      page.evaluate(() => (window as unknown as { __androidPrintCalls: number }).__androidPrintCalls)
+    ).toBe(1);
+    const shareCalls = await page.evaluate(
+      () => (window as unknown as { __androidShareCalls: number }).__androidShareCalls
+    );
+    expect(shareCalls).toBe(0);
   });
 });

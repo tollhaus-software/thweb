@@ -263,6 +263,7 @@ var AllKnownPermissions = []string{
 	"families.self.selfservice",
 	"children.all.read",
 	"children.all.write",
+	"occupancy.visual.read",
 	"fees.all.read",
 	"fees.self.read",
 	"hygiene.all.read",

@@ -37,13 +37,14 @@ test.describe('Test Case 29: Navigation Improvements, Category Landing Pages, an
     const descTextAlign = await desc.evaluate((el) => window.getComputedStyle(el).textAlign);
     expect(descTextAlign).toBe('center');
 
-    // Verify all 5 sub-category cards are rendered with titles and descriptions
+    // Verify all 6 sub-category cards are rendered with titles and descriptions
     const cards = landing.locator('.category-landing-card');
-    await expect(cards).toHaveCount(5);
+    await expect(cards).toHaveCount(6);
 
     await expect(landing.getByRole('listitem', { name: 'Familien(MGA)' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Eltern(MGA)' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Kinder(MGA)' })).toBeVisible();
+    await expect(landing.getByRole('listitem', { name: 'Belegung (visuell)' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Vereinsmitglieder' })).toBeVisible();
     await expect(landing.getByRole('listitem', { name: 'Jobs(MGA)' })).toBeVisible();
 

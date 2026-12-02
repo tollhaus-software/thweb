@@ -64,6 +64,8 @@ import { EmployeesTab, type Employee } from './components/Employees/EmployeesTab
 import { MembersTab, type MemberRow } from './components/Members/MembersTab';
 import { ChildrenTab } from './components/Children/ChildrenTab';
 import { ParentsTab } from './components/Parents/ParentsTab';
+
+const OccupancyVisualTab = React.lazy(() => import('./components/Occupancy/OccupancyVisualTab'));
 import { FamiliesTab } from './components/Families/FamiliesTab';
 import { ContactsTab } from './components/Families/FamiliesOverviewTab';
 import {
@@ -1199,6 +1201,7 @@ const ALL_AVAILABLE_PERMISSIONS = [
   'families.self.selfservice',
   'children.all.read',
   'children.all.write',
+  'occupancy.visual.read',
   'fees.all.read',
   'fees.self.read',
   'hygiene.all.read',
@@ -1894,6 +1897,7 @@ const Dashboard: React.FC = () => {
   const canManageDashboardTodos = hasPermission('dashboard.todos.manage') || hasPermission('*');
   const canReadOverview = hasPermission('contacts.all.read');
   const canReadFamiliesAll = hasPermission('families.all.read');
+  const canReadOccupancyVisual = hasPermission('occupancy.visual.read');
   const canPrintGroupOverview = hasPermission('contacts.print.group_overview');
   const canReadFees = hasPermission('fees.all.read') || hasPermission('fees.self.read');
   const canReadFeesAll = hasPermission('fees.all.read');
@@ -2018,6 +2022,7 @@ const Dashboard: React.FC = () => {
     canSyncEventsIcs,
     canImportEvents,
     canReadFamiliesAll,
+    canReadOccupancyVisual,
     canReadFees,
     canReadFeesAll,
     hasFamily: Boolean(user?.family_id),
@@ -2043,6 +2048,7 @@ const Dashboard: React.FC = () => {
     canSyncEventsIcs,
     canImportEvents,
     canReadFamiliesAll,
+    canReadOccupancyVisual,
     canReadFees,
     canReadFeesAll,
     user?.family_id,
@@ -2082,6 +2088,7 @@ const Dashboard: React.FC = () => {
       canSyncEventsIcs,
       canImportEvents,
       canReadFamiliesAll,
+      canReadOccupancyVisual,
       canReadFees,
       canReadFeesAll,
       hasFamily: Boolean(user?.family_id),
@@ -2120,6 +2127,7 @@ const Dashboard: React.FC = () => {
       (hash === 'families' && canReadFamiliesAll) ||
       (hash === 'parents' && canReadFamiliesAll) ||
       (hash === 'children' && canReadFamiliesAll) ||
+      (hash === 'occupancyVisual' && canReadFamiliesAll && canReadOccupancyVisual) ||
       (hash === 'members' && canReadMembers) ||
       (hash === 'jobs' && canReadJobs) ||
       (hash === 'employees' && canReadEmployees) ||
@@ -2154,6 +2162,7 @@ const Dashboard: React.FC = () => {
       (saved === 'families' && canReadFamiliesAll) ||
       (saved === 'parents' && canReadFamiliesAll) ||
       (saved === 'children' && canReadFamiliesAll) ||
+      (saved === 'occupancyVisual' && canReadFamiliesAll && canReadOccupancyVisual) ||
       (saved === 'members' && canReadMembers) ||
       (saved === 'jobs' && canReadJobs) ||
       (saved === 'employees' && canReadEmployees) ||
@@ -2246,6 +2255,14 @@ const Dashboard: React.FC = () => {
       }
     } else if ((activeTab === 'parents' || activeTab === 'children') && !canReadFamiliesAll) {
       if (canReadOverview) {
+        fallback = 'contacts';
+      } else if (canReadFees) {
+        fallback = 'childcareFees';
+      }
+    } else if (activeTab === 'occupancyVisual' && (!canReadFamiliesAll || !canReadOccupancyVisual)) {
+      if (canReadFamiliesAll) {
+        fallback = 'families';
+      } else if (canReadOverview) {
         fallback = 'contacts';
       } else if (canReadFees) {
         fallback = 'childcareFees';
@@ -2354,7 +2371,7 @@ const Dashboard: React.FC = () => {
       localStorage.setItem('thweb_active_tab', fallback);
       window.location.hash = fallback;
     }
-  }, [activeTab, canReadEvents, canImportEvents, canReadFamiliesAll, canReadOverview, canReadFees, canReadFeesAll, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, canManageHygiene, canAccessPersonalHygiene, canManageDashboardTodos, hasPermission, navPerms, isMainPageActive]);
+  }, [activeTab, canReadEvents, canImportEvents, canReadFamiliesAll, canReadOccupancyVisual, canReadOverview, canReadFees, canReadFeesAll, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, canManageHygiene, canAccessPersonalHygiene, canManageDashboardTodos, hasPermission, navPerms, isMainPageActive]);
 
   // Navigation & Highlighting state (Patterns 2 & 3)
   const [highlightTarget, setHighlightTarget] = React.useState<{ id: string; key: number } | null>(null);
@@ -3410,6 +3427,7 @@ const Dashboard: React.FC = () => {
         case 'families':
         case 'parents':
         case 'children':
+        case 'occupancyVisual':
         case 'hygieneBelehrung':
         case 'mga':
           if (canReadFamiliesAll && families.length === 0) {
@@ -3471,7 +3489,7 @@ const Dashboard: React.FC = () => {
   const isAnyBackgroundLoading =
     isTabTransitionPending ||
     (activeTab === 'contacts' && overviewLoading && overviewFamilies.length > 0) ||
-    ((activeTab === 'families' || activeTab === 'parents' || activeTab === 'children' || activeTab === 'hygieneBelehrung') &&
+    ((activeTab === 'families' || activeTab === 'parents' || activeTab === 'children' || activeTab === 'occupancyVisual' || activeTab === 'hygieneBelehrung') &&
       familiesLoading &&
       families.length > 0) ||
     (activeTab === 'members' && membersLoading && members.length > 0) ||
@@ -3517,6 +3535,7 @@ const Dashboard: React.FC = () => {
       case 'families':
       case 'parents':
       case 'children':
+      case 'occupancyVisual':
       case 'hygieneBelehrung':
         if (canReadFamiliesAll) {
           fetchFamilies();
@@ -3653,6 +3672,7 @@ const Dashboard: React.FC = () => {
         (hash === 'contacts' && canReadOverview) ||
         (hash === 'parents' && canReadFamiliesAll) ||
         (hash === 'children' && canReadFamiliesAll) ||
+        (hash === 'occupancyVisual' && canReadFamiliesAll && canReadOccupancyVisual) ||
         (hash === 'families' && canReadFamiliesAll) ||
         (hash === 'members' && canReadMembers) ||
         (hash === 'jobs' && canReadJobs) ||
@@ -3715,6 +3735,14 @@ const Dashboard: React.FC = () => {
         setActiveTab(fallback as any);
         localStorage.setItem('thweb_active_tab', fallback);
         window.location.hash = fallback;
+      } else if (
+        hash === 'occupancyVisual' &&
+        (!canReadFamiliesAll || !canReadOccupancyVisual)
+      ) {
+        const fallback = canReadFamiliesAll ? 'families' : canReadOverview ? 'contacts' : canReadFees ? 'childcareFees' : 'contacts';
+        setActiveTab(fallback as any);
+        localStorage.setItem('thweb_active_tab', fallback);
+        window.location.hash = fallback;
       } else if ((hash === 'main' || hash === 'home') && !isMainPageActive) {
         const fallback = canReadOverview ? 'contacts' : canReadFamiliesAll ? 'families' : 'childcareFees';
         setActiveTab(fallback as any);
@@ -3747,7 +3775,7 @@ const Dashboard: React.FC = () => {
       handleHashChange();
     }
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [canReadAudit, canManageUsers, canViewActivity, canProvisionKiosk, canUseDashboard, canManageDashboardTodos, canReadOverview, canReadFamiliesAll, canReadFees, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, hasPermission, navPerms, isMainPageActive]);
+  }, [canReadAudit, canManageUsers, canViewActivity, canProvisionKiosk, canUseDashboard, canManageDashboardTodos, canReadOverview, canReadFamiliesAll, canReadOccupancyVisual, canReadFees, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, hasPermission, navPerms, isMainPageActive]);
 
   React.useEffect(() => {
     if (activeTab !== 'contacts') return;
@@ -3774,6 +3802,7 @@ const Dashboard: React.FC = () => {
         activeTab === 'families' ||
         activeTab === 'parents' ||
         activeTab === 'children' ||
+        activeTab === 'occupancyVisual' ||
         activeTab === 'hygieneBelehrung'
       ) {
         if (canReadFamiliesAll) fetchFamilies();
@@ -6855,7 +6884,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             );
           };
 
-          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsSync' && activeTab !== 'eventsImport' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealPlanWeekly' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
+          return !isLandingActive && activeTab !== 'main' && activeTab !== 'events' && activeTab !== 'eventsSync' && activeTab !== 'eventsImport' && activeTab !== 'occupancyVisual' && activeTab !== 'childcareFees' && activeTab !== 'childcareFeesAll' && activeTab !== 'audit' && activeTab !== 'admin' && activeTab !== 'kiosk' && activeTab !== 'dashboard' && activeTab !== 'dashboardTodos' && activeTab !== 'mealPlan' && activeTab !== 'mealPlanWeekly' && activeTab !== 'hygieneDocument' && activeTab !== 'kochenHygiene' && activeTab !== 'volunteerAbsences' && (
             (activeTab === 'families' || activeTab === 'parents' || activeTab === 'children') ? (
               <>
               <div className="mga-controls-container">
@@ -7789,6 +7818,13 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               <KioskDashboard embedded={true} />
             ) : activeTab === 'dashboardTodos' && canManageDashboardTodos ? (
               <DashboardTodosAdminTab />
+            ) : activeTab === 'occupancyVisual' && canReadFamiliesAll && canReadOccupancyVisual ? (
+              <React.Suspense fallback={null}>
+                <OccupancyVisualTab
+                  families={families}
+                  loading={familiesLoading && families.length === 0}
+                />
+              </React.Suspense>
             ) : activeTab === 'childcareFees' && canReadFees ? (
               <ChildcareFeesCalculator
                 key="personal"
@@ -8504,8 +8540,6 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         <GroupOverviewPrintModal
           isOpen={groupPrintModalOpen}
           onClose={() => setGroupPrintModalOpen(false)}
-          families={families.length > 0 ? families : (overviewFamilies as any)}
-          getChildGroupStatus={getOverviewChildGroupStatus}
         />
       </div>
     </div>
