@@ -8,9 +8,12 @@ import {
   formatDateKey,
   getWeekDays,
   getWeekAnnotation,
+  loadMealPlanOverrides,
 } from '../../utils/mealPlan';
 import { MealPlanSheet } from './MealPlanSheet';
-import { t } from '../../utils/i18n';
+import { PdfPrintPreviewModal } from '../Print/PdfPrintPreviewModal';
+import { CURRENT_LOCALE, t } from '../../utils/i18n';
+import { extractPdfFilenameFromHeader } from '../../utils/pdfPrint';
 import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import { fetchWithSWR, getCachedData, hasCachedData } from '../../utils/dataCache';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
@@ -27,9 +30,19 @@ export const MealPlanTab: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const showDelayedLoading = useDelayedLoading(loading && daysData.length === 0, { delayMs: 140 });
 
+  // PDF print preview modal state
+  const [printModalOpen, setPrintModalOpen] = useState<boolean>(false);
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  const [pdfFilename, setPdfFilename] = useState<string>('Speiseplan.pdf');
+  const [pdfLoading, setPdfLoading] = useState<boolean>(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfReloadNonce, setPdfReloadNonce] = useState<number>(0);
+
   const { week: weekNo } = getISOWeekNumber(selectedMonday);
   const weekRangeStr = formatWeekRange(selectedMonday);
   const annotation = getWeekAnnotation(selectedMonday);
+  const mondayDateKey = formatDateKey(selectedMonday);
 
   const handlePrevWeek = useCallback(() => {
     setSelectedMonday((prev) => {
@@ -47,9 +60,79 @@ export const MealPlanTab: React.FC = () => {
     });
   }, []);
 
-  const handlePrint = useCallback(() => {
-    window.print();
+  const handleOpenPrintPreview = useCallback(() => {
+    setPrintModalOpen(true);
   }, []);
+
+  // Fetch server-generated PDF (including any local session overrides) when preview modal opens
+  useEffect(() => {
+    if (!printModalOpen) return;
+
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadPdf = async () => {
+      setPdfLoading(true);
+      setPdfError(null);
+      setPdfBytes(null);
+      setPdfBlob(null);
+
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+
+        const res = await fetch('/api/mealplan/weekly.pdf', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            week: mondayDateKey,
+            overrides: loadMealPlanOverrides(),
+            locale: CURRENT_LOCALE,
+          }),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          throw new Error(`PDF konnte nicht erstellt werden (${res.status})`);
+        }
+
+        const buffer = await res.arrayBuffer();
+        if (cancelled) return;
+
+        const bytes = new Uint8Array(buffer);
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const fallbackName = `Speiseplan_KW${String(weekNo).padStart(2, '0')}_${mondayDateKey}.pdf`;
+        const filename = extractPdfFilenameFromHeader(
+          res.headers.get('content-disposition'),
+          fallbackName
+        );
+
+        setPdfBytes(bytes);
+        setPdfBlob(blob);
+        setPdfFilename(filename);
+      } catch (err: unknown) {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) return;
+        console.error('Error fetching weekly meal plan PDF:', err);
+        setPdfError(
+          err instanceof Error ? err.message : 'PDF konnte nicht geladen werden.'
+        );
+      } finally {
+        if (!cancelled) {
+          setPdfLoading(false);
+        }
+      }
+    };
+
+    void loadPdf();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [printModalOpen, mondayDateKey, weekNo, token, pdfReloadNonce]);
 
   useEffect(() => {
     let ignore = false;
@@ -152,12 +235,13 @@ export const MealPlanTab: React.FC = () => {
         <div className="meal-plan-actions">
           <button
             type="button"
-            onClick={handlePrint}
+            onClick={handleOpenPrintPreview}
             className="primary-button meal-plan-print-action-btn"
-            title={t('print')}
+            data-testid="meal-plan-print-button"
+            title={t('next')}
           >
             <Printer size={16} />
-            <span>{t('print')}</span>
+            <span>{t('next')}</span>
           </button>
         </div>
       </div>
@@ -168,6 +252,21 @@ export const MealPlanTab: React.FC = () => {
         daysData={daysData}
         loading={showDelayedLoading}
         error={error}
+      />
+
+      {/* Shared PDF Print Preview Modal */}
+      <PdfPrintPreviewModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        toolbarTitle={`${t('mealPlanTitle')} – ${t('calendarWeek')} ${weekNo} (${weekRangeStr})`}
+        docTitle={`${t('mealPlanTitle')} ${t('calendarWeek')} ${weekNo}`}
+        pdfBytes={pdfBytes}
+        pdfBlob={pdfBlob}
+        pdfFilename={pdfFilename}
+        loading={pdfLoading}
+        error={pdfError}
+        onRetry={() => setPdfReloadNonce((n) => n + 1)}
+        testIdPrefix="meal-plan-pdf"
       />
     </div>
   );

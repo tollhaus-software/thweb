@@ -1,24 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, Download, X, ArrowLeft, RefreshCw } from 'lucide-react';
+import { Printer, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { t } from '../../utils/i18n';
-import { downloadPdfBlob, printPdfBlob } from '../../utils/pdfPrint';
-import { PdfPagesViewer } from '../Hygiene/PdfPagesViewer';
+import { extractPdfFilenameFromHeader } from '../../utils/pdfPrint';
+import { PdfPrintPreviewModal } from './PdfPrintPreviewModal';
 import './GroupOverviewPrint.css';
 
 export interface GroupOverviewPrintModalProps {
   isOpen: boolean;
   onClose: () => void;
-}
-
-function extractFilenameFromHeader(contentDisposition: string | null, fallback: string): string {
-  if (!contentDisposition) return fallback;
-  const match = contentDisposition.match(/filename="?([^";\n]+)"?/i);
-  if (match && match[1]) {
-    return match[1].trim();
-  }
-  return fallback;
 }
 
 export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = ({
@@ -50,7 +41,6 @@ export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = (
   const [pdfFilename, setPdfFilename] = useState<string>('Gruppenuebersicht.pdf');
   const [pdfLoading, setPdfLoading] = useState<boolean>(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [printing, setPrinting] = useState<boolean>(false);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
 
   const selectedGroupIdsParam = [1, 2, 3].filter((id) => selectedGroups[id]).join(',');
@@ -112,7 +102,7 @@ export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = (
         const bytes = new Uint8Array(buffer);
         const blob = new Blob([bytes], { type: 'application/pdf' });
         const todayStr = new Date().toISOString().slice(0, 10);
-        const filename = extractFilenameFromHeader(
+        const filename = extractPdfFilenameFromHeader(
           res.headers.get('content-disposition'),
           `Gruppenuebersicht_${todayStr}.pdf`
         );
@@ -141,36 +131,17 @@ export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = (
     };
   }, [isOpen, step, selectedGroupIdsParam, selectedPhoneTypesParam, token, reloadNonce]);
 
-  // Handle ESC key to close or go back
+  // Handle ESC key on options step (PdfPrintPreviewModal handles ESC on preview step)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || step !== 'options') return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (step === 'preview') {
-          setStep('options');
-        } else {
-          onClose();
-        }
+        onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, step, onClose]);
-
-  const handlePrint = useCallback(() => {
-    if (!pdfBlob || printing) return;
-    const docTitle = t('groupOverview') || 'Gruppenübersicht';
-    setPrinting(true);
-    void printPdfBlob(pdfBlob, pdfFilename, docTitle).finally(() => {
-      setPrinting(false);
-    });
-  }, [pdfBlob, pdfFilename, printing]);
-
-  const handleDownload = useCallback(() => {
-    if (!pdfBlob) return;
-    const docTitle = t('groupOverview') || 'Gruppenübersicht';
-    void downloadPdfBlob(pdfBlob, pdfFilename, docTitle);
-  }, [pdfBlob, pdfFilename]);
 
   if (!isOpen) return null;
 
@@ -186,14 +157,12 @@ export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = (
   const hasSelectedPhoneType = Object.values(selectedPhoneTypes).some(Boolean);
   const canContinue = hasSelectedGroup && hasSelectedPhoneType;
 
-  // Group definitions
   const groupDefinitions = [
     { id: 1, label: t('overviewGroup1') || 'Kleine Gruppe' },
     { id: 2, label: 'Grosse Gruppe' },
     { id: 3, label: t('overviewGroup3') || 'Hort' },
   ];
 
-  // Phone type definitions
   const phoneTypeDefinitions = [
     { key: 'mobile', label: 'Mobile' },
     { key: 'landline', label: 'Festnetz' },
@@ -311,104 +280,21 @@ export const GroupOverviewPrintModal: React.FC<GroupOverviewPrintModalProps> = (
     );
   }
 
-  const pdfReady = Boolean(pdfBlob && !pdfLoading && !pdfError);
-
-  // Render PDF Preview Step
-  return createPortal(
-    <div className="print-portal-root">
-      <div className="print-preview-modal-overlay">
-        {/* Preview Toolbar */}
-        <div className="print-preview-toolbar">
-          <div className="print-preview-toolbar-left">
-            <button
-              type="button"
-              className="secondary-button print-preview-toolbar-btn"
-              data-testid="print-preview-back-button"
-              onClick={() => setStep('options')}
-            >
-              <ArrowLeft size={16} />
-              <span>{t('back') || 'Zurück'}</span>
-            </button>
-            <span className="print-preview-toolbar-title">
-              {t('printPreview') || 'Druckvorschau'}: {t('groupOverview') || 'Gruppenübersicht'}
-            </span>
-          </div>
-
-          <div className="print-preview-toolbar-right">
-            <button
-              type="button"
-              className="secondary-button print-preview-toolbar-btn print-preview-download-btn"
-              data-testid="print-preview-download-button"
-              disabled={!pdfReady}
-              onClick={handleDownload}
-              aria-label="PDF herunterladen"
-              title="PDF herunterladen"
-            >
-              <Download size={16} />
-              <span className="print-preview-download-label">PDF</span>
-            </button>
-            <button
-              type="button"
-              className="primary-button print-preview-print-btn"
-              data-testid="print-preview-print-button"
-              disabled={!pdfReady || printing}
-              onClick={handlePrint}
-            >
-              <Printer size={16} />
-              <span>{t('print') || 'Drucken'}</span>
-            </button>
-            <button
-              type="button"
-              className="secondary-button print-preview-close-btn"
-              data-testid="print-preview-close-button"
-              onClick={onClose}
-              aria-label={t('close') || 'Schließen'}
-            >
-              <X size={20} />
-            </button>
-          </div>
-        </div>
-
-        {/* Rendered PDF Preview Canvas */}
-        <div className="print-preview-canvas">
-          {pdfLoading && (
-            <div
-              className="print-preview-status"
-              data-testid="group-overview-pdf-fetching"
-              role="status"
-            >
-              <RefreshCw size={28} className="spin" />
-              <span>PDF wird erstellt…</span>
-            </div>
-          )}
-
-          {pdfError && !pdfLoading && (
-            <div className="print-preview-status print-preview-error" data-testid="group-overview-pdf-fetch-error">
-              <p>{pdfError}</p>
-              <button
-                type="button"
-                className="secondary-button print-preview-toolbar-btn"
-                onClick={() => setReloadNonce((n) => n + 1)}
-              >
-                <RefreshCw size={15} />
-                <span>Erneut versuchen</span>
-              </button>
-            </div>
-          )}
-
-          {pdfBytes && !pdfLoading && !pdfError && (
-            <PdfPagesViewer
-              data={pdfBytes}
-              maxPageWidthPx={1122}
-              testIdPrefix="group-overview-pdf"
-              className="group-overview-pdf-viewer"
-              title={t('groupOverview') || 'Gruppenübersicht'}
-              errorMessage="Die PDF-Vorschau konnte nicht angezeigt werden. Nutze „Drucken“ oder „PDF“, um die Datei direkt zu öffnen."
-            />
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+  const docTitle = t('groupOverview') || 'Gruppenübersicht';
+  return (
+    <PdfPrintPreviewModal
+      isOpen={isOpen}
+      onClose={onClose}
+      onBack={() => setStep('options')}
+      toolbarTitle={`${t('printPreview') || 'Druckvorschau'}: ${docTitle}`}
+      docTitle={docTitle}
+      pdfBytes={pdfBytes}
+      pdfBlob={pdfBlob}
+      pdfFilename={pdfFilename}
+      loading={pdfLoading}
+      error={pdfError}
+      onRetry={() => setReloadNonce((n) => n + 1)}
+      testIdPrefix="group-overview-pdf"
+    />
   );
 };

@@ -3,31 +3,21 @@ package pdfgen
 import (
 	"bytes"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
-	"strings"
 	"time"
 
 	"github.com/go-pdf/fpdf"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goitalic"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 const (
-	groupOverviewFontFamily = "GoSans"
-	a4LandscapeWidthMm      = 297.0
-	a4LandscapeHeightMm     = 210.0
-	groupOverviewMarginX    = 10.0
-	groupOverviewMarginTop  = 8.0
-	groupOverviewMarginBot  = 8.0
-	groupOverviewContentW   = a4LandscapeWidthMm - 2*groupOverviewMarginX
+	groupOverviewFontFamily = pdfFontFamily
+	groupOverviewMarginX    = defaultMarginX
+	groupOverviewMarginTop  = defaultMarginTop
+	groupOverviewMarginBot  = defaultMarginBot
+	groupOverviewContentW   = defaultContentW
 	groupOverviewHeaderH    = 8.0
 	groupOverviewHeaderGap  = 3.0
 	groupOverviewTableTopY  = groupOverviewMarginTop + groupOverviewHeaderH + groupOverviewHeaderGap
 	groupOverviewAvailH     = a4LandscapeHeightMm - groupOverviewMarginBot - groupOverviewTableTopY
-	ptToMm                  = 25.4 / 72.0
 )
 
 var groupOverviewColFractions = [6]float64{0.14, 0.15, 0.20, 0.16, 0.19, 0.16}
@@ -49,6 +39,12 @@ type GroupOverviewPage struct {
 	Rows    []GroupOverviewChildRow
 }
 
+// GroupOverviewOptions configures optional rendering details such as a header logo.
+type GroupOverviewOptions struct {
+	// LogoData holds raw PNG or JPEG bytes to draw in the top-left corner of each page.
+	LogoData []byte
+}
+
 type laidOutRow struct {
 	cells  [6][]string
 	height float64
@@ -59,94 +55,6 @@ type laidOutTable struct {
 	lineHeightMm float64
 	padX         float64
 	rows         []laidOutRow
-}
-
-func berlinLocation() *time.Location {
-	loc, err := time.LoadLocation("Europe/Berlin")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}
-
-// wrapLineHard breaks a single line into pieces that each fit within maxWidth,
-// preferring break points after hyphens or slashes before splitting mid-word.
-func wrapLineHard(pdf *fpdf.Fpdf, line string, maxWidth float64) []string {
-	if maxWidth <= 0 || pdf.GetStringWidth(line) <= maxWidth {
-		return []string{line}
-	}
-	var out []string
-	rem := []rune(line)
-	for len(rem) > 0 {
-		if pdf.GetStringWidth(string(rem)) <= maxWidth {
-			out = append(out, string(rem))
-			break
-		}
-		fitEnd := 1
-		lastGoodBreak := -1
-		for i := 1; i <= len(rem); i++ {
-			if pdf.GetStringWidth(string(rem[:i])) > maxWidth {
-				break
-			}
-			fitEnd = i
-			r := rem[i-1]
-			if (r == '-' || r == '/') && i < len(rem) {
-				lastGoodBreak = i
-			}
-		}
-		splitAt := fitEnd
-		if lastGoodBreak > 0 {
-			splitAt = lastGoodBreak
-		}
-		out = append(out, string(rem[:splitAt]))
-		rem = rem[splitAt:]
-	}
-	return out
-}
-
-func wrapCellText(pdf *fpdf.Fpdf, text string, maxWidth float64) []string {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return nil
-	}
-	rawSegments := strings.Split(trimmed, "\n")
-	var lines []string
-	for _, seg := range rawSegments {
-		words := strings.Fields(seg)
-		if len(words) == 0 {
-			continue
-		}
-		current := ""
-		for _, word := range words {
-			if current == "" {
-				if pdf.GetStringWidth(word) <= maxWidth {
-					current = word
-				} else {
-					parts := wrapLineHard(pdf, word, maxWidth)
-					lines = append(lines, parts[:len(parts)-1]...)
-					current = parts[len(parts)-1]
-				}
-				continue
-			}
-			cand := current + " " + word
-			if pdf.GetStringWidth(cand) <= maxWidth {
-				current = cand
-			} else {
-				lines = append(lines, current)
-				if pdf.GetStringWidth(word) <= maxWidth {
-					current = word
-				} else {
-					parts := wrapLineHard(pdf, word, maxWidth)
-					lines = append(lines, parts[:len(parts)-1]...)
-					current = parts[len(parts)-1]
-				}
-			}
-		}
-		if current != "" {
-			lines = append(lines, current)
-		}
-	}
-	return lines
 }
 
 func wrapPhoneLines(pdf *fpdf.Fpdf, phones []string, maxWidth float64) []string {
@@ -258,57 +166,6 @@ func computeTableLayout(pdf *fpdf.Fpdf, rows []GroupOverviewChildRow, colWidths 
 	return best
 }
 
-// GroupOverviewOptions configures optional rendering details such as a header logo.
-type GroupOverviewOptions struct {
-	// LogoData holds raw PNG or JPEG bytes to draw in the top-left corner of each page.
-	LogoData []byte
-}
-
-type preparedLogo struct {
-	name    string
-	widthMm float64
-	heightMm float64
-}
-
-func registerHeaderLogo(pdf *fpdf.Fpdf, logoData []byte) *preparedLogo {
-	if len(logoData) == 0 {
-		return nil
-	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(logoData))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil
-	}
-	imgType := strings.ToUpper(format)
-	if imgType != "PNG" && imgType != "JPEG" {
-		return nil
-	}
-
-	const maxLogoH = 5.8
-	const maxLogoW = 46.0
-	aspect := float64(cfg.Width) / float64(cfg.Height)
-	drawH := maxLogoH
-	drawW := drawH * aspect
-	if drawW > maxLogoW {
-		drawW = maxLogoW
-		drawH = drawW / aspect
-	}
-
-	const imgName = "group-overview-header-logo"
-	info := pdf.RegisterImageOptionsReader(
-		imgName,
-		fpdf.ImageOptions{ImageType: imgType, ReadDpi: false},
-		bytes.NewReader(logoData),
-	)
-	if info == nil || pdf.Error() != nil {
-		return nil
-	}
-	return &preparedLogo{
-		name:     imgName,
-		widthMm:  drawW,
-		heightMm: drawH,
-	}
-}
-
 // GenerateGroupOverviewPDF renders one A4 landscape page per provided group.
 func GenerateGroupOverviewPDF(pages []GroupOverviewPage, generatedAt time.Time, opts ...GroupOverviewOptions) ([]byte, error) {
 	if len(pages) == 0 {
@@ -323,24 +180,10 @@ func GenerateGroupOverviewPDF(pages []GroupOverviewPage, generatedAt time.Time, 
 		logoData = opts[0].LogoData
 	}
 
-	pdf := fpdf.New("L", "mm", "A4", "")
-	// Clone TTF slices because fpdf mutates font buffers during subsetting.
-	pdf.AddUTF8FontFromBytes(groupOverviewFontFamily, "", bytes.Clone(goregular.TTF))
-	pdf.AddUTF8FontFromBytes(groupOverviewFontFamily, "B", bytes.Clone(gobold.TTF))
-	pdf.AddUTF8FontFromBytes(groupOverviewFontFamily, "I", bytes.Clone(goitalic.TTF))
-	if err := pdf.Error(); err != nil {
-		return nil, fmt.Errorf("failed to initialize PDF fonts: %w", err)
+	pdf, logo, err := newA4LandscapePDF("Gruppenübersicht", logoData)
+	if err != nil {
+		return nil, err
 	}
-
-	logo := registerHeaderLogo(pdf, logoData)
-	if err := pdf.Error(); err != nil {
-		return nil, fmt.Errorf("failed to register PDF header logo: %w", err)
-	}
-
-	pdf.SetMargins(groupOverviewMarginX, groupOverviewMarginTop, groupOverviewMarginX)
-	pdf.SetAutoPageBreak(false, 0)
-	pdf.SetTitle("Gruppenübersicht", true)
-	pdf.SetAuthor("Tollhaus e.V.", true)
 
 	dateStr := generatedAt.In(berlinLocation()).Format("02.01.2006")
 
@@ -352,23 +195,16 @@ func GenerateGroupOverviewPDF(pages []GroupOverviewPage, generatedAt time.Time, 
 	for _, page := range pages {
 		pdf.AddPage()
 
-		// Header: optional small logo on top-left, group title top-centered, date on top-right
-		if logo != nil {
-			logoX := groupOverviewMarginX
-			logoY := groupOverviewMarginTop + (groupOverviewHeaderH-logo.heightMm)/2.0
-			pdf.ImageOptions(logo.name, logoX, logoY, logo.widthMm, logo.heightMm, false, fpdf.ImageOptions{}, 0, "")
-		}
-
-		pdf.SetTextColor(15, 23, 42)
-		pdf.SetFont(groupOverviewFontFamily, "B", 16.0)
-		pdf.SetXY(groupOverviewMarginX, groupOverviewMarginTop)
-		pdf.CellFormat(groupOverviewContentW, groupOverviewHeaderH, page.Title, "", 0, "C", false, 0, "")
-
-		const dateBoxW = 40.0
-		pdf.SetTextColor(100, 116, 139)
-		pdf.SetFont(groupOverviewFontFamily, "", 8.5)
-		pdf.SetXY(groupOverviewMarginX+groupOverviewContentW-dateBoxW, groupOverviewMarginTop+2.0)
-		pdf.CellFormat(dateBoxW, groupOverviewHeaderH-2.0, dateStr, "", 0, "R", false, 0, "")
+		drawThreeColumnHeader(pdf, logo, page.Title, dateStr, headerStyle{
+			headerH:        groupOverviewHeaderH,
+			titleFontPt:    16.0,
+			titleColor:     [3]int{15, 23, 42},
+			rightFontStyle: "",
+			rightFontPt:    8.5,
+			rightColor:     [3]int{100, 116, 139},
+			rightBoxW:      40.0,
+			rightTopOffset: 2.0,
+		})
 
 		if len(page.Rows) == 0 {
 			pdf.SetFont(groupOverviewFontFamily, "I", 10.5)

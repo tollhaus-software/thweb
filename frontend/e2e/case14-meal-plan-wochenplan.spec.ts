@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   getMondayOfWeek,
   getDefaultMealPlanMonday,
@@ -6,6 +7,23 @@ import {
   getWeekDays,
   formatDateKey,
 } from '../src/utils/mealPlan';
+
+async function extractPdfPageTexts(pdfBuffer: Buffer): Promise<string[]> {
+  const data = new Uint8Array(pdfBuffer);
+  const loadingTask = pdfjsLib.getDocument({ data, useSystemFonts: true });
+  const doc = await loadingTask.promise;
+  const pageTexts: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const content = await page.getTextContent();
+    const text = content.items
+      .map((item) => ('str' in item ? item.str : ''))
+      .join(' ');
+    pageTexts.push(text);
+  }
+  await loadingTask.destroy();
+  return pageTexts;
+}
 
 test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
   test('unit tests: verify date calculation rules and translated week annotations', () => {
@@ -71,6 +89,12 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     // Essen/Wochenplan tab must NOT be visible for viewer (who lacks mealplan.view)
     await expect(page.locator('.tabs').getByRole('button', { name: 'Essen/Wochenplan' })).toHaveCount(0);
+
+    // Server-side weekly PDF endpoint must also enforce permission
+    const pdfRes = await page.request.get('/api/mealplan/weekly.pdf?week=2026-10-19', {
+      headers: { Authorization: 'Bearer viewer@example.com' },
+    });
+    expect(pdfRes.status()).toBe(403);
   });
 
   test('verifies Essen/Wochenplan tab navigation, week selection, arrows, and preview', async ({ request, page }) => {
@@ -111,8 +135,8 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
     await expect(prevArrow).toBeVisible();
     await expect(nextArrow).toBeVisible();
 
-    // 7. Verify "Drucken" button is present
-    const printActionBtn = container.getByRole('button', { name: 'Drucken' });
+    // 7. Verify "Weiter" button is present (opens PDF print preview)
+    const printActionBtn = container.getByRole('button', { name: 'Weiter' });
     await expect(printActionBtn).toBeVisible();
 
     // 8. Verify the 5 days (Monday to Friday) are shown in the preview
@@ -188,146 +212,164 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
     expect(mobileDisplay.flexDirection).toBe('column');
   });
 
-  test('print view: standalone page with Print button, hidden upon printing, and A4 landscape sheet', async ({ page }) => {
+  test('print view: standalone PDF preview page with Print and Download buttons and A4 landscape PDF output', async ({ request, page }) => {
+    await request.post('/api/test/reset');
+    await request.post('/api/test/meal-plan', {
+      data: [
+        {
+          date: '2026-10-19',
+          cook_name: 'Test Koch',
+          meal_components: ['Linsensuppe', 'Bauernbrot'],
+        },
+      ],
+    });
+
     await page.addInitScript(() => {
       localStorage.setItem('token', 'developer@example.com');
     });
 
-    // 1. Open print view URL
-    await page.goto('/#mealPlanPrint?week=2026-10-19');
-    await page.waitForLoadState('networkidle');
+    const pdfResponsePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/mealplan/weekly.pdf') && res.status() === 200
+    );
 
-    // 2. Verify standalone print view
+    // 1. Open standalone print view URL
+    await page.goto('/#mealPlanPrint?week=2026-10-19');
+    const pdfRes = await pdfResponsePromise;
+    expect(pdfRes.headers()['content-type']).toContain('application/pdf');
+
+    // 2. Verify PDF content (header, KW, 5 days, meals, and no cook/subtitle/disclaimer)
+    const pdfBuffer = await pdfRes.body();
+    expect(pdfBuffer.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    const pageTexts = await extractPdfPageTexts(pdfBuffer);
+    expect(pageTexts).toHaveLength(1);
+    expect(pageTexts[0]).toContain('Speiseplan');
+    expect(pageTexts[0]).toContain('KW 43');
+    expect(pageTexts[0]).toContain('19.10.');
+    expect(pageTexts[0]).toContain('23.10.2026');
+    expect(pageTexts[0]).toContain('Montag');
+    expect(pageTexts[0]).toContain('Dienstag');
+    expect(pageTexts[0]).toContain('Mittwoch');
+    expect(pageTexts[0]).toContain('Donnerstag');
+    expect(pageTexts[0]).toContain('Freitag');
+    expect(pageTexts[0]).toContain('Linsensuppe');
+    expect(pageTexts[0]).toContain('Bauernbrot');
+    expect(pageTexts[0]).not.toContain('Test Koch');
+    expect(pageTexts[0]).not.toContain('Kinderladen Tollhaus e.V.');
+    expect(pageTexts[0]).not.toMatch(/Guten Appetit/i);
+
+    // 3. Verify standalone print view toolbar & rendered PDF canvas
     const printView = page.locator('[data-testid="meal-plan-print-view"]');
     await expect(printView).toBeVisible();
-
-    // 3. Verify top toolbar has "Print" button
-    const printToolbar = page.locator('.meal-plan-print-toolbar');
-    await expect(printToolbar).toBeVisible();
-    const printBtn = printToolbar.getByRole('button', { name: 'Print' });
+    const printBtn = printView.locator('[data-testid="print-preview-print-button"]');
+    const downloadBtn = printView.locator('[data-testid="print-preview-download-button"]');
     await expect(printBtn).toBeVisible();
+    await expect(printBtn).toBeEnabled();
+    await expect(downloadBtn).toBeVisible();
+    await expect(downloadBtn).toBeEnabled();
 
-    // 4. Verify printable sheet has 5 days
-    const sheet = printView.locator('[data-testid="meal-plan-sheet"]');
-    await expect(sheet).toBeVisible();
-    await expect(sheet.locator('.meal-plan-day-col')).toHaveCount(5);
+    const pageCanvas = printView.locator('[data-testid="meal-plan-pdf-page-1"]');
+    await expect(pageCanvas).toBeVisible();
+    const box = await pageCanvas.boundingBox();
+    expect(box).not.toBeNull();
+    const aspect = box!.width / box!.height;
+    expect(aspect).toBeGreaterThan(1.35);
+    expect(aspect).toBeLessThan(1.48);
 
-    // 5. Verify no cook box, no subtitle, no disclaimer
-    await expect(sheet.locator('.meal-plan-cook-box')).toHaveCount(0);
-    await expect(sheet.getByText('Kinderladen Tollhaus e.V.')).toHaveCount(0);
-    await expect(sheet.getByText(/Guten Appetit/i)).toHaveCount(0);
-
-    // 6. Verify Speiseplan title font color is black
-    const printTitleColor = await sheet.locator('.meal-plan-sheet-title').evaluate((el) => {
-      return window.getComputedStyle(el).color;
-    });
-    expect(printTitleColor).toBe('rgb(0, 0, 0)');
-
-    // 7. Emulate print media and check that the toolbar is hidden
-    await page.emulateMedia({ media: 'print' });
-    const toolbarDisplayPrint = await printToolbar.evaluate((el) => window.getComputedStyle(el).display);
-    expect(toolbarDisplayPrint).toBe('none');
-    await expect(printToolbar).toBeHidden();
-
-    // And verify the sheet and its days are actually visible in print (not hidden by any ancestor like #root)
-    const sheetDisplayPrint = await sheet.evaluate((el) => window.getComputedStyle(el).display);
-    expect(sheetDisplayPrint).not.toBe('none');
-    await expect(sheet).toBeVisible();
-    await expect(sheet.locator('.meal-plan-day-col').first()).toBeVisible();
-    const sheetBox = await sheet.boundingBox();
-    expect(sheetBox).not.toBeNull();
-    expect(sheetBox!.width).toBeGreaterThan(0);
-    expect(sheetBox!.height).toBeGreaterThan(0);
-
-    // Inner meal box has no additional inner border when printing and text is vertically centered
-    const innerMealsBoxStyle = await sheet.locator('.meal-plan-meals-box').first().evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return {
-        borderStyle: style.borderStyle,
-        borderWidth: style.borderWidth,
-        justifyContent: style.justifyContent,
+    // 4. Verify clicking Print invokes window.print() via temporary print host
+    await page.evaluate(() => {
+      (window as unknown as { __mealPlanPrintCalls: number }).__mealPlanPrintCalls = 0;
+      window.print = () => {
+        (window as unknown as { __mealPlanPrintCalls: number }).__mealPlanPrintCalls += 1;
       };
     });
-    expect(innerMealsBoxStyle.borderStyle).toBe('none');
-    expect(innerMealsBoxStyle.justifyContent).toBe('center');
+    await printBtn.click();
+    await expect.poll(async () =>
+      page.evaluate(() => (window as unknown as { __mealPlanPrintCalls: number }).__mealPlanPrintCalls)
+    ).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('[data-testid="pdf-print-host"]')).toHaveCount(0);
   });
 
-  test('direct printing from mealPlan tab on mobile phone viewport: hides app shell and outputs 5-column landscape grid in print', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('token', 'developer@example.com');
+  test('printing from mealPlanWeekly tab on mobile opens scaled A4 landscape PDF preview and shares PDF on iOS PWA', async ({ request, page }) => {
+    await request.post('/api/test/reset');
+
+    const targetMonday = getDefaultMealPlanMonday();
+    const mondayKey = formatDateKey(targetMonday);
+    await request.post('/api/test/meal-plan', {
+      data: [
+        {
+          date: mondayKey,
+          cook_name: 'Mobile Koch',
+          meal_components: ['Gemüsesuppe'],
+        },
+      ],
     });
 
-    // 1. Mobile phone viewport (390px x 844px, e.g. iPhone 13)
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'developer@example.com');
+      Object.defineProperty(window.navigator, 'userAgent', {
+        get: () =>
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'standalone', {
+        get: () => true,
+        configurable: true,
+      });
+      const sharedCalls: Array<{ fileName: string; fileType: string; fileSize: number }> = [];
+      (window as unknown as { __sharedMealPdfCalls: typeof sharedCalls }).__sharedMealPdfCalls = sharedCalls;
+      Object.defineProperty(window.navigator, 'canShare', {
+        value: (data?: ShareData) => Boolean(data?.files && data.files.length > 0),
+        configurable: true,
+      });
+      Object.defineProperty(window.navigator, 'share', {
+        value: async (data?: ShareData) => {
+          const f = data?.files?.[0];
+          sharedCalls.push({
+            fileName: f ? f.name : '',
+            fileType: f ? f.type : '',
+            fileSize: f ? f.size : 0,
+          });
+        },
+        configurable: true,
+      });
+    });
+
+    // 1. Mobile phone viewport (390x844)
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/#mealPlanWeekly');
     await page.waitForLoadState('networkidle');
 
-    // 2. On screen: header, tabs, and controls are visible, and meals are stacked vertically
-    const header = page.locator('header');
-    const tabsWrapper = page.locator('.tabs-wrapper');
-    const controls = page.locator('.meal-plan-controls');
-    const grid = page.locator('.meal-plan-grid');
-    const sheet = page.locator('[data-testid="meal-plan-sheet"]');
+    // 2. Click "Drucken" in tab -> opens shared PDF print preview modal
+    const pdfPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/mealplan/weekly.pdf') && res.status() === 200
+    );
+    await page.locator('[data-testid="meal-plan-print-button"]').click();
+    await pdfPromise;
 
-    await expect(header).toBeVisible();
-    await expect(tabsWrapper).toBeVisible();
-    await expect(controls).toBeVisible();
+    // 3. Rendered PDF page fits cleanly within 390px with A4 landscape aspect ratio
+    const page1Canvas = page.locator('[data-testid="meal-plan-pdf-page-1"]');
+    await expect(page1Canvas).toBeVisible();
+    const box = await page1Canvas.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    const aspect = box!.width / box!.height;
+    expect(aspect).toBeGreaterThan(1.35);
+    expect(aspect).toBeLessThan(1.48);
 
-    const screenDisplay = await grid.evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return {
-        display: style.display,
-        flexDirection: style.flexDirection,
-      };
-    });
-    expect(screenDisplay.display).toBe('flex');
-    expect(screenDisplay.flexDirection).toBe('column');
+    // 4. Tapping Print inside modal on iOS PWA invokes Web Share API with the PDF File
+    const modalPrintBtn = page.locator('[data-testid="print-preview-print-button"]');
+    await expect(modalPrintBtn).toBeEnabled();
+    await modalPrintBtn.click();
 
-    // 3. Switch to print media (simulating tapping "Drucken" / window.print() on mobile)
-    await page.emulateMedia({ media: 'print' });
-
-    // Header, tabs, and controls must be hidden without trace
-    const headerPrint = await header.evaluate((el) => window.getComputedStyle(el).display);
-    const tabsPrint = await tabsWrapper.evaluate((el) => window.getComputedStyle(el).display);
-    const controlsPrint = await controls.evaluate((el) => window.getComputedStyle(el).display);
-
-    expect(headerPrint).toBe('none');
-    expect(tabsPrint).toBe('none');
-    expect(controlsPrint).toBe('none');
-
-    // In print mode, the grid must be 5-column landscape grid even when triggered from a phone
-    const printGrid = await grid.evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return {
-        display: style.display,
-        gridTemplateColumns: style.gridTemplateColumns.split(' ').length,
-      };
-    });
-    expect(printGrid.display).toBe('grid');
-    expect(printGrid.gridTemplateColumns).toBe(5);
-
-    // Sheet itself and its content must be actually visible in print (not hidden by any ancestor such as #root)
-    const sheetPrint = await sheet.evaluate((el) => window.getComputedStyle(el).display);
-    expect(sheetPrint).not.toBe('none');
-    await expect(sheet).toBeVisible();
-    await expect(sheet.locator('.meal-plan-sheet-title')).toBeVisible();
-    await expect(sheet.locator('.meal-plan-day-col').first()).toBeVisible();
-    const printSheetBox = await sheet.boundingBox();
-    expect(printSheetBox).not.toBeNull();
-    expect(printSheetBox!.width).toBeGreaterThan(0);
-    expect(printSheetBox!.height).toBeGreaterThan(0);
-
-    // Inner meal box has no additional inner border when printing directly from mealPlan tab and is vertically centered
-    const mealBoxStyle = await sheet.locator('.meal-plan-meals-box').first().evaluate((el) => {
-      const style = window.getComputedStyle(el);
-      return {
-        borderStyle: style.borderStyle,
-        borderWidth: style.borderWidth,
-        justifyContent: style.justifyContent,
-      };
-    });
-    expect(mealBoxStyle.borderStyle).toBe('none');
-    expect(mealBoxStyle.justifyContent).toBe('center');
+    const sharedCalls = await page.evaluate(
+      () => (window as unknown as { __sharedMealPdfCalls: Array<{ fileName: string; fileType: string; fileSize: number }> }).__sharedMealPdfCalls
+    );
+    expect(sharedCalls).toHaveLength(1);
+    expect(sharedCalls[0].fileType).toBe('application/pdf');
+    expect(sharedCalls[0].fileName).toMatch(/^Speiseplan_KW\d+.*\.pdf$/);
+    expect(sharedCalls[0].fileSize).toBeGreaterThan(1000);
   });
 
   test('editing meal descriptions before printing: gray pencil icon, disclaimer note, revert to kochplan value, and session persistence across page reload', async ({ request, page }) => {
@@ -417,13 +459,23 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
     // Component 1 is untouched
     await expect(comp1.locator('.meal-plan-component-text')).toHaveText('Bauernbrot');
 
-    // 9. Verify persistence across page reload (session storage)
+    // 9. Verify persistence across page reload (session storage) AND that the edited text flows into the generated PDF
     await page.reload();
     await page.waitForLoadState('networkidle');
 
     const mondayColAfterReload = page.locator(`.meal-plan-day-col[data-date="${mondayKey}"]`);
     const comp0AfterReload = mondayColAfterReload.locator(`[data-testid="meal-plan-component-${mondayKey}-0"]`);
     await expect(comp0AfterReload.locator('.meal-plan-component-text')).toHaveText('Feine Linsensuppe mit Würstchen');
+
+    const overridePdfPromise = page.waitForResponse(
+      (res) => res.url().includes('/api/mealplan/weekly.pdf') && res.status() === 200
+    );
+    await page.locator('[data-testid="meal-plan-print-button"]').click();
+    const overridePdfRes = await overridePdfPromise;
+    const overridePdfTexts = await extractPdfPageTexts(await overridePdfRes.body());
+    expect(overridePdfTexts[0]).toContain('Feine Linsensuppe mit Würstchen');
+    expect(overridePdfTexts[0]).toContain('Bauernbrot');
+    await page.locator('[data-testid="print-preview-close-button"]').click();
 
     // 10. Test "revert to kochplan value" button
     const pencilAfterReload = comp0AfterReload.locator('.meal-plan-component-pencil-btn');
@@ -442,11 +494,6 @@ test.describe('Test Case 14: Essen/Wochenplan Tab and Print Layout', () => {
 
     const comp0Final = page.locator(`.meal-plan-day-col[data-date="${mondayKey}"] [data-testid="meal-plan-component-${mondayKey}-0"]`);
     await expect(comp0Final.locator('.meal-plan-component-text')).toHaveText('Linsensuppe');
-
-    // 12. Verify print media hides pencil buttons
-    await page.emulateMedia({ media: 'print' });
-    const finalPencilDisplay = await comp0Final.locator('.meal-plan-component-pencil-btn').evaluate((el) => window.getComputedStyle(el).display);
-    expect(finalPencilDisplay).toBe('none');
   });
 
   test('editing when there is no menu entry: empty day displays edit pencil, entering description persists in session and can be reverted', async ({ page }) => {

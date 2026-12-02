@@ -199,6 +199,8 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 
 		// Weekly Meal Plan (Kochplan)
 		r.With(auth.RequireAnyPermission("mealplan.view", "dashboard.use")).Get("/api/mealplan", server.HandleGetMealPlanDay)
+		r.With(auth.RequireAnyPermission("mealplan.view", "dashboard.use")).Get("/api/mealplan/weekly.pdf", server.HandleMealPlanWeeklyPDF)
+		r.With(auth.RequireAnyPermission("mealplan.view", "dashboard.use")).Post("/api/mealplan/weekly.pdf", server.HandleMealPlanWeeklyPDF)
 
 		// Dashboard / Daily Brief & Allergies Summary
 		r.With(auth.RequirePermission("dashboard.use")).Get("/api/dashboard/daily-brief", server.HandleGetDailyBrief)

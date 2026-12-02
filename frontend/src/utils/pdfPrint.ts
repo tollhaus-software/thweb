@@ -2,6 +2,18 @@ import { checkIsStandalone, getBrowserPwaPlatformInfo } from './pwaInstall';
 
 export type PdfPrintOutcome = 'shared' | 'printed' | 'opened' | 'downloaded';
 
+export function extractPdfFilenameFromHeader(
+  contentDisposition: string | null,
+  fallback: string
+): string {
+  if (!contentDisposition) return fallback;
+  const match = contentDisposition.match(/filename="?([^";\n]+)"?/i);
+  if (match && match[1]) {
+    return match[1].trim();
+  }
+  return fallback;
+}
+
 const PT_TO_MM = 25.4 / 72;
 /** Render scale for window.print() pages (~216 DPI: crisp text, fast rendering, low mobile RAM). */
 const PRINT_RENDER_SCALE = 3;
