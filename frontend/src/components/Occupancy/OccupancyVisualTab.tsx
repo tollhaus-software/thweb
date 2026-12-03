@@ -336,8 +336,14 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     setHovered(null);
   }, []);
 
-  // Native wheel (Ctrl/Meta + wheel zoom) and two-finger touch (pinch zoom + two-finger swipe pan)
+  // Native wheel (Ctrl/Meta + wheel zoom), one-finger touch pan on blank space, and two-finger touch (pinch zoom + swipe pan)
   const lastTwoTouchesRef = useRef<[Point2D, Point2D] | null>(null);
+  const singleTouchPanRef = useRef<{
+    touchId: number;
+    startClientX: number;
+    startClientY: number;
+    startPan: Point2D;
+  } | null>(null);
 
   useEffect(() => {
     const el = canvasContainerRef.current;
@@ -378,6 +384,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         e.preventDefault();
+        singleTouchPanRef.current = null;
         lastTwoTouchesRef.current = [
           toContentLocalPoint(e.touches[0].clientX, e.touches[0].clientY),
           toContentLocalPoint(e.touches[1].clientX, e.touches[1].clientY),
@@ -385,12 +392,19 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         setHovered(null);
       } else {
         lastTwoTouchesRef.current = null;
+        if (
+          e.touches.length !== 1 ||
+          (e.target instanceof Node && tooltipRef.current?.contains(e.target))
+        ) {
+          singleTouchPanRef.current = null;
+        }
       }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         e.preventDefault();
+        singleTouchPanRef.current = null;
         const curr0 = toContentLocalPoint(e.touches[0].clientX, e.touches[0].clientY);
         const curr1 = toContentLocalPoint(e.touches[1].clientX, e.touches[1].clientY);
         const prevTouches = lastTwoTouchesRef.current;
@@ -419,12 +433,45 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           };
         });
         setHovered(null);
+      } else if (e.touches.length === 1 && singleTouchPanRef.current) {
+        const pan = singleTouchPanRef.current;
+        const touch =
+          Array.from(e.touches).find((t) => t.identifier === pan.touchId) ?? e.touches[0];
+        if (!touch) return;
+        e.preventDefault();
+        const dx = touch.clientX - pan.startClientX;
+        const dy = touch.clientY - pan.startClientY;
+        setViewport((prev) => {
+          const m = metricsRef.current;
+          return {
+            zoom: prev.zoom,
+            pan: clampPan(
+              { x: pan.startPan.x + dx, y: pan.startPan.y + dy },
+              prev.zoom * BASE_VISUAL_SCALE,
+              m.contentBounds,
+              m.contentViewportWidth,
+              m.contentViewportHeight
+            ),
+          };
+        });
+        setHovered(null);
       }
     };
 
     const handleTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
+      if (e.type === 'touchcancel' || e.touches.length < 2) {
         lastTwoTouchesRef.current = null;
+      }
+      if (singleTouchPanRef.current) {
+        const stillActive =
+          e.type !== 'touchcancel' &&
+          e.touches.length === 1 &&
+          Array.from(e.touches).some(
+            (t) => t.identifier === singleTouchPanRef.current?.touchId
+          );
+        if (!stillActive) {
+          singleTouchPanRef.current = null;
+        }
       }
     };
 
@@ -501,6 +548,24 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     setHovered(null);
     setPinned(null);
     setIsDragging(true);
+  }, []);
+
+  const handleStageTouchStart = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
+    // Only pan with one finger on blank canvas area (not on interactive child lines)
+    if (e.evt.touches.length !== 1 || e.target !== e.target.getStage()) {
+      singleTouchPanRef.current = null;
+      return;
+    }
+
+    const touch = e.evt.touches[0];
+    singleTouchPanRef.current = {
+      touchId: touch.identifier,
+      startClientX: touch.clientX,
+      startClientY: touch.clientY,
+      startPan: viewportRef.current.pan,
+    };
+    setHovered(null);
+    setPinned(null);
   }, []);
 
   const handleStageTap = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
@@ -921,13 +986,14 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           boxSizing: 'border-box',
           cursor: canvasCursor,
           userSelect: 'none',
-          touchAction: 'pan-x pan-y',
+          touchAction: 'none',
         }}
       >
         <Stage
           width={viewportWidth}
           height={viewportHeight}
           onMouseDown={handleStageMouseDown}
+          onTouchStart={handleStageTouchStart}
           onTap={handleStageTap}
           onMouseLeave={handleMouseLeaveStage}
         >
@@ -1052,7 +1118,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                         };
                       };
                       const handleEnter = () => {
-                        if (dragStateRef.current) return;
+                        if (dragStateRef.current || singleTouchPanRef.current) return;
                         setIsHoveringShape(true);
                         setHovered(buildInfo());
                       };
@@ -1122,7 +1188,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                         y: seg.y,
                       });
                       const handleEnter = () => {
-                        if (dragStateRef.current) return;
+                        if (dragStateRef.current || singleTouchPanRef.current) return;
                         setIsHoveringShape(true);
                         setHovered(buildInfo());
                       };
@@ -1188,7 +1254,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           fill={lbl.color}
                           opacity={opacity}
                           onMouseEnter={() => {
-                            if (dragStateRef.current) return;
+                            if (dragStateRef.current || singleTouchPanRef.current) return;
                             setIsHoveringShape(true);
                             setHovered(buildInfo());
                           }}
@@ -1232,7 +1298,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           opacity={opacity}
                           hitStrokeWidth={hitStrokeWidth}
                           onMouseEnter={() => {
-                            if (dragStateRef.current) return;
+                            if (dragStateRef.current || singleTouchPanRef.current) return;
                             setIsHoveringShape(true);
                             setHovered(buildInfo());
                           }}
@@ -1493,6 +1559,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
               top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - 54))}px`,
               pointerEvents: pinned ? 'auto' : 'none',
               userSelect: pinned ? 'text' : 'none',
+              touchAction: pinned ? 'auto' : 'none',
               cursor: pinned ? 'default' : 'auto',
               background: 'var(--bg-surface, #ffffff)',
               color: 'var(--text-h, #0f172a)',

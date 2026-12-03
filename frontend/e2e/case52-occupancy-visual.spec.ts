@@ -720,6 +720,198 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBe(initialMonthX - 60);
     expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initialGroupY - 40);
 
+    // Verify one-finger touch panning on blank space (and that dragging on a child line does NOT pan)
+    await expect(canvasContainer).toHaveCSS('touch-action', 'none');
+    await zoomResetBtn.click();
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    // Helper to dispatch single-finger touch gestures on the Konva canvas element
+    const dispatchSingleFingerTouch = async (
+      startX: number,
+      startY: number,
+      endX: number,
+      endY: number,
+      steps: number = 3
+    ) => {
+      await konvaCanvas.evaluate(
+        (canvas, { sx, sy, ex, ey, numSteps }) => {
+          const makeTouch = (x: number, y: number) =>
+            new Touch({
+              identifier: 10,
+              target: canvas,
+              clientX: x,
+              clientY: y,
+              pageX: x,
+              pageY: y,
+            });
+          const startTouch = makeTouch(sx, sy);
+          canvas.dispatchEvent(
+            new TouchEvent('touchstart', {
+              touches: [startTouch],
+              targetTouches: [startTouch],
+              changedTouches: [startTouch],
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          let lastTouch = startTouch;
+          for (let i = 1; i <= numSteps; i++) {
+            const t = i / numSteps;
+            lastTouch = makeTouch(sx + (ex - sx) * t, sy + (ey - sy) * t);
+            canvas.dispatchEvent(
+              new TouchEvent('touchmove', {
+                touches: [lastTouch],
+                targetTouches: [lastTouch],
+                changedTouches: [lastTouch],
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+          }
+          canvas.dispatchEvent(
+            new TouchEvent('touchend', {
+              touches: [],
+              targetTouches: [],
+              changedTouches: [lastTouch],
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        },
+        { sx: startX, sy: startY, ex: endX, ey: endY, numSteps: steps }
+      );
+    };
+
+    // 1. One-finger drag on blank space pans both X and Y and moves sticky axes
+    await dispatchSingleFingerTouch(blankX, blankY, blankX - 55, blankY - 35);
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-55);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(-35);
+    expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBe(initialMonthX - 55);
+    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initialGroupY - 35);
+
+    // 2. One-finger tap on Anna's child line (slot 0 of Group 1) pins tooltip, and one-finger drag starting on Anna's line does NOT pan
+    await zoomResetBtn.click();
+    const annaLineWorldRelX =
+      CONTENT_PADDING_X +
+      3 * (CORE_MONTH_AREA_WIDTH + TRANSITION_AREA_WIDTH) +
+      CORE_MONTH_AREA_WIDTH / 2;
+    const annaLineWorldRelY = CONTENT_PADDING_Y + GROUP_PADDING_Y;
+    const annaLineScreenX = canvasBox.x + AXIS_LEFT_WIDTH + annaLineWorldRelX * BASE_VISUAL_SCALE;
+    const annaLineScreenY = canvasBox.y + AXIS_TOP_HEIGHT + annaLineWorldRelY * BASE_VISUAL_SCALE;
+
+    // Drag starting on Anna's line -> viewport stays at (0, 0)
+    await dispatchSingleFingerTouch(annaLineScreenX, annaLineScreenY, annaLineScreenX - 50, annaLineScreenY - 30);
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(0);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(0);
+
+    // Tap on Anna's line -> pins tooltip
+    await dispatchSingleFingerTouch(annaLineScreenX, annaLineScreenY, annaLineScreenX, annaLineScreenY, 0);
+    await expect(hoverTooltip).toBeVisible();
+    await expect(hoverTooltip).toHaveAttribute('data-pinned', 'true');
+    await expect(hoverTooltip).toContainText('Anna');
+
+    // One-finger pan on blank space dismisses pinned tooltip and pans
+    await dispatchSingleFingerTouch(blankX, blankY, blankX - 30, blankY - 20);
+    await expect(hoverTooltip).toHaveCount(0);
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-30);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(-20);
+
+    // 3. Starting one-finger pan on blank space and adding a second finger transitions cleanly to pinch-zoom
+    await zoomResetBtn.click();
+    await konvaCanvas.evaluate(
+      (canvas, { axisLeft, axisTop }) => {
+        const container = canvas.closest('.occupancy-canvas-container')!;
+        const rect = container.getBoundingClientRect();
+        const makeTouch = (id: number, cx: number, cy: number) =>
+          new Touch({
+            identifier: id,
+            target: canvas,
+            clientX: rect.left + axisLeft + cx,
+            clientY: rect.top + axisTop + cy,
+            pageX: rect.left + axisLeft + cx,
+            pageY: rect.top + axisTop + cy,
+          });
+        // Start single finger on blank space (bottom-right area of content viewport)
+        const blankCx = Math.max(120, rect.width - axisLeft - 40);
+        const blankCy = Math.max(120, rect.height - axisTop - 40);
+        const f1Start = makeTouch(1, blankCx, blankCy);
+        canvas.dispatchEvent(
+          new TouchEvent('touchstart', {
+            touches: [f1Start],
+            targetTouches: [f1Start],
+            changedTouches: [f1Start],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        const f1Moved = makeTouch(1, blankCx - 20, blankCy);
+        canvas.dispatchEvent(
+          new TouchEvent('touchmove', {
+            touches: [f1Moved],
+            targetTouches: [f1Moved],
+            changedTouches: [f1Moved],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        // Add second finger 100px to the left -> transition to two-finger gesture
+        const f2Start = makeTouch(2, blankCx - 120, blankCy);
+        canvas.dispatchEvent(
+          new TouchEvent('touchstart', {
+            touches: [f1Moved, f2Start],
+            targetTouches: [f1Moved, f2Start],
+            changedTouches: [f2Start],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        // Spread fingers from 100px -> 150px
+        const f1Pinch = makeTouch(1, blankCx + 5, blankCy);
+        const f2Pinch = makeTouch(2, blankCx - 145, blankCy);
+        canvas.dispatchEvent(
+          new TouchEvent('touchmove', {
+            touches: [f1Pinch, f2Pinch],
+            targetTouches: [f1Pinch, f2Pinch],
+            changedTouches: [f1Pinch, f2Pinch],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        // Lift second finger, then move first finger -> should NOT jump/pan
+        canvas.dispatchEvent(
+          new TouchEvent('touchend', {
+            touches: [f1Pinch],
+            targetTouches: [f1Pinch],
+            changedTouches: [f2Pinch],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        const f1AfterLift = makeTouch(1, blankCx - 50, blankCy);
+        canvas.dispatchEvent(
+          new TouchEvent('touchmove', {
+            touches: [f1AfterLift],
+            targetTouches: [f1AfterLift],
+            changedTouches: [f1AfterLift],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        canvas.dispatchEvent(
+          new TouchEvent('touchend', {
+            touches: [],
+            targetTouches: [],
+            changedTouches: [f1AfterLift],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      },
+      { axisLeft: AXIS_LEFT_WIDTH, axisTop: AXIS_TOP_HEIGHT }
+    );
+    expect(Number(await canvasContainer.getAttribute('data-zoom'))).toBe(150);
+
     // Verify two-finger touch pinch-out & swipe pan (content-local coordinates offset by axis sizes)
     await zoomResetBtn.click();
     await canvasContainer.evaluate(
