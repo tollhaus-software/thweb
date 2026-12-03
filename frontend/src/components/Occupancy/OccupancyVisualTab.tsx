@@ -1,12 +1,101 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Stage, Layer, Text } from 'react-konva';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { Stage, Layer, Group, Text, Line, Circle, Rect } from 'react-konva';
+import type Konva from 'konva';
+import { RotateCcw, Minus, Plus } from 'lucide-react';
 import type { Family } from '../../types/family';
-import { t } from '../../utils/i18n';
-import { getDefaultOccupancyTimespan, computeOccupancyChildren } from '../../utils/occupancy';
+import { t, formatDisplayDate } from '../../utils/i18n';
+import {
+  getDefaultOccupancyTimespan,
+  computeOccupancyChildren,
+  computeOccupancyChartLayout,
+  getOccupancyGroupLabel,
+  CORE_MONTH_AREA_WIDTH,
+  TRANSITION_AREA_WIDTH,
+  CHART_START_X,
+  CHART_START_Y,
+  START_END_INDICATOR_RADIUS,
+  MIN_ZOOM,
+  MAX_ZOOM,
+  DEFAULT_ZOOM,
+  BASE_VISUAL_SCALE,
+  ZOOM_PRESETS,
+  AXIS_LEFT_WIDTH,
+  AXIS_TOP_HEIGHT,
+  CONTENT_PADDING_X,
+  CONTENT_PADDING_Y,
+  clampZoom,
+  getNextZoomLevel,
+  clampPan,
+  computeZoomAroundPoint,
+  computeTwoFingerTransform,
+  type Point2D,
+  type ContentBounds,
+  type ViewportTransform,
+} from '../../utils/occupancy';
 
 export interface OccupancyVisualTabProps {
   families: Family[];
   loading?: boolean;
+}
+
+interface HoveredInfo {
+  childId: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  color: string;
+  detail: string;
+  x: number;
+  y: number;
+}
+
+interface CanvasPalette {
+  surfaceBg: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  bandBg: string;
+  bandBorder: string;
+  coreColHighlight: string;
+  headerDivider: string;
+  yearDivider: string;
+}
+
+function readCanvasPalette(): CanvasPalette {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return {
+      surfaceBg: '#ffffff',
+      textPrimary: '#0f172a',
+      textSecondary: '#475569',
+      textMuted: '#64748b',
+      bandBg: '#f8fafc',
+      bandBorder: '#e2e8f0',
+      coreColHighlight: 'rgba(148, 163, 184, 0.08)',
+      headerDivider: '#cbd5e1',
+      yearDivider: '#cbd5e1',
+    };
+  }
+  const styles = getComputedStyle(document.documentElement);
+  const isDark =
+    document.documentElement.getAttribute('data-theme') === 'dark' ||
+    (document.documentElement.getAttribute('data-theme') !== 'light' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  const getVar = (name: string, fallback: string) =>
+    styles.getPropertyValue(name).trim() || fallback;
+
+  return {
+    surfaceBg: getVar('--bg-surface', isDark ? '#0f172a' : '#ffffff'),
+    textPrimary: getVar('--text-h', isDark ? '#f1f5f9' : '#0f172a'),
+    textSecondary: getVar('--text-secondary', isDark ? '#cbd5e1' : '#475569'),
+    textMuted: getVar('--text-muted', isDark ? '#94a3b8' : '#64748b'),
+    bandBg: isDark ? 'rgba(30, 41, 59, 0.65)' : '#f8fafc',
+    bandBorder: getVar('--border', isDark ? '#334155' : '#e2e8f0'),
+    coreColHighlight: isDark ? 'rgba(148, 163, 184, 0.09)' : 'rgba(148, 163, 184, 0.08)',
+    headerDivider: getVar('--border', isDark ? '#334155' : '#cbd5e1'),
+    yearDivider: getVar('--border-strong', isDark ? '#475569' : '#cbd5e1'),
+  };
 }
 
 export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
@@ -21,28 +110,68 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   const [endMonth, setEndMonth] = useState<string>(defaultSpan.endMonth);
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
-  const [canvasWidth, setCanvasWidth] = useState<number>(900);
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
+    width: 900,
+    height: 460,
+  });
+  const [hovered, setHovered] = useState<HoveredInfo | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isHoveringShape, setIsHoveringShape] = useState<boolean>(false);
+  const [palette, setPalette] = useState<CanvasPalette>(() => readCanvasPalette());
+
+  const [viewport, setViewport] = useState<ViewportTransform>({
+    zoom: DEFAULT_ZOOM,
+    pan: { x: 0, y: 0 },
+  });
+  const viewportRef = useRef<ViewportTransform>(viewport);
+  useEffect(() => {
+    viewportRef.current = viewport;
+  }, [viewport]);
+
+  useEffect(() => {
+    const updatePalette = () => setPalette(readCanvasPalette());
+    updatePalette();
+
+    const observer =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(updatePalette)
+        : null;
+    if (observer && typeof document !== 'undefined') {
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme'],
+      });
+    }
+    return () => observer?.disconnect();
+  }, []);
 
   useEffect(() => {
     const el = canvasContainerRef.current;
     if (!el) return;
 
-    const updateWidth = () => {
-      if (el.clientWidth > 0) {
-        setCanvasWidth(el.clientWidth);
+    const updateSize = () => {
+      const nextWidth = el.clientWidth;
+      const nextHeight = el.clientHeight;
+      if (nextWidth > 0 || nextHeight > 0) {
+        setContainerSize((prev) => {
+          const w = nextWidth > 0 ? nextWidth : prev.width;
+          const h = nextHeight > 0 ? nextHeight : prev.height;
+          if (w === prev.width && h === prev.height) return prev;
+          return { width: w, height: h };
+        });
       }
     };
-    updateWidth();
+    updateSize();
 
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(() => {
-        updateWidth();
+        updateSize();
       });
       observer.observe(el);
       return () => observer.disconnect();
     } else {
-      window.addEventListener('resize', updateWidth);
-      return () => window.removeEventListener('resize', updateWidth);
+      window.addEventListener('resize', updateSize);
+      return () => window.removeEventListener('resize', updateSize);
     }
   }, []);
 
@@ -79,11 +208,361 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     [families, startMonthStr, endMonthStr]
   );
 
-  const rowHeight = 28;
-  const paddingTop = 20;
-  const paddingBottom = 20;
-  const paddingLeft = 16;
-  const stageHeight = Math.max(200, paddingTop + Math.max(1, entries.length) * rowHeight + paddingBottom);
+  const layout = useMemo(
+    () => computeOccupancyChartLayout(families, startMonthStr, endMonthStr),
+    [families, startMonthStr, endMonthStr]
+  );
+
+  const viewportWidth = Math.max(240, containerSize.width);
+  const viewportHeight = Math.max(260, containerSize.height);
+  const contentViewportWidth = Math.max(80, viewportWidth - AXIS_LEFT_WIDTH);
+  const contentViewportHeight = Math.max(80, viewportHeight - AXIS_TOP_HEIGHT);
+
+  const effectiveScale = viewport.zoom * BASE_VISUAL_SCALE;
+
+  // Content origin in layout world coordinates (with small padding before first month / top band)
+  const chartLeftX = layout.months.length > 0 ? layout.months[0].coreStartX : CHART_START_X;
+  const chartRightX =
+    layout.months.length > 0
+      ? layout.months[layout.months.length - 1].coreEndX
+      : CHART_START_X;
+  const firstBandTopY =
+    layout.groupBands.length > 0 ? layout.groupBands[0].topY : CHART_START_Y;
+  const lastBandBottomY =
+    layout.groupBands.length > 0
+      ? layout.groupBands[layout.groupBands.length - 1].bottomY
+      : CHART_START_Y;
+
+  const contentOriginX = chartLeftX - CONTENT_PADDING_X;
+  const contentOriginY = firstBandTopY - CONTENT_PADDING_Y;
+
+  const contentBounds: ContentBounds = useMemo(
+    () => ({
+      relLeft: chartLeftX - contentOriginX,
+      relRight: Math.max(chartLeftX, chartRightX) - contentOriginX,
+      relTop: firstBandTopY - contentOriginY,
+      relBottom: Math.max(firstBandTopY, lastBandBottomY) - contentOriginY,
+    }),
+    [chartLeftX, chartRightX, firstBandTopY, lastBandBottomY, contentOriginX, contentOriginY]
+  );
+
+  const metricsRef = useRef({
+    contentBounds,
+    contentViewportWidth,
+    contentViewportHeight,
+  });
+  useEffect(() => {
+    metricsRef.current = {
+      contentBounds,
+      contentViewportWidth,
+      contentViewportHeight,
+    };
+  }, [contentBounds, contentViewportWidth, contentViewportHeight]);
+
+  // Apply zoom via toolbar controls (keeps content cleanly anchored when it fits, or zooms around content viewport center)
+  const applyZoomTo = useCallback((targetZoom: number, focalPoint?: Point2D) => {
+    const m = metricsRef.current;
+    setViewport((prev) => {
+      const nextZoom = clampZoom(targetZoom);
+      const prevScale = prev.zoom * BASE_VISUAL_SCALE;
+      const nextScale = nextZoom * BASE_VISUAL_SCALE;
+
+      const scaledContentW = (m.contentBounds.relRight - m.contentBounds.relLeft) * prevScale;
+      const scaledContentH = (m.contentBounds.relBottom - m.contentBounds.relTop) * prevScale;
+      const nextScaledRight = m.contentBounds.relRight * nextScale;
+      const nextScaledBottom = m.contentBounds.relBottom * nextScale;
+
+      const focal = focalPoint ?? {
+        x: Math.min(m.contentViewportWidth / 2, scaledContentW / 2 + m.contentBounds.relLeft * prevScale),
+        y: Math.min(m.contentViewportHeight / 2, scaledContentH / 2 + m.contentBounds.relTop * prevScale),
+      };
+      const next = computeZoomAroundPoint(prev.zoom, nextZoom, prev.pan, focal);
+
+      let panX = next.pan.x;
+      let panY = next.pan.y;
+      if (!focalPoint) {
+        if (nextScaledRight <= m.contentViewportWidth && Math.abs(prev.pan.x) < 1) {
+          panX = 0;
+        }
+        if (nextScaledBottom <= m.contentViewportHeight && Math.abs(prev.pan.y) < 1) {
+          panY = 0;
+        }
+      }
+
+      const clampedPan = clampPan(
+        { x: panX, y: panY },
+        nextScale,
+        m.contentBounds,
+        m.contentViewportWidth,
+        m.contentViewportHeight
+      );
+      return {
+        zoom: next.zoom,
+        pan: {
+          x: Math.abs(clampedPan.x) < 0.5 ? 0 : clampedPan.x,
+          y: Math.abs(clampedPan.y) < 0.5 ? 0 : clampedPan.y,
+        },
+      };
+    });
+    setHovered(null);
+  }, []);
+
+  const handleZoomIn = useCallback(() => {
+    applyZoomTo(getNextZoomLevel(viewportRef.current.zoom, 'in'));
+  }, [applyZoomTo]);
+
+  const handleZoomOut = useCallback(() => {
+    applyZoomTo(getNextZoomLevel(viewportRef.current.zoom, 'out'));
+  }, [applyZoomTo]);
+
+  const handleZoomSelect = useCallback(
+    (e: React.ChangeEvent<HTMLSelectElement>) => {
+      const pct = parseFloat(e.target.value);
+      if (!isNaN(pct) && pct > 0) {
+        applyZoomTo(clampZoom(pct / 100));
+      }
+    },
+    [applyZoomTo]
+  );
+
+  const handleResetView = useCallback(() => {
+    setViewport({ zoom: DEFAULT_ZOOM, pan: { x: 0, y: 0 } });
+    setHovered(null);
+  }, []);
+
+  // Native wheel (Ctrl/Meta + wheel zoom) and two-finger touch (pinch zoom + two-finger swipe pan)
+  const lastTwoTouchesRef = useRef<[Point2D, Point2D] | null>(null);
+
+  useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el) return;
+
+    const toContentLocalPoint = (clientX: number, clientY: number): Point2D => {
+      const rect = el.getBoundingClientRect();
+      return {
+        x: clientX - rect.left - AXIS_LEFT_WIDTH,
+        y: clientY - rect.top - AXIS_TOP_HEIGHT,
+      };
+    };
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const focal = toContentLocalPoint(e.clientX, e.clientY);
+        const clampedDeltaY = Math.max(-150, Math.min(150, e.deltaY));
+        const factor = Math.exp(-clampedDeltaY * 0.0025);
+        setViewport((prev) => {
+          const next = computeZoomAroundPoint(prev.zoom, prev.zoom * factor, prev.pan, focal);
+          const m = metricsRef.current;
+          return {
+            zoom: next.zoom,
+            pan: clampPan(
+              next.pan,
+              next.zoom * BASE_VISUAL_SCALE,
+              m.contentBounds,
+              m.contentViewportWidth,
+              m.contentViewportHeight
+            ),
+          };
+        });
+        setHovered(null);
+      }
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        lastTwoTouchesRef.current = [
+          toContentLocalPoint(e.touches[0].clientX, e.touches[0].clientY),
+          toContentLocalPoint(e.touches[1].clientX, e.touches[1].clientY),
+        ];
+        setHovered(null);
+      } else {
+        lastTwoTouchesRef.current = null;
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const curr0 = toContentLocalPoint(e.touches[0].clientX, e.touches[0].clientY);
+        const curr1 = toContentLocalPoint(e.touches[1].clientX, e.touches[1].clientY);
+        const prevTouches = lastTwoTouchesRef.current;
+        lastTwoTouchesRef.current = [curr0, curr1];
+        if (!prevTouches) return;
+
+        setViewport((prev) => {
+          const next = computeTwoFingerTransform(
+            prevTouches[0],
+            prevTouches[1],
+            curr0,
+            curr1,
+            prev.zoom,
+            prev.pan
+          );
+          const m = metricsRef.current;
+          return {
+            zoom: next.zoom,
+            pan: clampPan(
+              next.pan,
+              next.zoom * BASE_VISUAL_SCALE,
+              m.contentBounds,
+              m.contentViewportWidth,
+              m.contentViewportHeight
+            ),
+          };
+        });
+        setHovered(null);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        lastTwoTouchesRef.current = null;
+      }
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd);
+    el.addEventListener('touchcancel', handleTouchEnd);
+
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, []);
+
+  // Mouse pan when clicking on a blank area of the Konva stage and dragging
+  const dragStateRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    startPan: Point2D;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const handleMouseMove = (ev: MouseEvent) => {
+      const drag = dragStateRef.current;
+      if (!drag) return;
+      const dx = ev.clientX - drag.startClientX;
+      const dy = ev.clientY - drag.startClientY;
+      setViewport((prev) => {
+        const m = metricsRef.current;
+        return {
+          zoom: prev.zoom,
+          pan: clampPan(
+            { x: drag.startPan.x + dx, y: drag.startPan.y + dy },
+            prev.zoom * BASE_VISUAL_SCALE,
+            m.contentBounds,
+            m.contentViewportWidth,
+            m.contentViewportHeight
+          ),
+        };
+      });
+    };
+
+    const handleMouseUp = () => {
+      dragStateRef.current = null;
+      setIsDragging(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+    };
+  }, [isDragging]);
+
+  const handleStageMouseDown = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+    // Only pan with primary mouse button on blank canvas area (not on interactive child lines)
+    if (e.evt.button !== 0) return;
+    if (e.target !== e.target.getStage()) return;
+
+    dragStateRef.current = {
+      startClientX: e.evt.clientX,
+      startClientY: e.evt.clientY,
+      startPan: viewportRef.current.pan,
+    };
+    setHovered(null);
+    setIsDragging(true);
+  }, []);
+
+  const hoveredChildId = isDragging ? null : (hovered?.childId ?? null);
+
+  const startIndicatorCount = useMemo(
+    () => layout.indicators.filter((i) => i.kind === 'start').length,
+    [layout.indicators]
+  );
+  const endIndicatorCount = useMemo(
+    () => layout.indicators.filter((i) => i.kind === 'end').length,
+    [layout.indicators]
+  );
+
+  const handleMouseLeaveStage = () => {
+    setHovered(null);
+    setIsHoveringShape(false);
+  };
+
+  // Render hovered child on top of non-hovered children for visual clarity
+  const orderedTransitionSegments = useMemo(() => {
+    if (!hoveredChildId) return layout.transitionSegments;
+    const rest = layout.transitionSegments.filter((s) => s.childId !== hoveredChildId);
+    const active = layout.transitionSegments.filter((s) => s.childId === hoveredChildId);
+    return [...rest, ...active];
+  }, [layout.transitionSegments, hoveredChildId]);
+
+  const orderedCoreMonthSegments = useMemo(() => {
+    if (!hoveredChildId) return layout.coreMonthSegments;
+    const rest = layout.coreMonthSegments.filter((s) => s.childId !== hoveredChildId);
+    const active = layout.coreMonthSegments.filter((s) => s.childId === hoveredChildId);
+    return [...rest, ...active];
+  }, [layout.coreMonthSegments, hoveredChildId]);
+
+  const orderedIndicators = useMemo(() => {
+    if (!hoveredChildId) return layout.indicators;
+    const rest = layout.indicators.filter((i) => i.childId !== hoveredChildId);
+    const active = layout.indicators.filter((i) => i.childId === hoveredChildId);
+    return [...rest, ...active];
+  }, [layout.indicators, hoveredChildId]);
+
+  const zoomPercent = Math.round(viewport.zoom * 100);
+  const zoomOptions = useMemo(() => {
+    const presetPercents = ZOOM_PRESETS.map((z) => Math.round(z * 100));
+    if (presetPercents.includes(zoomPercent)) {
+      return presetPercents;
+    }
+    return [...presetPercents, zoomPercent].sort((a, b) => a - b);
+  }, [zoomPercent]);
+
+  const isDefaultView =
+    Math.abs(viewport.zoom - DEFAULT_ZOOM) < 1e-3 &&
+    Math.abs(viewport.pan.x) < 1 &&
+    Math.abs(viewport.pan.y) < 1;
+
+  const canvasCursor = isDragging ? 'grabbing' : isHoveringShape ? 'pointer' : 'grab';
+  const hitStrokeWidth = Math.max(6, 8 / Math.max(effectiveScale, 0.5));
+
+  const worldToScreenX = (wx: number) =>
+    AXIS_LEFT_WIDTH + viewport.pan.x + (wx - contentOriginX) * effectiveScale;
+  const worldToScreenY = (wy: number) =>
+    AXIS_TOP_HEIGHT + viewport.pan.y + (wy - contentOriginY) * effectiveScale;
+
+  const tooltipScreenX = hovered ? worldToScreenX(hovered.x) : 0;
+  const tooltipScreenY = hovered ? worldToScreenY(hovered.y) : 0;
+
+  const firstMonthScreenX =
+    layout.months.length > 0 ? Math.round(worldToScreenX(layout.months[0].coreStartX)) : 0;
+  const firstGroupScreenY =
+    layout.groupBands.length > 0 ? Math.round(worldToScreenY(layout.groupBands[0].topY)) : 0;
 
   return (
     <div
@@ -92,18 +571,24 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '1rem',
-        padding: '1rem',
+        gap: '0.75rem',
+        width: '100%',
+        flex: 1,
+        minHeight: 0,
+        boxSizing: 'border-box',
       }}
     >
-      {/* Top Card: Timespan Selector */}
+      {/* Top Card: Timespan & Zoom Controls */}
       <div
         className="card-table"
         style={{
-          padding: '1rem 1.25rem',
+          padding: '0.85rem 1.15rem',
           background: 'var(--bg-surface, #ffffff)',
           border: '1px solid var(--border, #e2e8f0)',
           borderRadius: '8px',
+          width: '100%',
+          boxSizing: 'border-box',
+          flexShrink: 0,
         }}
       >
         <div
@@ -209,6 +694,121 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Zoom Controls */}
+          <div
+            data-testid="occupancy-zoom-controls"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.4rem',
+              marginLeft: 'auto',
+            }}
+          >
+            <label style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Zoom
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <button
+                type="button"
+                data-testid="occupancy-zoom-out"
+                aria-label="Verkleinern"
+                title="Verkleinern (Strg + Mausrad)"
+                onClick={handleZoomOut}
+                disabled={viewport.zoom <= MIN_ZOOM + 1e-3}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '30px',
+                  height: '30px',
+                  padding: 0,
+                  border: '1px solid var(--input-border)',
+                  borderRadius: '4px',
+                  background: 'var(--input-bg)',
+                  color: 'var(--input-text)',
+                  cursor: viewport.zoom <= MIN_ZOOM + 1e-3 ? 'not-allowed' : 'pointer',
+                  opacity: viewport.zoom <= MIN_ZOOM + 1e-3 ? 0.45 : 1,
+                }}
+              >
+                <Minus size={14} />
+              </button>
+
+              <select
+                data-testid="occupancy-zoom-select"
+                aria-label="Zoomstufe"
+                value={String(zoomPercent)}
+                onChange={handleZoomSelect}
+                style={{
+                  height: '30px',
+                  padding: '0 0.4rem',
+                  border: '1px solid var(--input-border)',
+                  borderRadius: '4px',
+                  background: 'var(--input-bg)',
+                  color: 'var(--input-text)',
+                  fontSize: '0.85rem',
+                  minWidth: '72px',
+                }}
+              >
+                {zoomOptions.map((pct) => (
+                  <option key={pct} value={String(pct)}>
+                    {pct}%
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                data-testid="occupancy-zoom-in"
+                aria-label="Vergrößern"
+                title="Vergrößern (Strg + Mausrad)"
+                onClick={handleZoomIn}
+                disabled={viewport.zoom >= MAX_ZOOM - 1e-3}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '30px',
+                  height: '30px',
+                  padding: 0,
+                  border: '1px solid var(--input-border)',
+                  borderRadius: '4px',
+                  background: 'var(--input-bg)',
+                  color: 'var(--input-text)',
+                  cursor: viewport.zoom >= MAX_ZOOM - 1e-3 ? 'not-allowed' : 'pointer',
+                  opacity: viewport.zoom >= MAX_ZOOM - 1e-3 ? 0.45 : 1,
+                }}
+              >
+                <Plus size={14} />
+              </button>
+
+              <button
+                type="button"
+                data-testid="occupancy-zoom-reset"
+                aria-label="Ansicht zurücksetzen"
+                title="100% / Ansicht zurücksetzen"
+                onClick={handleResetView}
+                disabled={isDefaultView}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '30px',
+                  height: '30px',
+                  padding: 0,
+                  marginLeft: '0.15rem',
+                  border: '1px solid var(--input-border)',
+                  borderRadius: '4px',
+                  background: 'var(--input-bg)',
+                  color: 'var(--input-text)',
+                  cursor: isDefaultView ? 'not-allowed' : 'pointer',
+                  opacity: isDefaultView ? 0.45 : 1,
+                }}
+              >
+                <RotateCcw size={14} />
+              </button>
+            </div>
+          </div>
         </div>
 
         {isRangeInvalid && (
@@ -226,54 +826,458 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         )}
       </div>
 
-      {/* Konva Canvas Container */}
+      {/* Konva Vector Viewport Container (fills all available horizontal and vertical space) */}
       <div
         ref={canvasContainerRef}
         className="card-table occupancy-canvas-container"
         data-testid="occupancy-canvas-container"
+        data-months-count={layout.months.length}
+        data-core-segments-count={layout.coreMonthSegments.length}
+        data-transition-segments-count={layout.transitionSegments.length}
+        data-start-indicators-count={startIndicatorCount}
+        data-end-indicators-count={endIndicatorCount}
+        data-zoom={zoomPercent}
+        data-effective-scale={effectiveScale.toFixed(2)}
+        data-pan-x={Math.round(viewport.pan.x)}
+        data-pan-y={Math.round(viewport.pan.y)}
+        data-first-month-screen-x={firstMonthScreenX}
+        data-first-group-screen-y={firstGroupScreenY}
         style={{
           background: 'var(--bg-surface, #ffffff)',
           border: '1px solid var(--border, #e2e8f0)',
           borderRadius: '8px',
-          overflowX: 'auto',
+          overflow: 'hidden',
           position: 'relative',
+          width: '100%',
+          flex: 1,
+          minHeight: '260px',
+          boxSizing: 'border-box',
+          cursor: canvasCursor,
+          userSelect: 'none',
+          touchAction: 'pan-x pan-y',
         }}
       >
-        <Stage width={canvasWidth} height={stageHeight}>
+        <Stage
+          width={viewportWidth}
+          height={viewportHeight}
+          onMouseDown={handleStageMouseDown}
+          onMouseLeave={handleMouseLeaveStage}
+        >
           <Layer>
             {loading ? (
               <Text
-                x={paddingLeft}
-                y={paddingTop}
+                x={16}
+                y={20}
                 text="Laden..."
                 fontSize={14}
                 fontFamily="Inter, system-ui, -apple-system, sans-serif"
-                fill="#64748b"
+                fill={palette.textMuted}
+                listening={false}
               />
-            ) : entries.length === 0 ? (
+            ) : isRangeInvalid || layout.months.length === 0 ? (
               <Text
-                x={paddingLeft}
-                y={paddingTop}
+                x={16}
+                y={20}
                 text="Keine Kinder im ausgewählten Zeitraum."
                 fontSize={14}
                 fontFamily="Inter, system-ui, -apple-system, sans-serif"
-                fill="#64748b"
+                fill={palette.textMuted}
+                listening={false}
               />
             ) : (
-              entries.map((entry, idx) => (
-                <Text
-                  key={entry.childId}
-                  x={paddingLeft}
-                  y={paddingTop + idx * rowHeight}
-                  text={entry.displayLine}
-                  fontSize={14}
-                  fontFamily="Inter, system-ui, -apple-system, sans-serif"
-                  fill="#0f172a"
+              <>
+                {/* 1. Scrollable & zoomable content viewport (clipped to area right of left axis & below top axis) */}
+                <Group
+                  clipX={AXIS_LEFT_WIDTH}
+                  clipY={AXIS_TOP_HEIGHT}
+                  clipWidth={contentViewportWidth}
+                  clipHeight={contentViewportHeight}
+                >
+                  <Group
+                    x={AXIS_LEFT_WIDTH + viewport.pan.x - contentOriginX * effectiveScale}
+                    y={AXIS_TOP_HEIGHT + viewport.pan.y - contentOriginY * effectiveScale}
+                    scaleX={effectiveScale}
+                    scaleY={effectiveScale}
+                  >
+                    {/* Group band backgrounds */}
+                    {layout.groupBands.map((band) => (
+                      <Rect
+                        key={`band-bg-${band.groupId}`}
+                        x={chartLeftX - 6}
+                        y={band.topY}
+                        width={Math.max(0, chartRightX - chartLeftX + 12)}
+                        height={band.height}
+                        fill={palette.bandBg}
+                        stroke={palette.bandBorder}
+                        strokeWidth={1}
+                        cornerRadius={4}
+                        listening={false}
+                      />
+                    ))}
+
+                    {/* Subtle vertical core month area shading */}
+                    {layout.months.map((col) => (
+                      <Rect
+                        key={`month-col-${col.month.key}`}
+                        x={col.coreStartX}
+                        y={firstBandTopY}
+                        width={CORE_MONTH_AREA_WIDTH}
+                        height={Math.max(0, lastBandBottomY - firstBandTopY)}
+                        fill={palette.coreColHighlight}
+                        listening={false}
+                      />
+                    ))}
+
+                    {/* Subtle vertical year boundary dividers inside content area */}
+                    {layout.yearSpans.slice(0, -1).map((span) => {
+                      const dividerX = span.endX + TRANSITION_AREA_WIDTH / 2;
+                      return (
+                        <Line
+                          key={`year-divider-${span.year}`}
+                          points={[dividerX, firstBandTopY, dividerX, lastBandBottomY]}
+                          stroke={palette.yearDivider}
+                          strokeWidth={1}
+                          dash={[3, 3]}
+                          listening={false}
+                        />
+                      );
+                    })}
+
+                    {/* Empty message if no children in selected timeframe */}
+                    {layout.coreMonthSegments.length === 0 && (
+                      <Text
+                        x={chartLeftX}
+                        y={lastBandBottomY + 6}
+                        text="Keine Kinder im ausgewählten Zeitraum."
+                        fontSize={13}
+                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                        fill={palette.textMuted}
+                        listening={false}
+                      />
+                    )}
+
+                    {/* Child line transition segments */}
+                    {orderedTransitionSegments.map((seg) => {
+                      const isHovered = hoveredChildId === seg.childId;
+                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.9;
+                      return (
+                        <Line
+                          key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}`}
+                          points={seg.points}
+                          stroke={seg.color}
+                          strokeWidth={isHovered ? 3 : 2}
+                          opacity={opacity}
+                          lineCap="round"
+                          lineJoin="round"
+                          hitStrokeWidth={hitStrokeWidth}
+                          onMouseEnter={() => {
+                            if (dragStateRef.current) return;
+                            setIsHoveringShape(true);
+                            const detail =
+                              seg.fromGroupId === seg.toGroupId
+                                ? `${seg.fromMonthKey} → ${seg.toMonthKey} (${getOccupancyGroupLabel(seg.toGroupId)})`
+                                : `${seg.fromMonthKey} (${getOccupancyGroupLabel(seg.fromGroupId)}) → ${seg.toMonthKey} (${getOccupancyGroupLabel(seg.toGroupId)})`;
+                            setHovered({
+                              childId: seg.childId,
+                              firstName: seg.firstName,
+                              lastName: seg.lastName,
+                              birthDate: seg.birthDate,
+                              color: seg.color,
+                              detail,
+                              x: (seg.x1 + seg.x2) / 2,
+                              y: (seg.y1 + seg.y2) / 2,
+                            });
+                          }}
+                          onMouseLeave={() => {
+                            setIsHoveringShape(false);
+                            setHovered(null);
+                          }}
+                        />
+                      );
+                    })}
+
+                    {/* Child line core month segments */}
+                    {orderedCoreMonthSegments.map((seg) => {
+                      const isHovered = hoveredChildId === seg.childId;
+                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.95;
+                      return (
+                        <Line
+                          key={`core-${seg.childId}-${seg.monthKey}`}
+                          points={[seg.x1, seg.y, seg.x2, seg.y]}
+                          stroke={seg.color}
+                          strokeWidth={isHovered ? 3 : 2}
+                          opacity={opacity}
+                          lineCap="round"
+                          hitStrokeWidth={hitStrokeWidth}
+                          onMouseEnter={() => {
+                            if (dragStateRef.current) return;
+                            setIsHoveringShape(true);
+                            setHovered({
+                              childId: seg.childId,
+                              firstName: seg.firstName,
+                              lastName: seg.lastName,
+                              birthDate: seg.birthDate,
+                              color: seg.color,
+                              detail: `${seg.monthKey} · ${getOccupancyGroupLabel(seg.groupId)}`,
+                              x: (seg.x1 + seg.x2) / 2,
+                              y: seg.y,
+                            });
+                          }}
+                          onMouseLeave={() => {
+                            setIsHoveringShape(false);
+                            setHovered(null);
+                          }}
+                        />
+                      );
+                    })}
+
+                    {/* Child line start/end indicators */}
+                    {orderedIndicators.map((ind) => {
+                      const isHovered = hoveredChildId === ind.childId;
+                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
+                      return (
+                        <Circle
+                          key={`ind-${ind.kind}-${ind.childId}-${ind.monthKey}`}
+                          x={ind.x}
+                          y={ind.y}
+                          radius={isHovered ? START_END_INDICATOR_RADIUS + 1 : START_END_INDICATOR_RADIUS}
+                          fill={ind.color}
+                          opacity={opacity}
+                          hitStrokeWidth={hitStrokeWidth}
+                          onMouseEnter={() => {
+                            if (dragStateRef.current) return;
+                            setIsHoveringShape(true);
+                            const actionLabel = ind.kind === 'start' ? 'Start' : 'Ende';
+                            setHovered({
+                              childId: ind.childId,
+                              firstName: ind.firstName,
+                              lastName: ind.lastName,
+                              birthDate: ind.birthDate,
+                              color: ind.color,
+                              detail: `${actionLabel} · ${ind.monthKey} (${getOccupancyGroupLabel(ind.groupId)})`,
+                              x: ind.x,
+                              y: ind.y,
+                            });
+                          }}
+                          onMouseLeave={() => {
+                            setIsHoveringShape(false);
+                            setHovered(null);
+                          }}
+                        />
+                      );
+                    })}
+                  </Group>
+                </Group>
+
+                {/* 2. Sticky Top Axis: Years & Month numbers (moves horizontally only, fixed vertically at top) */}
+                <Rect
+                  x={AXIS_LEFT_WIDTH}
+                  y={0}
+                  width={contentViewportWidth}
+                  height={AXIS_TOP_HEIGHT}
+                  fill={palette.surfaceBg}
+                  listening={false}
                 />
-              ))
+                <Group
+                  clipX={AXIS_LEFT_WIDTH}
+                  clipY={0}
+                  clipWidth={contentViewportWidth}
+                  clipHeight={AXIS_TOP_HEIGHT}
+                >
+                  {/* Year boundary divider ticks in top header */}
+                  {layout.yearSpans.slice(0, -1).map((span) => {
+                    const screenX = worldToScreenX(span.endX + TRANSITION_AREA_WIDTH / 2);
+                    if (screenX < AXIS_LEFT_WIDTH - 4 || screenX > viewportWidth + 4) return null;
+                    return (
+                      <Line
+                        key={`axis-year-divider-${span.year}`}
+                        points={[screenX, 8, screenX, AXIS_TOP_HEIGHT]}
+                        stroke={palette.yearDivider}
+                        strokeWidth={1}
+                        dash={[3, 3]}
+                        listening={false}
+                      />
+                    );
+                  })}
+
+                  {/* Top Axis Layer 1: Years (stays centered within visible portion of each year span) */}
+                  {layout.yearSpans.map((span) => {
+                    const rawStartX = worldToScreenX(span.startX);
+                    const rawEndX = worldToScreenX(span.endX);
+                    if (rawEndX < AXIS_LEFT_WIDTH - 40 || rawStartX > viewportWidth + 40) {
+                      return null;
+                    }
+                    const labelWidth = 40;
+                    const visStartX = Math.max(AXIS_LEFT_WIDTH, rawStartX);
+                    const visEndX = Math.min(viewportWidth, rawEndX);
+                    const visCenterX = (visStartX + visEndX) / 2;
+                    const rawSpanW = rawEndX - rawStartX;
+                    const labelX =
+                      rawSpanW >= labelWidth
+                        ? Math.min(rawEndX - labelWidth, Math.max(rawStartX, visCenterX - labelWidth / 2))
+                        : (rawStartX + rawEndX) / 2 - labelWidth / 2;
+                    return (
+                      <Text
+                        key={`axis-year-${span.year}`}
+                        x={labelX}
+                        y={10}
+                        width={labelWidth}
+                        align="center"
+                        text={String(span.year)}
+                        fontSize={13}
+                        fontStyle="bold"
+                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                        fill={palette.textPrimary}
+                        listening={false}
+                      />
+                    );
+                  })}
+
+                  {/* Top Axis Layer 2: Month numbers (01..12) centered over each core month area */}
+                  {layout.months.map((col) => {
+                    const centerX = worldToScreenX(col.coreCenterX);
+                    const scaledCoreW = CORE_MONTH_AREA_WIDTH * effectiveScale;
+                    const labelW = Math.max(scaledCoreW, 20);
+                    if (
+                      centerX + labelW / 2 < AXIS_LEFT_WIDTH ||
+                      centerX - labelW / 2 > viewportWidth
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <Text
+                        key={`axis-month-${col.month.key}`}
+                        x={centerX - labelW / 2}
+                        y={31}
+                        width={labelW}
+                        align="center"
+                        text={col.month.monthLabel}
+                        fontSize={12}
+                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                        fill={palette.textSecondary}
+                        listening={false}
+                      />
+                    );
+                  })}
+                </Group>
+
+                {/* 3. Sticky Left Axis: Group names (moves vertically only, fixed horizontally on left) */}
+                <Rect
+                  x={0}
+                  y={AXIS_TOP_HEIGHT}
+                  width={AXIS_LEFT_WIDTH}
+                  height={contentViewportHeight}
+                  fill={palette.surfaceBg}
+                  listening={false}
+                />
+                <Group
+                  clipX={0}
+                  clipY={AXIS_TOP_HEIGHT}
+                  clipWidth={AXIS_LEFT_WIDTH}
+                  clipHeight={contentViewportHeight}
+                >
+                  {layout.groupBands.map((band) => {
+                    const rawTop = worldToScreenY(band.topY);
+                    const rawBottom = worldToScreenY(band.bottomY);
+                    if (rawBottom < AXIS_TOP_HEIGHT - 24 || rawTop > viewportHeight + 24) {
+                      return null;
+                    }
+                    const labelHeight = 20;
+                    const visTop = Math.max(AXIS_TOP_HEIGHT, rawTop);
+                    const visBottom = Math.min(viewportHeight, rawBottom);
+                    const visCenterY = (visTop + visBottom) / 2;
+                    const rawBandH = rawBottom - rawTop;
+                    const labelY =
+                      rawBandH >= labelHeight
+                        ? Math.min(rawBottom - labelHeight, Math.max(rawTop, visCenterY - labelHeight / 2))
+                        : (rawTop + rawBottom) / 2 - labelHeight / 2;
+                    return (
+                      <Text
+                        key={`axis-group-${band.groupId}`}
+                        x={10}
+                        y={labelY}
+                        width={AXIS_LEFT_WIDTH - 22}
+                        height={labelHeight}
+                        align="right"
+                        verticalAlign="middle"
+                        text={band.label}
+                        fontSize={13}
+                        fontStyle="bold"
+                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                        fill={palette.textPrimary}
+                        listening={false}
+                      />
+                    );
+                  })}
+                </Group>
+
+                {/* 4. Fixed Top-Left Corner Mask + Axis Separator Lines */}
+                <Rect
+                  x={0}
+                  y={0}
+                  width={AXIS_LEFT_WIDTH}
+                  height={AXIS_TOP_HEIGHT}
+                  fill={palette.surfaceBg}
+                  listening={false}
+                />
+                <Line
+                  points={[0, AXIS_TOP_HEIGHT, viewportWidth, AXIS_TOP_HEIGHT]}
+                  stroke={palette.headerDivider}
+                  strokeWidth={1}
+                  listening={false}
+                />
+                <Line
+                  points={[AXIS_LEFT_WIDTH, 0, AXIS_LEFT_WIDTH, viewportHeight]}
+                  stroke={palette.headerDivider}
+                  strokeWidth={1}
+                  listening={false}
+                />
+              </>
             )}
           </Layer>
         </Stage>
+
+        {/* Floating hover tooltip positioned in screen coordinates */}
+        {hovered && !isDragging && (
+          <div
+            data-testid="occupancy-hover-tooltip"
+            style={{
+              position: 'absolute',
+              left: `${Math.min(Math.max(tooltipScreenX + 12, AXIS_LEFT_WIDTH + 8), Math.max(AXIS_LEFT_WIDTH + 8, viewportWidth - 220))}px`,
+              top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - 54))}px`,
+              pointerEvents: 'none',
+              background: 'var(--bg-surface, #ffffff)',
+              color: 'var(--text-h, #0f172a)',
+              border: '1px solid var(--border, #cbd5e1)',
+              borderRadius: '6px',
+              padding: '0.35rem 0.6rem',
+              fontSize: '0.8rem',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+              zIndex: 10,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  background: hovered.color,
+                }}
+              />
+              <span>
+                {hovered.firstName}
+                {hovered.lastName ? ` ${hovered.lastName}` : ''}
+                {hovered.birthDate ? ` (${formatDisplayDate(hovered.birthDate)})` : ''}
+              </span>
+            </div>
+            <div style={{ color: 'var(--text-secondary, #475569)', fontSize: '0.75rem' }}>
+              {hovered.detail}
+            </div>
+          </div>
+        )}
 
         {/* Visually-hidden accessible mirror of the canvas entries for screen readers & DOM inspection */}
         <ul

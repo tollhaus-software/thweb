@@ -1,5 +1,25 @@
 import { test, expect } from '@playwright/test';
-import { getDefaultOccupancyTimespan } from '../src/utils/occupancy';
+import {
+  getDefaultOccupancyTimespan,
+  computeMonthlyOccupancy,
+  computeOccupancyChartLayout,
+  CORE_MONTH_AREA_WIDTH,
+  TRANSITION_AREA_WIDTH,
+  CHILD_LINE_DISTANCE,
+  GROUP_VERTICAL_GAP,
+  MIN_ZOOM,
+  MAX_ZOOM,
+  BASE_VISUAL_SCALE,
+  AXIS_LEFT_WIDTH,
+  AXIS_TOP_HEIGHT,
+  MIN_VISIBLE_CONTENT_RATIO,
+  clampZoom,
+  getNextZoomLevel,
+  clampPan,
+  computeZoomAroundPoint,
+  computeTwoFingerTransform,
+} from '../src/utils/occupancy';
+import type { Family } from '../src/types/family';
 
 test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
   test('getDefaultOccupancyTimespan computes last/this September and next/this August accurately', () => {
@@ -34,6 +54,217 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       endYear: 2026,
       endMonth: '08',
     });
+  });
+
+  test('computeOccupancyChartLayout computes monthly occupancy, sorting (younger up), sloped transitions, group changes, and start/end indicators', () => {
+    const families: Family[] = [
+      {
+        id: 'fam-1',
+        created_at: '2025-01-01T00:00:00Z',
+        parents: [],
+        children: [
+          {
+            id: 'anna',
+            family_id: 'fam-1',
+            first_name: 'Anna',
+            last_name: 'Test',
+            birth_date: '2021-04-10',
+            group_changes: [
+              { id: 'gc-a1', child: 'anna', change_date: '2025-09-01T00:00:00Z', target_group: 1, created_at: '', updated_at: '' },
+              { id: 'gc-a2', child: 'anna', change_date: '2027-01-01T00:00:00Z', target_group: 2, created_at: '', updated_at: '' },
+            ],
+          },
+          {
+            id: 'ben',
+            family_id: 'fam-1',
+            first_name: 'Ben',
+            last_name: 'Test',
+            birth_date: '2022-06-15',
+            group_changes: [
+              { id: 'gc-b1', child: 'ben', change_date: '2026-11-01T00:00:00Z', target_group: 1, created_at: '', updated_at: '' },
+              { id: 'gc-b2', child: 'ben', change_date: '2027-02-28T00:00:00Z', target_group: 0, created_at: '', updated_at: '' },
+            ],
+          },
+          {
+            id: 'clara',
+            family_id: 'fam-1',
+            first_name: 'Clara',
+            last_name: 'Test',
+            birth_date: '2023-01-20',
+            group_changes: [
+              { id: 'gc-c1', child: 'clara', change_date: '2026-12-01T00:00:00Z', target_group: 1, created_at: '', updated_at: '' },
+            ],
+          },
+          {
+            id: 'david',
+            family_id: 'fam-1',
+            first_name: 'David',
+            last_name: 'Test',
+            birth_date: '2018-05-01',
+            group_changes: [
+              { id: 'gc-d1', child: 'david', change_date: '2024-09-01T00:00:00Z', target_group: 3, created_at: '', updated_at: '' },
+            ],
+          },
+        ],
+      },
+    ];
+
+    // Range: 2026-11 to 2027-03 (5 months spanning 2026 -> 2027)
+    const monthly = computeMonthlyOccupancy(families, '2026-11', '2027-03');
+    expect(monthly.map((m) => m.month.key)).toEqual([
+      '2026-11',
+      '2026-12',
+      '2027-01',
+      '2027-02',
+      '2027-03',
+    ]);
+
+    // In 2026-12: Group 1 has Clara (2023), Ben (2022), Anna (2021) -> younger children further up
+    const decGroup1 = monthly[1].groups[1];
+    expect(decGroup1.map((c) => c.childId)).toEqual(['clara', 'ben', 'anna']);
+    expect(decGroup1.map((c) => c.birthDate)).toEqual(['2023-01-20', '2022-06-15', '2021-04-10']);
+
+    const layout = computeOccupancyChartLayout(families, '2026-11', '2027-03');
+
+    // Year spans: 2026 (2 months) and 2027 (3 months)
+    expect(layout.yearSpans.map((y) => ({ year: y.year, start: y.startMonthIndex, end: y.endMonthIndex }))).toEqual([
+      { year: 2026, start: 0, end: 1 },
+      { year: 2027, start: 2, end: 4 },
+    ]);
+
+    // Month column spacing uses CORE_MONTH_AREA_WIDTH and TRANSITION_AREA_WIDTH
+    expect(layout.months[0].coreEndX - layout.months[0].coreStartX).toBe(CORE_MONTH_AREA_WIDTH);
+    expect(layout.months[1].coreStartX - layout.months[0].coreEndX).toBe(TRANSITION_AREA_WIDTH);
+
+    // Group bands: Kleine Gruppe (1) top, Große Gruppe (2) middle, Hort (3) bottom with GROUP_VERTICAL_GAP between them
+    expect(layout.groupBands.map((b) => b.groupId)).toEqual([1, 2, 3]);
+    expect(layout.groupBands[1].topY - layout.groupBands[0].bottomY).toBe(GROUP_VERTICAL_GAP);
+    expect(layout.groupBands[2].topY - layout.groupBands[1].bottomY).toBe(GROUP_VERTICAL_GAP);
+
+    // In 2026-12, Clara (slot 0), Ben (slot 1), Anna (slot 2) are spaced by CHILD_LINE_DISTANCE
+    const decClara = layout.coreMonthSegments.find((s) => s.childId === 'clara' && s.monthKey === '2026-12')!;
+    const decBen = layout.coreMonthSegments.find((s) => s.childId === 'ben' && s.monthKey === '2026-12')!;
+    const decAnna = layout.coreMonthSegments.find((s) => s.childId === 'anna' && s.monthKey === '2026-12')!;
+    expect(decBen.y - decClara.y).toBe(CHILD_LINE_DISTANCE);
+    expect(decAnna.y - decBen.y).toBe(CHILD_LINE_DISTANCE);
+
+    // Transition segment for Anna from 2026-12 (Group 1) to 2027-01 (Group 2) connects across groups
+    // and defines the chart's maximum transition slope (spanning the full transition width)
+    const annaGroupChange = layout.transitionSegments.find(
+      (s) => s.childId === 'anna' && s.fromMonthKey === '2026-12' && s.toMonthKey === '2027-01'
+    )!;
+    expect(annaGroupChange.fromGroupId).toBe(1);
+    expect(annaGroupChange.toGroupId).toBe(2);
+    expect(annaGroupChange.y2).toBeGreaterThan(annaGroupChange.y1);
+    const maxDy = Math.abs(annaGroupChange.y2 - annaGroupChange.y1);
+    expect(layout.transitionSlope).toBeCloseTo(maxDy / TRANSITION_AREA_WIDTH, 6);
+    expect(annaGroupChange.points).toEqual([
+      annaGroupChange.x1,
+      annaGroupChange.y1,
+      annaGroupChange.x2,
+      annaGroupChange.y2,
+    ]);
+
+    // Transition segment for Ben from 2026-11 to 2026-12 slopes downward because younger Clara joined above him.
+    // Its smaller vertical delta is split into left horizontal + constant-slope middle + right horizontal parts.
+    const benShift = layout.transitionSegments.find(
+      (s) => s.childId === 'ben' && s.fromMonthKey === '2026-11' && s.toMonthKey === '2026-12'
+    )!;
+    expect(benShift.y2 - benShift.y1).toBe(CHILD_LINE_DISTANCE);
+    expect(benShift.x2 - benShift.x1).toBe(TRANSITION_AREA_WIDTH);
+    expect(benShift.points).toHaveLength(8);
+    const [bx1, by1, bSlopeStartX, by1Mid, bSlopeEndX, by2Mid, bx2, by2] = benShift.points;
+    expect(bx1).toBe(benShift.x1);
+    expect(by1).toBe(benShift.y1);
+    expect(by1Mid).toBe(benShift.y1);
+    expect(by2Mid).toBe(benShift.y2);
+    expect(bx2).toBe(benShift.x2);
+    expect(by2).toBe(benShift.y2);
+    // Equal horizontal parts left and right
+    expect(bSlopeStartX - bx1).toBeGreaterThan(0);
+    expect(bSlopeStartX - bx1).toBeCloseTo(bx2 - bSlopeEndX, 6);
+    // Middle part matches the shared constant slope
+    expect(Math.abs(by2 - by1) / (bSlopeEndX - bSlopeStartX)).toBeCloseTo(layout.transitionSlope, 6);
+
+    // Purely horizontal transition (David staying in Hort) remains a 2-point horizontal line
+    const davidFlat = layout.transitionSegments.find(
+      (s) => s.childId === 'david' && s.fromMonthKey === '2026-11' && s.toMonthKey === '2026-12'
+    )!;
+    expect(davidFlat.y1).toBe(davidFlat.y2);
+    expect(davidFlat.points).toEqual([davidFlat.x1, davidFlat.y1, davidFlat.x2, davidFlat.y2]);
+
+    // Start indicators: Ben starts in 2026-11, Clara starts in 2026-12; Anna & David started before range (no start indicators)
+    const startIndicators = layout.indicators.filter((i) => i.kind === 'start');
+    expect(startIndicators.map((i) => `${i.childId}@${i.monthKey}`)).toEqual([
+      'ben@2026-11',
+      'clara@2026-12',
+    ]);
+
+    // End indicators: Ben exits 2027-02-28 -> end indicator at end of 2027-02; others continue past 2027-03
+    const endIndicators = layout.indicators.filter((i) => i.kind === 'end');
+    expect(endIndicators.map((i) => `${i.childId}@${i.monthKey}`)).toEqual(['ben@2027-02']);
+  });
+
+  test('zoom and pan utilities support clamping, preset steps, cursor-anchored zoom, and two-finger pinch/swipe', () => {
+    expect(clampZoom(0.05)).toBe(MIN_ZOOM);
+    expect(clampZoom(10)).toBe(MAX_ZOOM);
+    expect(clampZoom(1.5)).toBe(1.5);
+
+    expect(getNextZoomLevel(1, 'in')).toBe(1.25);
+    expect(getNextZoomLevel(1, 'out')).toBe(0.75);
+    expect(getNextZoomLevel(1.1, 'in')).toBe(1.25);
+    expect(getNextZoomLevel(1.1, 'out')).toBe(1);
+    expect(getNextZoomLevel(MAX_ZOOM, 'in')).toBe(MAX_ZOOM);
+    expect(getNextZoomLevel(MIN_ZOOM, 'out')).toBe(MIN_ZOOM);
+
+    // Zooming 2x around focal point (200, 100) keeps world coordinate (200, 100) pinned at (200, 100)
+    const zoomed = computeZoomAroundPoint(1, 2, { x: 0, y: 0 }, { x: 200, y: 100 });
+    expect(zoomed.zoom).toBe(2);
+    expect(zoomed.pan).toEqual({ x: -200, y: -100 });
+
+    // Pure two-finger swipe (distance unchanged, midpoint shifted by +35, -20)
+    const swiped = computeTwoFingerTransform(
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 135, y: 80 },
+      { x: 235, y: 80 },
+      1.5,
+      { x: 10, y: -5 }
+    );
+    expect(swiped.zoom).toBeCloseTo(1.5, 6);
+    expect(swiped.pan.x).toBeCloseTo(45, 6);
+    expect(swiped.pan.y).toBeCloseTo(-25, 6);
+
+    // Pure two-finger pinch-out (distance doubled from 100 -> 200 around midpoint (150, 100))
+    const pinched = computeTwoFingerTransform(
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 50, y: 100 },
+      { x: 250, y: 100 },
+      1,
+      { x: 0, y: 0 }
+    );
+    expect(pinched.zoom).toBeCloseTo(2, 6);
+    expect(pinched.pan.x).toBeCloseTo(-150, 6);
+    expect(pinched.pan.y).toBeCloseTo(-100, 6);
+
+    // Default 100% zoom uses BASE_VISUAL_SCALE = 1.25
+    expect(BASE_VISUAL_SCALE).toBe(1.25);
+
+    // Pan clamping constrains dragging so at least 10% of child-line contents stays visible (horizontally & vertically)
+    const bounds = { relLeft: 10, relRight: 610, relTop: 10, relBottom: 310 }; // width 600, height 300
+    const scale = 1.25; // scaled width = 750 (10% = 75), scaled height = 375 (10% = 37.5)
+    const clampedTopLeft = clampPan({ x: -5000, y: -5000 }, scale, bounds, 800, 400);
+    expect(clampedTopLeft.x).toBeCloseTo(MIN_VISIBLE_CONTENT_RATIO * 750 - 610 * scale, 6);
+    expect(clampedTopLeft.y).toBeCloseTo(MIN_VISIBLE_CONTENT_RATIO * 375 - 310 * scale, 6);
+    // Right edge of scaled content sits at exactly +10% inside left viewport edge
+    expect(clampedTopLeft.x + bounds.relRight * scale).toBeCloseTo(75, 6);
+    expect(clampedTopLeft.y + bounds.relBottom * scale).toBeCloseTo(37.5, 6);
+
+    const clampedBottomRight = clampPan({ x: 5000, y: 5000 }, scale, bounds, 800, 400);
+    // Left edge of scaled content sits at exactly 10% before right viewport edge
+    expect(800 - (clampedBottomRight.x + bounds.relLeft * scale)).toBeCloseTo(75, 6);
+    expect(400 - (clampedBottomRight.y + bounds.relTop * scale)).toBeCloseTo(37.5, 6);
   });
 
   test('renders Belegung (visuell) tab with timespan selector and Konva canvas listing active children by birth date', async ({
@@ -138,13 +369,34 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     await expect(page.getByTestId('occupancy-end-month')).toHaveValue('08');
     await expect(page.getByTestId('occupancy-end-year')).toHaveValue(String(yEnd));
 
-    // Verify Konva canvas is rendered and has non-zero dimensions
+    // Verify Konva canvas is rendered and has non-zero dimensions and drawn child line content
+    const canvasContainer = page.getByTestId('occupancy-canvas-container');
     const konvaCanvas = page.locator('.occupancy-canvas-container .konvajs-content canvas').first();
     await expect(konvaCanvas).toBeVisible();
     const box = await konvaCanvas.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(100);
     expect(box!.height).toBeGreaterThan(100);
+
+    // Default Kita year (12 months): Anna (12m), Ben (12m, starts Sep), Clara (10m, starts Nov)
+    await expect(canvasContainer).toHaveAttribute('data-months-count', '12');
+    await expect(canvasContainer).toHaveAttribute('data-core-segments-count', '34');
+    await expect(canvasContainer).toHaveAttribute('data-transition-segments-count', '31');
+    await expect(canvasContainer).toHaveAttribute('data-start-indicators-count', '2');
+    await expect(canvasContainer).toHaveAttribute('data-end-indicators-count', '0');
+
+    // Verify canvas actually has non-transparent drawn pixels
+    const hasDrawnPixels = await konvaCanvas.evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > 0) return true;
+      }
+      return false;
+    });
+    expect(hasDrawnPixels).toBe(true);
 
     // Verify the rendered entries list (sorted oldest to youngest: Anna, Ben, Clara)
     const entryItems = page.getByTestId('occupancy-entry-item');
@@ -166,6 +418,133 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       `David (01.02.2019) - Grosse Gr., 31.08.${yStart} → Austritt`
     );
     await expect(entryItems.nth(1)).toHaveText('Anna (10.04.2021) - Kleine Gr.');
+
+    // Previous Kita year (12 months): David (12m, exits Aug 31 -> 1 end indicator), Anna (12m, starts Sep -> 1 start indicator)
+    await expect(canvasContainer).toHaveAttribute('data-months-count', '12');
+    await expect(canvasContainer).toHaveAttribute('data-core-segments-count', '24');
+    await expect(canvasContainer).toHaveAttribute('data-transition-segments-count', '22');
+    await expect(canvasContainer).toHaveAttribute('data-start-indicators-count', '1');
+    await expect(canvasContainer).toHaveAttribute('data-end-indicators-count', '1');
+
+    // Verify zoom controls default to 100% and step with + / - / select
+    const zoomSelect = page.getByTestId('occupancy-zoom-select');
+    const zoomInBtn = page.getByTestId('occupancy-zoom-in');
+    const zoomOutBtn = page.getByTestId('occupancy-zoom-out');
+    const zoomResetBtn = page.getByTestId('occupancy-zoom-reset');
+
+    // Verify default 100% zoom renders at 1.25 effective scale and viewport fills horizontal space
+    const tabBox = (await page.getByTestId('occupancy-visual-tab').boundingBox())!;
+    const containerBox = (await canvasContainer.boundingBox())!;
+    expect(containerBox.width).toBeGreaterThanOrEqual(tabBox.width - 4);
+    await expect(zoomSelect).toHaveValue('100');
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-effective-scale', '1.25');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    await zoomInBtn.click();
+    await expect(zoomSelect).toHaveValue('125');
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '125');
+
+    await zoomOutBtn.click();
+    await expect(zoomSelect).toHaveValue('100');
+    await zoomOutBtn.click();
+    await expect(zoomSelect).toHaveValue('75');
+
+    await zoomSelect.selectOption('200');
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '200');
+    await expect(canvasContainer).toHaveAttribute('data-effective-scale', '2.50');
+
+    // Verify Ctrl + mouse wheel zooms in further
+    const canvasBox = (await konvaCanvas.boundingBox())!;
+    await page.mouse.move(canvasBox.x + AXIS_LEFT_WIDTH + 120, canvasBox.y + AXIS_TOP_HEIGHT + 80);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    const zoomAfterWheel = Number(await canvasContainer.getAttribute('data-zoom'));
+    expect(zoomAfterWheel).toBeGreaterThan(200);
+
+    // Reset back to 100% / (0, 0)
+    await zoomResetBtn.click();
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    // Verify sticky axes: horizontal drag moves top month axis X but leaves left group axis Y unchanged
+    const initialMonthX = Number(await canvasContainer.getAttribute('data-first-month-screen-x'));
+    const initialGroupY = Number(await canvasContainer.getAttribute('data-first-group-screen-y'));
+    const blankX = canvasBox.x + canvasBox.width - 40;
+    const blankY = canvasBox.y + canvasBox.height - 40;
+    await page.mouse.move(blankX, blankY);
+    await page.mouse.down();
+    await page.mouse.move(blankX + 60, blankY, { steps: 4 });
+    await page.mouse.up();
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(60);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(0);
+    expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBe(initialMonthX + 60);
+    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initialGroupY);
+
+    // Verify sticky axes: vertical drag moves left group axis Y but leaves top month axis X unchanged
+    await page.mouse.move(blankX, blankY);
+    await page.mouse.down();
+    await page.mouse.move(blankX, blankY + 25, { steps: 4 });
+    await page.mouse.up();
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(60);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(25);
+    expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBe(initialMonthX + 60);
+    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initialGroupY + 25);
+
+    // Verify two-finger touch pinch-out & swipe pan (content-local coordinates offset by axis sizes)
+    await zoomResetBtn.click();
+    await canvasContainer.evaluate(
+      (el, { axisLeft, axisTop }) => {
+        const rect = el.getBoundingClientRect();
+        const makeTouch = (id: number, cx: number, cy: number) =>
+          new Touch({
+            identifier: id,
+            target: el,
+            clientX: rect.left + axisLeft + cx,
+            clientY: rect.top + axisTop + cy,
+            pageX: rect.left + axisLeft + cx,
+            pageY: rect.top + axisTop + cy,
+          });
+        const t0Start = makeTouch(1, 120, 100);
+        const t1Start = makeTouch(2, 220, 100);
+        el.dispatchEvent(
+          new TouchEvent('touchstart', {
+            touches: [t0Start, t1Start],
+            targetTouches: [t0Start, t1Start],
+            changedTouches: [t0Start, t1Start],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        // Pinch out (100px -> 150px) and swipe midpoint right by +20px
+        const t0Move = makeTouch(1, 115, 100);
+        const t1Move = makeTouch(2, 265, 100);
+        el.dispatchEvent(
+          new TouchEvent('touchmove', {
+            touches: [t0Move, t1Move],
+            targetTouches: [t0Move, t1Move],
+            changedTouches: [t0Move, t1Move],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        el.dispatchEvent(
+          new TouchEvent('touchend', {
+            touches: [],
+            targetTouches: [],
+            changedTouches: [t0Move, t1Move],
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      },
+      { axisLeft: AXIS_LEFT_WIDTH, axisTop: AXIS_TOP_HEIGHT }
+    );
+    expect(Number(await canvasContainer.getAttribute('data-zoom'))).toBe(150);
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-65);
 
     // Simulate non-admin MGA role (which has families.all.read but NOT occupancy.visual.read)
     const simRes = await page.request.post('/api/simulation', {
