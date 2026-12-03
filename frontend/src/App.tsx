@@ -7823,6 +7823,9 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                 <OccupancyVisualTab
                   families={families}
                   loading={familiesLoading && families.length === 0}
+                  canWriteChildren={canWriteChildren}
+                  onOpenManageGroupChanges={openManageGroupChanges}
+                  isGroupEditorOpen={Boolean(groupPopoverAnchor && activeChildForGroupChanges)}
                 />
               </React.Suspense>
             ) : activeTab === 'childcareFees' && canReadFees ? (

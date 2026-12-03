@@ -183,6 +183,7 @@ export const CellPopover: React.FC<CellPopoverProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.stopPropagation();
         onClose();
       }
     };

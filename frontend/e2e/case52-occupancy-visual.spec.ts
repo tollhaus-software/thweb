@@ -708,6 +708,46 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       `Clara (20.01.2023) - –, 01.11.${yStart} → Kleine Gr.`
     );
 
+    // Edit Clara's group changes directly via the pinned popup -> opens GroupChangesPopover and updates visual chart live
+    await page.mouse.click(claraScreenX, claraScreenY);
+    await expect(hoverTooltip).toHaveAttribute('data-pinned', 'true');
+    const editGroupChangesBtn = page.getByTestId('occupancy-edit-group-changes-btn');
+    await expect(editGroupChangesBtn).toBeVisible();
+    await editGroupChangesBtn.click();
+
+    const groupPopover = page.locator('.glass-popup').first();
+    await expect(groupPopover).toBeVisible();
+    await expect(groupPopover).toContainText(`01.11.${yStart}`);
+    // Pinned tooltip stays open while interacting with the GroupChangesPopover
+    await expect(hoverTooltip).toBeVisible();
+
+    // Add a new group change for Clara: 01.05.yEnd -> Große Gruppe (2)
+    await groupPopover.getByTitle('Gruppenwechsel hinzufügen').click();
+    const newDateInput = groupPopover.locator('input[type="text"]');
+    await newDateInput.fill(`01.05.${yEnd}`);
+    await groupPopover.locator('select').selectOption('2');
+    await groupPopover.getByTitle('Speichern').click();
+
+    await expect(entryItems.nth(2)).toHaveText(
+      `Clara (20.01.2023) - –, 01.11.${yStart} → Kleine Gr., 01.05.${yEnd} → Grosse Gr.`
+    );
+    await expect(groupPopover).toContainText(`01.05.${yEnd}`);
+
+    // Delete the newly added group change and verify live revert
+    const addedRow = groupPopover.locator('tbody tr', { hasText: `01.05.${yEnd}` });
+    page.once('dialog', (dialog) => dialog.accept());
+    await addedRow.locator('button[title="Löschen"]').click();
+    await expect(entryItems.nth(2)).toHaveText(
+      `Clara (20.01.2023) - –, 01.11.${yStart} → Kleine Gr.`
+    );
+
+    // First Escape closes GroupChangesPopover while keeping pinned tooltip; second Escape dismisses pinned tooltip
+    await page.keyboard.press('Escape');
+    await expect(groupPopover).toHaveCount(0);
+    await expect(hoverTooltip).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(hoverTooltip).toHaveCount(0);
+
     // Switch timespan to previous Kita year: 09/(yStart-1) to 08/yStart
     await page.getByTestId('occupancy-start-year').selectOption(String(yStart - 1));
     await page.getByTestId('occupancy-end-year').selectOption(String(yStart));

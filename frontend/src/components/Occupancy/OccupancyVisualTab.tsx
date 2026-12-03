@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Stage, Layer, Group, Text, Line, Circle, Rect } from 'react-konva';
 import type Konva from 'konva';
-import { RotateCcw, Minus, Plus } from 'lucide-react';
-import type { Family } from '../../types/family';
+import { RotateCcw, Minus, Plus, Pencil } from 'lucide-react';
+import type { Family, Child } from '../../types/family';
 import { t, formatDisplayDate } from '../../utils/i18n';
 import {
   getDefaultOccupancyTimespan,
@@ -44,6 +44,9 @@ import {
 export interface OccupancyVisualTabProps {
   families: Family[];
   loading?: boolean;
+  canWriteChildren?: boolean;
+  onOpenManageGroupChanges?: (child: Child, anchor: HTMLElement | string) => void;
+  isGroupEditorOpen?: boolean;
 }
 
 interface HoveredInfo {
@@ -107,6 +110,9 @@ function readCanvasPalette(): CanvasPalette {
 export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   families,
   loading = false,
+  canWriteChildren = false,
+  onOpenManageGroupChanges,
+  isGroupEditorOpen = false,
 }) => {
   const defaultSpan = useMemo(() => getDefaultOccupancyTimespan(), []);
 
@@ -182,6 +188,21 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       return () => window.removeEventListener('resize', updateSize);
     }
   }, []);
+
+  const isGroupEditorOpenRef = useRef<boolean>(isGroupEditorOpen);
+  useEffect(() => {
+    isGroupEditorOpenRef.current = isGroupEditorOpen;
+  }, [isGroupEditorOpen]);
+
+  const childById = useMemo(() => {
+    const map = new Map<string, Child>();
+    for (const fam of families) {
+      for (const ch of fam.children || []) {
+        map.set(ch.id, ch);
+      }
+    }
+    return map;
+  }, [families]);
 
   const selectableYears = useMemo(() => {
     const currentYear = new Date().getFullYear();
@@ -623,13 +644,22 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       const target = ev.target as Node | null;
       if (!target) return;
       if (tooltipRef.current?.contains(target)) return;
+      // Keep pinned tooltip mounted while interacting with the GroupChangesPopover or its dropdowns
+      const targetEl = target instanceof Element ? target : target.parentElement;
+      if (
+        targetEl?.closest(
+          '.glass-popup, .cell-popover-bottom-sheet, .easy-edit-calendar-dropdown, .easy-edit-select-dropdown'
+        )
+      ) {
+        return;
+      }
       // Inside the canvas container, Stage/shape handlers decide whether to switch or dismiss pinned tooltip
       if (canvasContainerRef.current?.contains(target)) return;
       setPinned(null);
     };
 
     const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
+      if (ev.key === 'Escape' && !isGroupEditorOpenRef.current) {
         setPinned(null);
       }
     };
@@ -1158,7 +1188,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {/* Child line transition segments */}
                     {orderedTransitionSegments.map((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
-                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.9;
+                      const opacity = isHovered ? 1 : 0.9;
                       const isFlat = seg.y1 === seg.y2 && seg.fromGroupId === seg.toGroupId;
                       const buildInfo = (): HoveredInfo => {
                         const title = formatChildHoverTitle(
@@ -1204,8 +1234,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                             key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}-${spanIdx}`}
                             points={[sx1, seg.y1, sx2, seg.y2]}
                             stroke={seg.color}
-                            strokeWidth={isHovered ? 3 : 2}
+                            strokeWidth={isHovered ? 3.5 : 2}
                             opacity={opacity}
+                            shadowColor={seg.color}
+                            shadowBlur={isHovered ? 6 : 0}
+                            shadowOpacity={isHovered ? 0.45 : 0}
+                            shadowEnabled={isHovered}
                             lineCap="round"
                             hitStrokeWidth={hitStrokeWidth}
                             onMouseEnter={handleEnter}
@@ -1221,8 +1255,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}`}
                           points={seg.points}
                           stroke={seg.color}
-                          strokeWidth={isHovered ? 3 : 2}
+                          strokeWidth={isHovered ? 3.5 : 2}
                           opacity={opacity}
+                          shadowColor={seg.color}
+                          shadowBlur={isHovered ? 6 : 0}
+                          shadowOpacity={isHovered ? 0.45 : 0}
+                          shadowEnabled={isHovered}
                           lineCap="round"
                           lineJoin="round"
                           hitStrokeWidth={hitStrokeWidth}
@@ -1237,7 +1275,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {/* Child line core month segments (interrupted cleanly around inline labels) */}
                     {orderedCoreMonthSegments.map((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
-                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.95;
+                      const opacity = isHovered ? 1 : 0.95;
                       const cutouts = labelCutoutsMap.get(`${seg.childId}@${seg.y}`) || [];
                       const spans = subtractHorizontalCutouts(seg.x1, seg.x2, cutouts);
                       const buildInfo = (): HoveredInfo => ({
@@ -1270,8 +1308,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           key={`core-${seg.childId}-${seg.monthKey}-${spanIdx}`}
                           points={[sx1, seg.y, sx2, seg.y]}
                           stroke={seg.color}
-                          strokeWidth={isHovered ? 3 : 2}
+                          strokeWidth={isHovered ? 3.5 : 2}
                           opacity={opacity}
+                          shadowColor={seg.color}
+                          shadowBlur={isHovered ? 6 : 0}
+                          shadowOpacity={isHovered ? 0.45 : 0}
+                          shadowEnabled={isHovered}
                           lineCap="round"
                           hitStrokeWidth={hitStrokeWidth}
                           onMouseEnter={handleEnter}
@@ -1285,7 +1327,6 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {/* Single viewport-aware in-line child label per visible child line (never on sloped transitions) */}
                     {orderedInlineLabels.map((lbl) => {
                       const isHovered = hoveredChildId === lbl.childId;
-                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
                       const textHeight = INLINE_LABEL_FONT_SIZE + 2;
                       const buildInfo = (): HoveredInfo => ({
                         childId: lbl.childId,
@@ -1317,7 +1358,11 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           fontStyle={isHovered ? 'bold' : '600'}
                           fontFamily="Inter, system-ui, -apple-system, sans-serif"
                           fill={lbl.color}
-                          opacity={opacity}
+                          opacity={1}
+                          shadowColor={lbl.color}
+                          shadowBlur={isHovered ? 4 : 0}
+                          shadowOpacity={isHovered ? 0.35 : 0}
+                          shadowEnabled={isHovered}
                           onMouseEnter={() => {
                             if (dragStateRef.current || singleTouchPanRef.current) return;
                             setIsHoveringShape(true);
@@ -1336,7 +1381,6 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {/* Child line start/end indicators */}
                     {orderedIndicators.map((ind) => {
                       const isHovered = hoveredChildId === ind.childId;
-                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
                       const buildInfo = (): HoveredInfo => ({
                         childId: ind.childId,
                         title: formatChildHoverTitle(
@@ -1358,9 +1402,13 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           key={`ind-${ind.kind}-${ind.childId}-${ind.monthKey}`}
                           x={ind.x}
                           y={ind.y}
-                          radius={isHovered ? START_END_INDICATOR_RADIUS + 1 : START_END_INDICATOR_RADIUS}
+                          radius={isHovered ? START_END_INDICATOR_RADIUS + 1.5 : START_END_INDICATOR_RADIUS}
                           fill={ind.color}
-                          opacity={opacity}
+                          opacity={1}
+                          shadowColor={ind.color}
+                          shadowBlur={isHovered ? 6 : 0}
+                          shadowOpacity={isHovered ? 0.45 : 0}
+                          shadowEnabled={isHovered}
                           hitStrokeWidth={hitStrokeWidth}
                           onMouseEnter={() => {
                             if (dragStateRef.current || singleTouchPanRef.current) return;
@@ -1621,7 +1669,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
             style={{
               position: 'absolute',
               left: `${Math.min(Math.max(tooltipScreenX + 12, AXIS_LEFT_WIDTH + 8), Math.max(AXIS_LEFT_WIDTH + 8, viewportWidth - 220))}px`,
-              top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - 54))}px`,
+              top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - (pinned ? 110 : 54)))}px`,
               pointerEvents: pinned ? 'auto' : 'none',
               userSelect: pinned ? 'text' : 'none',
               touchAction: pinned ? 'auto' : 'none',
@@ -1665,6 +1713,49 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                 {line}
               </div>
             ))}
+            {pinned &&
+              canWriteChildren &&
+              onOpenManageGroupChanges &&
+              childById.has(pinned.childId) && (
+                <div
+                  style={{
+                    marginTop: '0.35rem',
+                    paddingTop: '0.3rem',
+                    borderTop: '1px solid var(--border, #e2e8f0)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    data-testid="occupancy-edit-group-changes-btn"
+                    title={t('manageGroupChanges')}
+                    aria-label={t('manageGroupChanges')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const child = childById.get(pinned.childId);
+                      if (child) {
+                        onOpenManageGroupChanges(child, tooltipRef.current || e.currentTarget);
+                      }
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      width: '100%',
+                      padding: '0.25rem 0.4rem',
+                      border: '1px solid var(--border, #cbd5e1)',
+                      borderRadius: '4px',
+                      background: 'var(--bg-subtle, rgba(148, 163, 184, 0.1))',
+                      color: 'var(--text-h, #0f172a)',
+                      fontSize: '0.75rem',
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Pencil size={12} />
+                    <span>{t('manageGroupChanges')}</span>
+                  </button>
+                </div>
+              )}
           </div>
         )}
 
