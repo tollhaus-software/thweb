@@ -3,11 +3,17 @@ import { getGroupShortLabel } from './childGroup';
 import { t, formatDisplayDate, compareBirthDates } from './i18n';
 
 export const CORE_MONTH_AREA_WIDTH = 20;
-export const TRANSITION_AREA_WIDTH = 28;
+export const TRANSITION_AREA_WIDTH = 20;
 export const CHILD_LINE_DISTANCE = 10;
 
 export const OCCUPANCY_GROUP_IDS = [1, 2, 3] as const;
 export type OccupancyGroupId = (typeof OCCUPANCY_GROUP_IDS)[number];
+
+export const MIN_GROUP_SLOTS: Record<OccupancyGroupId, number> = {
+  1: 10, // Kleine Gruppe
+  2: 15, // Große Gruppe
+  3: 16, // Hort
+};
 
 export const GROUP_PADDING_Y = 14;
 export const MIN_GROUP_BAND_HEIGHT = 28;
@@ -24,6 +30,9 @@ export const CHART_START_Y =
   HEADER_TOP_PADDING + YEAR_ROW_HEIGHT + MONTH_ROW_HEIGHT + HEADER_BOTTOM_GAP;
 export const CHART_PADDING_BOTTOM = 20;
 export const START_END_INDICATOR_RADIUS = 3;
+export const INLINE_LABEL_FONT_SIZE = 7.5;
+export const INLINE_LABEL_PADDING_X = 3;
+export const INLINE_LABEL_REPEAT_MONTHS = 4;
 
 export const CHILD_LINE_COLORS = [
   '#2563eb', // blue
@@ -77,10 +86,12 @@ export interface MonthlyOccupancy {
 export interface GroupBandLayout {
   groupId: OccupancyGroupId;
   label: string;
+  shortLabel: string;
   topY: number;
   bottomY: number;
   height: number;
   maxChildCount: number;
+  slotCount: number;
 }
 
 export interface MonthColumnLayout {
@@ -104,6 +115,7 @@ export interface ChildLineCoreMonthSegment {
   childId: string;
   firstName: string;
   lastName: string;
+  displayName: string;
   birthDate: string;
   color: string;
   monthKey: string;
@@ -119,12 +131,15 @@ export interface ChildLineTransitionSegment {
   childId: string;
   firstName: string;
   lastName: string;
+  displayName: string;
   birthDate: string;
   color: string;
   fromMonthKey: string;
   toMonthKey: string;
   fromGroupId: OccupancyGroupId;
   toGroupId: OccupancyGroupId;
+  /** Exact change_date ISO string when fromGroupId !== toGroupId */
+  groupChangeDate?: string;
   x1: number;
   y1: number;
   x2: number;
@@ -141,6 +156,7 @@ export interface ChildLineIndicator {
   childId: string;
   firstName: string;
   lastName: string;
+  displayName: string;
   birthDate: string;
   color: string;
   monthKey: string;
@@ -148,6 +164,18 @@ export interface ChildLineIndicator {
   kind: 'start' | 'end';
   x: number;
   y: number;
+}
+
+export interface ChildLineInlineLabel {
+  childId: string;
+  displayName: string;
+  birthDate: string;
+  color: string;
+  monthKey: string;
+  groupId: OccupancyGroupId;
+  x: number;
+  y: number;
+  width: number;
 }
 
 export interface OccupancyChartLayout {
@@ -159,6 +187,7 @@ export interface OccupancyChartLayout {
   transitionSegments: ChildLineTransitionSegment[];
   transitionSlope: number;
   indicators: ChildLineIndicator[];
+  inlineLabels: ChildLineInlineLabel[];
   contentWidth: number;
   contentHeight: number;
 }
@@ -297,6 +326,17 @@ export function getOccupancyGroupLabel(groupId: OccupancyGroupId): string {
       return t('overviewGroup2') || 'Große Gruppe';
     case 3:
       return t('overviewGroup3') || 'Hort';
+  }
+}
+
+export function getOccupancyGroupAxisShortLabel(groupId: OccupancyGroupId): string {
+  switch (groupId) {
+    case 1:
+      return 'KlGr';
+    case 2:
+      return 'GrGr';
+    case 3:
+      return 'Hort';
   }
 }
 
@@ -492,6 +532,177 @@ export function computeMonthlyOccupancy(
   });
 }
 
+export function computeChildDisplayNames(families: Family[]): Map<string, string> {
+  const allChildren: Array<{ id: string; firstName: string; lastName: string }> = [];
+  for (const fam of families) {
+    for (const ch of fam.children || []) {
+      allChildren.push({
+        id: ch.id,
+        firstName: (ch.first_name || '').trim() || '-',
+        lastName: (ch.last_name || '').trim(),
+      });
+    }
+  }
+
+  const byFirstName = new Map<string, Array<{ id: string; firstName: string; lastName: string }>>();
+  for (const ch of allChildren) {
+    const key = ch.firstName.toLocaleLowerCase('de');
+    const bucket = byFirstName.get(key);
+    if (bucket) {
+      bucket.push(ch);
+    } else {
+      byFirstName.set(key, [ch]);
+    }
+  }
+
+  const result = new Map<string, string>();
+  for (const bucket of byFirstName.values()) {
+    if (bucket.length === 1) {
+      result.set(bucket[0].id, bucket[0].firstName);
+      continue;
+    }
+
+    for (const ch of bucket) {
+      const last = ch.lastName;
+      if (!last) {
+        result.set(ch.id, ch.firstName);
+        continue;
+      }
+
+      const others = bucket.filter((o) => o.id !== ch.id);
+      let prefixLen = 1;
+      while (prefixLen < last.length) {
+        const prefixLower = last.slice(0, prefixLen).toLocaleLowerCase('de');
+        const collides = others.some(
+          (o) => o.lastName.slice(0, prefixLen).toLocaleLowerCase('de') === prefixLower
+        );
+        if (!collides) break;
+        prefixLen += 1;
+      }
+
+      if (prefixLen < last.length) {
+        result.set(ch.id, `${ch.firstName} ${last.slice(0, prefixLen)}.`);
+      } else {
+        result.set(ch.id, `${ch.firstName} ${last}`);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Formats a child's age rounded down to full months at the beginning of `monthKey` (YYYY-MM-01)
+ * as `<years>j<months>m`, or null if birthDate is missing/invalid.
+ */
+export function formatChildAgeAtMonthStart(birthDate: string, monthKey: string): string | null {
+  if (!birthDate || !monthKey) return null;
+  const datePart = birthDate.split('T')[0];
+  const [bY, bM, bD] = datePart.split('-').map((v) => parseInt(v, 10));
+  const [rY, rM] = monthKey.split('-').map((v) => parseInt(v, 10));
+  if (isNaN(bY) || isNaN(bM) || isNaN(bD) || isNaN(rY) || isNaN(rM)) {
+    return null;
+  }
+
+  let totalMonths = (rY - bY) * 12 + (rM - bM);
+  if (bD > 1) {
+    totalMonths -= 1;
+  }
+  if (totalMonths < 0) {
+    totalMonths = 0;
+  }
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  return `${years}j${months}m`;
+}
+
+export function formatChildHoverTitle(
+  displayName: string,
+  birthDate: string,
+  monthKey: string
+): string {
+  const age = formatChildAgeAtMonthStart(birthDate, monthKey);
+  return age ? `${displayName} (${age})` : displayName;
+}
+
+export function getGroupChangeDateInMonth(
+  changes: ChildGroupChange[] | undefined,
+  monthKey: string,
+  targetGroup: OccupancyGroupId
+): string | null {
+  if (!changes || changes.length === 0) return null;
+  const [y, m] = monthKey.split('-').map((v) => parseInt(v, 10));
+  if (isNaN(y) || isNaN(m) || m < 1 || m > 12) return null;
+
+  const lastDay = new Date(y, m, 0).getDate();
+  const monthStart = `${monthKey}-01`;
+  const monthEnd = `${monthKey}-${String(lastDay).padStart(2, '0')}`;
+
+  const matching = changes
+    .filter((c) => {
+      const d = (c.change_date || '').split('T')[0];
+      return d >= monthStart && d <= monthEnd && c.target_group === targetGroup;
+    })
+    .sort((a, b) =>
+      (a.change_date || '').split('T')[0].localeCompare((b.change_date || '').split('T')[0])
+    );
+
+  return matching.length > 0 ? matching[matching.length - 1].change_date : null;
+}
+
+export function estimateInlineLabelWidth(
+  text: string,
+  fontSize: number = INLINE_LABEL_FONT_SIZE
+): number {
+  let units = 0;
+  for (const ch of text) {
+    if ('ilIjtfr.,!| '.includes(ch)) {
+      units += 0.34;
+    } else if ('mwMW'.includes(ch)) {
+      units += 0.85;
+    } else if (ch >= 'A' && ch <= 'Z') {
+      units += 0.68;
+    } else {
+      units += 0.56;
+    }
+  }
+  return Math.ceil(units * fontSize);
+}
+
+/**
+ * Subtracts a list of horizontal cutout intervals [left, right] from a horizontal line [x1, x2],
+ * returning the remaining visible horizontal segments.
+ */
+export function subtractHorizontalCutouts(
+  x1: number,
+  x2: number,
+  cutouts: Array<{ left: number; right: number }>
+): Array<[number, number]> {
+  if (x2 <= x1) return [];
+  if (cutouts.length === 0) return [[x1, x2]];
+
+  const relevant = cutouts
+    .filter((c) => c.right > x1 && c.left < x2)
+    .sort((a, b) => a.left - b.left);
+  if (relevant.length === 0) return [[x1, x2]];
+
+  const spans: Array<[number, number]> = [];
+  let cursor = x1;
+  for (const cut of relevant) {
+    if (cut.left > cursor + 0.25) {
+      spans.push([cursor, Math.min(x2, cut.left)]);
+    }
+    if (cut.right > cursor) {
+      cursor = cut.right;
+    }
+    if (cursor >= x2) break;
+  }
+  if (cursor < x2 - 0.25) {
+    spans.push([cursor, x2]);
+  }
+  return spans;
+}
+
 export function computeOccupancyChartLayout(
   families: Family[],
   startMonthStr: string,
@@ -509,6 +720,7 @@ export function computeOccupancyChartLayout(
       transitionSegments: [],
       transitionSlope: 0,
       indicators: [],
+      inlineLabels: [],
       contentWidth: CHART_START_X + CHART_PADDING_RIGHT,
       contentHeight: CHART_START_Y + CHART_PADDING_BOTTOM,
     };
@@ -563,17 +775,20 @@ export function computeOccupancyChartLayout(
         maxChildCount = mo.groups[groupId].length;
       }
     }
-    const linesSpan = maxChildCount > 0 ? (maxChildCount - 1) * CHILD_LINE_DISTANCE : 0;
+    const slotCount = Math.max(MIN_GROUP_SLOTS[groupId], maxChildCount);
+    const linesSpan = slotCount > 0 ? (slotCount - 1) * CHILD_LINE_DISTANCE : 0;
     const height = Math.max(MIN_GROUP_BAND_HEIGHT, GROUP_PADDING_Y * 2 + linesSpan);
     const topY = cursorY;
     const bottomY = topY + height;
     const band: GroupBandLayout = {
       groupId,
       label: getOccupancyGroupLabel(groupId),
+      shortLabel: getOccupancyGroupAxisShortLabel(groupId),
       topY,
       bottomY,
       height,
       maxChildCount,
+      slotCount,
     };
     groupBands.push(band);
     groupBandMap[groupId] = band;
@@ -607,6 +822,9 @@ export function computeOccupancyChartLayout(
     childColorMap.set(ch.childId, CHILD_LINE_COLORS[idx % CHILD_LINE_COLORS.length]);
   });
 
+  const displayNameMap = computeChildDisplayNames(families);
+  const childChangesMap = new Map<string, ChildGroupChange[]>();
+
   // Check adjacent months outside the selected range for accurate start/end indicators at boundaries
   const prevBeforeRangeKey = getPreviousMonthKey(monthlyOccupancy[0].month.key);
   const nextAfterRangeKey = getNextMonthKey(
@@ -617,6 +835,7 @@ export function computeOccupancyChartLayout(
   for (const fam of families) {
     for (const ch of fam.children || []) {
       if (!activeChildMeta.has(ch.id)) continue;
+      childChangesMap.set(ch.id, ch.group_changes || []);
       if (getChildGroupInMonth(ch.group_changes, prevBeforeRangeKey) !== null) {
         activeInPrevBeforeRange.add(ch.id);
       }
@@ -646,6 +865,7 @@ export function computeOccupancyChartLayout(
           childId: ch.childId,
           firstName: ch.firstName,
           lastName: ch.lastName,
+          displayName: displayNameMap.get(ch.childId) || ch.firstName,
           birthDate: ch.birthDate,
           color: childColorMap.get(ch.childId) || CHILD_LINE_COLORS[0],
           monthKey: mo.month.key,
@@ -678,16 +898,26 @@ export function computeOccupancyChartLayout(
         if (dy > maxTransitionDy) {
           maxTransitionDy = dy;
         }
+        const groupChangeDate =
+          seg.groupId !== nextSeg.groupId
+            ? getGroupChangeDateInMonth(
+                childChangesMap.get(childId),
+                nextSeg.monthKey,
+                nextSeg.groupId
+              ) || undefined
+            : undefined;
         rawTransitions.push({
           childId,
           firstName: seg.firstName,
           lastName: seg.lastName,
+          displayName: seg.displayName,
           birthDate: seg.birthDate,
           color: seg.color,
           fromMonthKey: seg.monthKey,
           toMonthKey: nextSeg.monthKey,
           fromGroupId: seg.groupId,
           toGroupId: nextSeg.groupId,
+          groupChangeDate,
           x1: seg.x2,
           y1: seg.y,
           x2: nextSeg.x1,
@@ -727,6 +957,8 @@ export function computeOccupancyChartLayout(
 
   // Build start/end indicators
   const indicators: ChildLineIndicator[] = [];
+  const startIndicatorKeys = new Set<string>();
+  const endIndicatorKeys = new Set<string>();
   for (let mIdx = 0; mIdx < segmentByMonthAndChild.length; mIdx++) {
     const currMap = segmentByMonthAndChild[mIdx];
     for (const [childId, seg] of currMap.entries()) {
@@ -735,10 +967,12 @@ export function computeOccupancyChartLayout(
           ? activeInPrevBeforeRange.has(childId)
           : segmentByMonthAndChild[mIdx - 1].has(childId);
       if (!hasPrev) {
+        startIndicatorKeys.add(`${childId}@${mIdx}`);
         indicators.push({
           childId,
           firstName: seg.firstName,
           lastName: seg.lastName,
+          displayName: seg.displayName,
           birthDate: seg.birthDate,
           color: seg.color,
           monthKey: seg.monthKey,
@@ -754,10 +988,12 @@ export function computeOccupancyChartLayout(
           ? activeInNextAfterRange.has(childId)
           : segmentByMonthAndChild[mIdx + 1].has(childId);
       if (!hasNext) {
+        endIndicatorKeys.add(`${childId}@${mIdx}`);
         indicators.push({
           childId,
           firstName: seg.firstName,
           lastName: seg.lastName,
+          displayName: seg.displayName,
           birthDate: seg.birthDate,
           color: seg.color,
           monthKey: seg.monthKey,
@@ -767,6 +1003,102 @@ export function computeOccupancyChartLayout(
           y: seg.y,
         });
       }
+    }
+  }
+
+  // Build repeated in-line child labels over flat horizontal runs (never on sloped transitions)
+  const inlineLabels: ChildLineInlineLabel[] = [];
+  for (const ch of sortedActiveChildren) {
+    const childId = ch.childId;
+    let mIdx = 0;
+    while (mIdx < segmentByMonthAndChild.length) {
+      const startSeg = segmentByMonthAndChild[mIdx].get(childId);
+      if (!startSeg) {
+        mIdx += 1;
+        continue;
+      }
+
+      // Extend maximal contiguous flat horizontal run (identical y and groupId)
+      let endIdx = mIdx;
+      while (endIdx + 1 < segmentByMonthAndChild.length) {
+        const nextSeg = segmentByMonthAndChild[endIdx + 1].get(childId);
+        if (!nextSeg || nextSeg.y !== startSeg.y || nextSeg.groupId !== startSeg.groupId) {
+          break;
+        }
+        endIdx += 1;
+      }
+
+      const endSeg = segmentByMonthAndChild[endIdx].get(childId)!;
+      const runLeftX =
+        startSeg.x1 +
+        (startIndicatorKeys.has(`${childId}@${mIdx}`) ? START_END_INDICATOR_RADIUS + 4 : 2);
+      const runRightX =
+        endSeg.x2 -
+        (endIndicatorKeys.has(`${childId}@${endIdx}`) ? START_END_INDICATOR_RADIUS + 4 : 2);
+
+      const cutoutWidth =
+        estimateInlineLabelWidth(startSeg.displayName, INLINE_LABEL_FONT_SIZE) +
+        INLINE_LABEL_PADDING_X * 2;
+      const minMargin = 2;
+
+      if (runRightX - runLeftX >= cutoutWidth + minMargin * 2) {
+        const stagger = startSeg.slotIndex % 3;
+        const minCenterX = runLeftX + cutoutWidth / 2 + minMargin;
+        const maxCenterX = runRightX - cutoutWidth / 2 - minMargin;
+        const placedCenters: number[] = [];
+
+        // Place at staggered month core centers every INLINE_LABEL_REPEAT_MONTHS months
+        for (let i = mIdx; i <= endIdx; i++) {
+          if ((i - stagger + INLINE_LABEL_REPEAT_MONTHS * 10) % INLINE_LABEL_REPEAT_MONTHS !== 0) {
+            continue;
+          }
+          const cx = months[i].coreCenterX;
+          if (cx < minCenterX || cx > maxCenterX) continue;
+          const lastCx = placedCenters[placedCenters.length - 1];
+          if (lastCx !== undefined && cx - lastCx < cutoutWidth + 24) continue;
+
+          placedCenters.push(cx);
+          inlineLabels.push({
+            childId,
+            displayName: startSeg.displayName,
+            birthDate: startSeg.birthDate,
+            color: startSeg.color,
+            monthKey: months[i].month.key,
+            groupId: startSeg.groupId,
+            x: cx,
+            y: startSeg.y,
+            width: cutoutWidth,
+          });
+        }
+
+        // Fallback: if a shorter flat run didn't hit a staggered column, center one label on the run
+        if (placedCenters.length === 0) {
+          const cx = (runLeftX + runRightX) / 2;
+          // Find closest month in [mIdx..endIdx]
+          let closestIdx = mIdx;
+          let bestDist = Infinity;
+          for (let i = mIdx; i <= endIdx; i++) {
+            const dist = Math.abs(months[i].coreCenterX - cx);
+            if (dist < bestDist) {
+              bestDist = dist;
+              closestIdx = i;
+            }
+          }
+          inlineLabels.push({
+            childId,
+            displayName: startSeg.displayName,
+            birthDate: startSeg.birthDate,
+            color: startSeg.color,
+            monthKey: months[closestIdx].month.key,
+            groupId: startSeg.groupId,
+            x: cx,
+            y: startSeg.y,
+            width: cutoutWidth,
+          });
+        }
+      }
+
+      mIdx = endIdx + 1;
     }
   }
 
@@ -784,6 +1116,7 @@ export function computeOccupancyChartLayout(
     transitionSegments,
     transitionSlope,
     indicators,
+    inlineLabels,
     contentWidth,
     contentHeight,
   };
@@ -792,14 +1125,15 @@ export function computeOccupancyChartLayout(
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 4;
 export const DEFAULT_ZOOM = 1;
-export const BASE_VISUAL_SCALE = 1.25;
+export const BASE_VISUAL_SCALE = 1.5625;
 export const ZOOM_PRESETS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4] as const;
 
-export const AXIS_LEFT_WIDTH = 136;
+export const AXIS_LEFT_WIDTH = 90;
 export const AXIS_TOP_HEIGHT = 54;
 export const CONTENT_PADDING_X = 14;
 export const CONTENT_PADDING_Y = 12;
 export const MIN_VISIBLE_CONTENT_RATIO = 0.1;
+export const MAX_TOP_LEFT_GAP_RATIO = 0.03;
 
 export interface Point2D {
   x: number;
@@ -844,10 +1178,11 @@ export function getNextZoomLevel(currentZoom: number, direction: 'in' | 'out'): 
 }
 
 /**
- * Clamps pan offsets (in content-viewport coordinates) so that at least
- * `MIN_VISIBLE_CONTENT_RATIO` (10%) of the scaled child-line content width
- * and height remains visible inside the content viewport (capped at 100% of
- * the viewport if the scaled content is >10x larger than the viewport).
+ * Clamps pan offsets (in content-viewport coordinates):
+ * - Dragging up/left keeps at least `MIN_VISIBLE_CONTENT_RATIO` (10%) of the scaled
+ *   child-line content width and height visible inside the content viewport.
+ * - Dragging down/right allows at most `MAX_TOP_LEFT_GAP_RATIO` (3%) blank gap
+ *   between the top/left axes and the top-left corner of the child-line content.
  */
 export function clampPan(
   pan: Point2D,
@@ -867,10 +1202,13 @@ export function clampPan(
   const minVisibleX = Math.min(MIN_VISIBLE_CONTENT_RATIO * scaledWidth, contentViewportWidth);
   const minVisibleY = Math.min(MIN_VISIBLE_CONTENT_RATIO * scaledHeight, contentViewportHeight);
 
+  const maxGapX = MAX_TOP_LEFT_GAP_RATIO * contentViewportWidth;
+  const maxGapY = MAX_TOP_LEFT_GAP_RATIO * contentViewportHeight;
+
   const minX = minVisibleX - scaledRight;
-  const maxX = contentViewportWidth - minVisibleX - scaledLeft;
+  const maxX = Math.max(0, maxGapX - scaledLeft);
   const minY = minVisibleY - scaledBottom;
-  const maxY = contentViewportHeight - minVisibleY - scaledTop;
+  const maxY = Math.max(0, maxGapY - scaledTop);
 
   const x = minX <= maxX ? Math.min(maxX, Math.max(minX, pan.x)) : 0;
   const y = minY <= maxY ? Math.min(maxY, Math.max(minY, pan.y)) : 0;

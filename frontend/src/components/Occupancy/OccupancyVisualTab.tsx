@@ -11,9 +11,13 @@ import {
   getOccupancyGroupLabel,
   CORE_MONTH_AREA_WIDTH,
   TRANSITION_AREA_WIDTH,
+  CHILD_LINE_DISTANCE,
+  GROUP_PADDING_Y,
+  GROUP_VERTICAL_GAP,
   CHART_START_X,
   CHART_START_Y,
   START_END_INDICATOR_RADIUS,
+  INLINE_LABEL_FONT_SIZE,
   MIN_ZOOM,
   MAX_ZOOM,
   DEFAULT_ZOOM,
@@ -28,6 +32,8 @@ import {
   clampPan,
   computeZoomAroundPoint,
   computeTwoFingerTransform,
+  formatChildHoverTitle,
+  subtractHorizontalCutouts,
   type Point2D,
   type ContentBounds,
   type ViewportTransform,
@@ -40,11 +46,9 @@ export interface OccupancyVisualTabProps {
 
 interface HoveredInfo {
   childId: string;
-  firstName: string;
-  lastName: string;
-  birthDate: string;
+  title: string;
+  lines: string[];
   color: string;
-  detail: string;
   x: number;
   y: number;
 }
@@ -110,11 +114,13 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   const [endMonth, setEndMonth] = useState<string>(defaultSpan.endMonth);
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
     width: 900,
     height: 460,
   });
   const [hovered, setHovered] = useState<HoveredInfo | null>(null);
+  const [pinned, setPinned] = useState<HoveredInfo | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isHoveringShape, setIsHoveringShape] = useState<boolean>(false);
   const [palette, setPalette] = useState<CanvasPalette>(() => readCanvasPalette());
@@ -493,10 +499,47 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       startPan: viewportRef.current.pan,
     };
     setHovered(null);
+    setPinned(null);
     setIsDragging(true);
   }, []);
 
-  const hoveredChildId = isDragging ? null : (hovered?.childId ?? null);
+  const handleStageTap = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
+    if (e.target === e.target.getStage()) {
+      setPinned(null);
+    }
+  }, []);
+
+  // Dismiss pinned tooltip when clicking/tapping outside both the tooltip and the canvas, or pressing Escape
+  useEffect(() => {
+    if (!pinned) return;
+
+    const handleOutsidePointerDown = (ev: MouseEvent | TouchEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) return;
+      if (tooltipRef.current?.contains(target)) return;
+      // Inside the canvas container, Stage/shape handlers decide whether to switch or dismiss pinned tooltip
+      if (canvasContainerRef.current?.contains(target)) return;
+      setPinned(null);
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setPinned(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsidePointerDown);
+    document.addEventListener('touchstart', handleOutsidePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsidePointerDown);
+      document.removeEventListener('touchstart', handleOutsidePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pinned]);
+
+  const activeTooltip = pinned ?? (isDragging ? null : hovered);
+  const hoveredChildId = activeTooltip?.childId ?? null;
 
   const startIndicatorCount = useMemo(
     () => layout.indicators.filter((i) => i.kind === 'start').length,
@@ -534,6 +577,29 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     return [...rest, ...active];
   }, [layout.indicators, hoveredChildId]);
 
+  const orderedInlineLabels = useMemo(() => {
+    if (!hoveredChildId) return layout.inlineLabels;
+    const rest = layout.inlineLabels.filter((l) => l.childId !== hoveredChildId);
+    const active = layout.inlineLabels.filter((l) => l.childId === hoveredChildId);
+    return [...rest, ...active];
+  }, [layout.inlineLabels, hoveredChildId]);
+
+  // Index label cutout intervals by childId + line Y so horizontal segments break cleanly around each label
+  const labelCutoutsMap = useMemo(() => {
+    const map = new Map<string, Array<{ left: number; right: number }>>();
+    for (const lbl of layout.inlineLabels) {
+      const key = `${lbl.childId}@${lbl.y}`;
+      const interval = { left: lbl.x - lbl.width / 2, right: lbl.x + lbl.width / 2 };
+      const existing = map.get(key);
+      if (existing) {
+        existing.push(interval);
+      } else {
+        map.set(key, [interval]);
+      }
+    }
+    return map;
+  }, [layout.inlineLabels]);
+
   const zoomPercent = Math.round(viewport.zoom * 100);
   const zoomOptions = useMemo(() => {
     const presetPercents = ZOOM_PRESETS.map((z) => Math.round(z * 100));
@@ -556,8 +622,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   const worldToScreenY = (wy: number) =>
     AXIS_TOP_HEIGHT + viewport.pan.y + (wy - contentOriginY) * effectiveScale;
 
-  const tooltipScreenX = hovered ? worldToScreenX(hovered.x) : 0;
-  const tooltipScreenY = hovered ? worldToScreenY(hovered.y) : 0;
+  const tooltipScreenX = activeTooltip ? worldToScreenX(activeTooltip.x) : 0;
+  const tooltipScreenY = activeTooltip ? worldToScreenY(activeTooltip.y) : 0;
 
   const firstMonthScreenX =
     layout.months.length > 0 ? Math.round(worldToScreenX(layout.months[0].coreStartX)) : 0;
@@ -836,6 +902,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         data-transition-segments-count={layout.transitionSegments.length}
         data-start-indicators-count={startIndicatorCount}
         data-end-indicators-count={endIndicatorCount}
+        data-inline-labels-count={layout.inlineLabels.length}
         data-zoom={zoomPercent}
         data-effective-scale={effectiveScale.toFixed(2)}
         data-pan-x={Math.round(viewport.pan.x)}
@@ -861,6 +928,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           width={viewportWidth}
           height={viewportHeight}
           onMouseDown={handleStageMouseDown}
+          onTap={handleStageTap}
           onMouseLeave={handleMouseLeaveStage}
         >
           <Layer>
@@ -960,6 +1028,63 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {orderedTransitionSegments.map((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
                       const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.9;
+                      const isFlat = seg.y1 === seg.y2 && seg.fromGroupId === seg.toGroupId;
+                      const buildInfo = (): HoveredInfo => {
+                        const title = formatChildHoverTitle(
+                          seg.displayName,
+                          seg.birthDate,
+                          seg.toMonthKey
+                        );
+                        const lines: string[] = [];
+                        if (seg.fromGroupId !== seg.toGroupId) {
+                          lines.push(`Wechsel in ${getOccupancyGroupLabel(seg.toGroupId)}`);
+                          if (seg.groupChangeDate) {
+                            lines.push(`Zum ${formatDisplayDate(seg.groupChangeDate)}`);
+                          }
+                        }
+                        return {
+                          childId: seg.childId,
+                          title,
+                          lines,
+                          color: seg.color,
+                          x: (seg.x1 + seg.x2) / 2,
+                          y: (seg.y1 + seg.y2) / 2,
+                        };
+                      };
+                      const handleEnter = () => {
+                        if (dragStateRef.current) return;
+                        setIsHoveringShape(true);
+                        setHovered(buildInfo());
+                      };
+                      const handleLeave = () => {
+                        setIsHoveringShape(false);
+                        setHovered(null);
+                      };
+                      const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+                        ev.cancelBubble = true;
+                        setPinned(buildInfo());
+                      };
+
+                      if (isFlat) {
+                        const cutouts = labelCutoutsMap.get(`${seg.childId}@${seg.y1}`) || [];
+                        const spans = subtractHorizontalCutouts(seg.x1, seg.x2, cutouts);
+                        return spans.map(([sx1, sx2], spanIdx) => (
+                          <Line
+                            key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}-${spanIdx}`}
+                            points={[sx1, seg.y1, sx2, seg.y2]}
+                            stroke={seg.color}
+                            strokeWidth={isHovered ? 3 : 2}
+                            opacity={opacity}
+                            lineCap="round"
+                            hitStrokeWidth={hitStrokeWidth}
+                            onMouseEnter={handleEnter}
+                            onMouseLeave={handleLeave}
+                            onClick={handlePin}
+                            onTap={handlePin}
+                          />
+                        ));
+                      }
+
                       return (
                         <Line
                           key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}`}
@@ -970,63 +1095,109 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           lineCap="round"
                           lineJoin="round"
                           hitStrokeWidth={hitStrokeWidth}
-                          onMouseEnter={() => {
-                            if (dragStateRef.current) return;
-                            setIsHoveringShape(true);
-                            const detail =
-                              seg.fromGroupId === seg.toGroupId
-                                ? `${seg.fromMonthKey} → ${seg.toMonthKey} (${getOccupancyGroupLabel(seg.toGroupId)})`
-                                : `${seg.fromMonthKey} (${getOccupancyGroupLabel(seg.fromGroupId)}) → ${seg.toMonthKey} (${getOccupancyGroupLabel(seg.toGroupId)})`;
-                            setHovered({
-                              childId: seg.childId,
-                              firstName: seg.firstName,
-                              lastName: seg.lastName,
-                              birthDate: seg.birthDate,
-                              color: seg.color,
-                              detail,
-                              x: (seg.x1 + seg.x2) / 2,
-                              y: (seg.y1 + seg.y2) / 2,
-                            });
-                          }}
-                          onMouseLeave={() => {
-                            setIsHoveringShape(false);
-                            setHovered(null);
-                          }}
+                          onMouseEnter={handleEnter}
+                          onMouseLeave={handleLeave}
+                          onClick={handlePin}
+                          onTap={handlePin}
                         />
                       );
                     })}
 
-                    {/* Child line core month segments */}
+                    {/* Child line core month segments (interrupted cleanly around inline labels) */}
                     {orderedCoreMonthSegments.map((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
                       const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 0.95;
-                      return (
+                      const cutouts = labelCutoutsMap.get(`${seg.childId}@${seg.y}`) || [];
+                      const spans = subtractHorizontalCutouts(seg.x1, seg.x2, cutouts);
+                      const buildInfo = (): HoveredInfo => ({
+                        childId: seg.childId,
+                        title: formatChildHoverTitle(
+                          seg.displayName,
+                          seg.birthDate,
+                          seg.monthKey
+                        ),
+                        lines: [],
+                        color: seg.color,
+                        x: (seg.x1 + seg.x2) / 2,
+                        y: seg.y,
+                      });
+                      const handleEnter = () => {
+                        if (dragStateRef.current) return;
+                        setIsHoveringShape(true);
+                        setHovered(buildInfo());
+                      };
+                      const handleLeave = () => {
+                        setIsHoveringShape(false);
+                        setHovered(null);
+                      };
+                      const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+                        ev.cancelBubble = true;
+                        setPinned(buildInfo());
+                      };
+                      return spans.map(([sx1, sx2], spanIdx) => (
                         <Line
-                          key={`core-${seg.childId}-${seg.monthKey}`}
-                          points={[seg.x1, seg.y, seg.x2, seg.y]}
+                          key={`core-${seg.childId}-${seg.monthKey}-${spanIdx}`}
+                          points={[sx1, seg.y, sx2, seg.y]}
                           stroke={seg.color}
                           strokeWidth={isHovered ? 3 : 2}
                           opacity={opacity}
                           lineCap="round"
                           hitStrokeWidth={hitStrokeWidth}
+                          onMouseEnter={handleEnter}
+                          onMouseLeave={handleLeave}
+                          onClick={handlePin}
+                          onTap={handlePin}
+                        />
+                      ));
+                    })}
+
+                    {/* Repeated in-line child labels (placed inside flat line interruptions, never on sloped transitions) */}
+                    {orderedInlineLabels.map((lbl, idx) => {
+                      const isHovered = hoveredChildId === lbl.childId;
+                      const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
+                      const textHeight = INLINE_LABEL_FONT_SIZE + 2;
+                      const buildInfo = (): HoveredInfo => ({
+                        childId: lbl.childId,
+                        title: formatChildHoverTitle(
+                          lbl.displayName,
+                          lbl.birthDate,
+                          lbl.monthKey
+                        ),
+                        lines: [],
+                        color: lbl.color,
+                        x: lbl.x,
+                        y: lbl.y,
+                      });
+                      const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+                        ev.cancelBubble = true;
+                        setPinned(buildInfo());
+                      };
+                      return (
+                        <Text
+                          key={`inline-label-${lbl.childId}-${lbl.monthKey}-${idx}`}
+                          x={lbl.x - lbl.width / 2}
+                          y={lbl.y - textHeight / 2}
+                          width={lbl.width}
+                          height={textHeight}
+                          align="center"
+                          verticalAlign="middle"
+                          text={lbl.displayName}
+                          fontSize={INLINE_LABEL_FONT_SIZE}
+                          fontStyle={isHovered ? 'bold' : '600'}
+                          fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                          fill={lbl.color}
+                          opacity={opacity}
                           onMouseEnter={() => {
                             if (dragStateRef.current) return;
                             setIsHoveringShape(true);
-                            setHovered({
-                              childId: seg.childId,
-                              firstName: seg.firstName,
-                              lastName: seg.lastName,
-                              birthDate: seg.birthDate,
-                              color: seg.color,
-                              detail: `${seg.monthKey} · ${getOccupancyGroupLabel(seg.groupId)}`,
-                              x: (seg.x1 + seg.x2) / 2,
-                              y: seg.y,
-                            });
+                            setHovered(buildInfo());
                           }}
                           onMouseLeave={() => {
                             setIsHoveringShape(false);
                             setHovered(null);
                           }}
+                          onClick={handlePin}
+                          onTap={handlePin}
                         />
                       );
                     })}
@@ -1035,6 +1206,22 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {orderedIndicators.map((ind) => {
                       const isHovered = hoveredChildId === ind.childId;
                       const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
+                      const buildInfo = (): HoveredInfo => ({
+                        childId: ind.childId,
+                        title: formatChildHoverTitle(
+                          ind.displayName,
+                          ind.birthDate,
+                          ind.monthKey
+                        ),
+                        lines: [],
+                        color: ind.color,
+                        x: ind.x,
+                        y: ind.y,
+                      });
+                      const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+                        ev.cancelBubble = true;
+                        setPinned(buildInfo());
+                      };
                       return (
                         <Circle
                           key={`ind-${ind.kind}-${ind.childId}-${ind.monthKey}`}
@@ -1047,22 +1234,14 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           onMouseEnter={() => {
                             if (dragStateRef.current) return;
                             setIsHoveringShape(true);
-                            const actionLabel = ind.kind === 'start' ? 'Start' : 'Ende';
-                            setHovered({
-                              childId: ind.childId,
-                              firstName: ind.firstName,
-                              lastName: ind.lastName,
-                              birthDate: ind.birthDate,
-                              color: ind.color,
-                              detail: `${actionLabel} · ${ind.monthKey} (${getOccupancyGroupLabel(ind.groupId)})`,
-                              x: ind.x,
-                              y: ind.y,
-                            });
+                            setHovered(buildInfo());
                           }}
                           onMouseLeave={() => {
                             setIsHoveringShape(false);
                             setHovered(null);
                           }}
+                          onClick={handlePin}
+                          onTap={handlePin}
                         />
                       );
                     })}
@@ -1161,7 +1340,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   })}
                 </Group>
 
-                {/* 3. Sticky Left Axis: Group names (moves vertically only, fixed horizontally on left) */}
+                {/* 3. Sticky Left Axis: Short group names (KlGr, GrGr, Hort) + per-group child line slot numbers (1..N) */}
                 <Rect
                   x={0}
                   y={AXIS_TOP_HEIGHT}
@@ -1176,6 +1355,24 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   clipWidth={AXIS_LEFT_WIDTH}
                   clipHeight={contentViewportHeight}
                 >
+                  {/* Subtle horizontal group dividers inside left axis */}
+                  {layout.groupBands.slice(0, -1).map((band) => {
+                    const dividerY = worldToScreenY(band.bottomY + GROUP_VERTICAL_GAP / 2);
+                    if (dividerY < AXIS_TOP_HEIGHT - 2 || dividerY > viewportHeight + 2) {
+                      return null;
+                    }
+                    return (
+                      <Line
+                        key={`axis-group-divider-${band.groupId}`}
+                        points={[8, dividerY, AXIS_LEFT_WIDTH, dividerY]}
+                        stroke={palette.bandBorder}
+                        strokeWidth={1}
+                        dash={[3, 3]}
+                        listening={false}
+                      />
+                    );
+                  })}
+
                   {layout.groupBands.map((band) => {
                     const rawTop = worldToScreenY(band.topY);
                     const rawBottom = worldToScreenY(band.bottomY);
@@ -1191,22 +1388,69 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       rawBandH >= labelHeight
                         ? Math.min(rawBottom - labelHeight, Math.max(rawTop, visCenterY - labelHeight / 2))
                         : (rawTop + rawBottom) / 2 - labelHeight / 2;
+
+                    const slotSpacingPx = CHILD_LINE_DISTANCE * effectiveScale;
+                    const slotFontSize = Math.min(10, Math.max(8, Math.floor(slotSpacingPx * 0.78)));
+                    const slotBoxH = slotFontSize + 2;
+
                     return (
-                      <Text
-                        key={`axis-group-${band.groupId}`}
-                        x={10}
-                        y={labelY}
-                        width={AXIS_LEFT_WIDTH - 22}
-                        height={labelHeight}
-                        align="right"
-                        verticalAlign="middle"
-                        text={band.label}
-                        fontSize={13}
-                        fontStyle="bold"
-                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
-                        fill={palette.textPrimary}
-                        listening={false}
-                      />
+                      <React.Fragment key={`axis-group-block-${band.groupId}`}>
+                        <Text
+                          x={6}
+                          y={labelY}
+                          width={44}
+                          height={labelHeight}
+                          align="right"
+                          verticalAlign="middle"
+                          text={band.shortLabel}
+                          fontSize={12}
+                          fontStyle="bold"
+                          fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                          fill={palette.textPrimary}
+                          listening={false}
+                        />
+                        {Array.from({ length: band.slotCount }, (_, slotIdx) => {
+                          const slotNumber = slotIdx + 1;
+                          // Avoid overlapping slot numbers when zoomed far out
+                          if (slotSpacingPx < 5) {
+                            if (slotNumber !== 1 && slotNumber % 5 !== 0) return null;
+                          } else if (slotSpacingPx < 9.5) {
+                            if (slotIdx % 2 !== 0) return null;
+                          }
+                          const slotScreenY = worldToScreenY(
+                            band.topY + GROUP_PADDING_Y + slotIdx * CHILD_LINE_DISTANCE
+                          );
+                          if (
+                            slotScreenY + slotBoxH / 2 < AXIS_TOP_HEIGHT ||
+                            slotScreenY - slotBoxH / 2 > viewportHeight
+                          ) {
+                            return null;
+                          }
+                          return (
+                            <React.Fragment key={`axis-slot-${band.groupId}-${slotNumber}`}>
+                              <Text
+                                x={54}
+                                y={slotScreenY - slotBoxH / 2}
+                                width={26}
+                                height={slotBoxH}
+                                align="right"
+                                verticalAlign="middle"
+                                text={String(slotNumber)}
+                                fontSize={slotFontSize}
+                                fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                                fill={palette.textSecondary}
+                                listening={false}
+                              />
+                              <Line
+                                points={[AXIS_LEFT_WIDTH - 4, slotScreenY, AXIS_LEFT_WIDTH, slotScreenY]}
+                                stroke={palette.headerDivider}
+                                strokeWidth={1}
+                                listening={false}
+                              />
+                            </React.Fragment>
+                          );
+                        })}
+                      </React.Fragment>
                     );
                   })}
                 </Group>
@@ -1237,22 +1481,29 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           </Layer>
         </Stage>
 
-        {/* Floating hover tooltip positioned in screen coordinates */}
-        {hovered && !isDragging && (
+        {/* Floating hover / pinned tooltip positioned in screen coordinates */}
+        {activeTooltip && (
           <div
+            ref={tooltipRef}
             data-testid="occupancy-hover-tooltip"
+            data-pinned={pinned ? 'true' : 'false'}
             style={{
               position: 'absolute',
               left: `${Math.min(Math.max(tooltipScreenX + 12, AXIS_LEFT_WIDTH + 8), Math.max(AXIS_LEFT_WIDTH + 8, viewportWidth - 220))}px`,
               top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - 54))}px`,
-              pointerEvents: 'none',
+              pointerEvents: pinned ? 'auto' : 'none',
+              userSelect: pinned ? 'text' : 'none',
+              cursor: pinned ? 'default' : 'auto',
               background: 'var(--bg-surface, #ffffff)',
               color: 'var(--text-h, #0f172a)',
-              border: '1px solid var(--border, #cbd5e1)',
+              border: `1px solid ${pinned ? activeTooltip.color : 'var(--border, #cbd5e1)'}`,
               borderRadius: '6px',
               padding: '0.35rem 0.6rem',
               fontSize: '0.8rem',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+              textAlign: 'left',
+              boxShadow: pinned
+                ? '0 6px 18px rgba(0, 0, 0, 0.18)'
+                : '0 4px 12px rgba(0, 0, 0, 0.12)',
               zIndex: 10,
               whiteSpace: 'nowrap',
             }}
@@ -1264,18 +1515,24 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   width: '8px',
                   height: '8px',
                   borderRadius: '50%',
-                  background: hovered.color,
+                  background: activeTooltip.color,
+                  flexShrink: 0,
                 }}
               />
-              <span>
-                {hovered.firstName}
-                {hovered.lastName ? ` ${hovered.lastName}` : ''}
-                {hovered.birthDate ? ` (${formatDisplayDate(hovered.birthDate)})` : ''}
-              </span>
+              <span>{activeTooltip.title}</span>
             </div>
-            <div style={{ color: 'var(--text-secondary, #475569)', fontSize: '0.75rem' }}>
-              {hovered.detail}
-            </div>
+            {activeTooltip.lines.map((line, idx) => (
+              <div
+                key={idx}
+                style={{
+                  color: 'var(--text-secondary, #475569)',
+                  fontSize: '0.75rem',
+                  marginLeft: '14px',
+                }}
+              >
+                {line}
+              </div>
+            ))}
           </div>
         )}
 
