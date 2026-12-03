@@ -35,21 +35,25 @@ export const INLINE_LABEL_PADDING_X = 3;
 export const INLINE_LABEL_REPEAT_MONTHS = 4;
 
 export const CHILD_LINE_COLORS = [
-  '#2563eb', // blue
-  '#dc2626', // red
-  '#059669', // emerald
+  '#2563eb', // royal blue
+  '#dc2626', // crimson red
+  '#059669', // emerald green
   '#d97706', // amber
   '#7c3aed', // violet
   '#0891b2', // cyan
-  '#db2777', // pink
+  '#db2777', // magenta/pink
+  '#65a30d', // olive/lime green
+  '#ea580c', // burnt orange
   '#4f46e5', // indigo
-  '#65a30d', // lime
-  '#ea580c', // orange
   '#0d9488', // teal
-  '#9333ea', // purple
-  '#0284c7', // sky
+  '#c026d3', // fuchsia
+  '#b45309', // ochre/brown
+  '#0284c7', // cerulean sky
   '#e11d48', // rose
-  '#ca8a04', // yellow-dark
+  '#15803d', // forest green
+  '#9333ea', // purple
+  '#be123c', // ruby
+  '#0369a1', // deep ocean blue
   '#475569', // slate
 ] as const;
 
@@ -532,6 +536,65 @@ export function computeMonthlyOccupancy(
   });
 }
 
+/**
+ * Deterministic FNV-1a 32-bit string hash used for stable child -> color mapping.
+ */
+export function hashChildColorKey(key: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Assigns each child in `families` a stable, recognizable color from `CHILD_LINE_COLORS`
+ * based on a hash of their name (and birth date for same-name disambiguation), while nudging
+ * away from immediate birth-date neighbors so adjacent lines never share the exact same color.
+ * Because it runs across all children in `families`, colors stay invariant across timespan changes.
+ */
+export function computeChildColorMap(families: Family[]): Map<string, string> {
+  const allChildren: Array<
+    Pick<MonthlyOccupancyChild, 'childId' | 'firstName' | 'lastName' | 'birthDate'>
+  > = [];
+  for (const fam of families) {
+    for (const ch of fam.children || []) {
+      allChildren.push({
+        childId: ch.id,
+        firstName: (ch.first_name || '').trim() || '-',
+        lastName: (ch.last_name || '').trim(),
+        birthDate: ch.birth_date || '',
+      });
+    }
+  }
+
+  allChildren.sort(compareChildrenYoungerFirst);
+
+  const colorMap = new Map<string, string>();
+  const paletteLen = CHILD_LINE_COLORS.length;
+  let prevIdx = -1;
+  let prevPrevIdx = -1;
+
+  for (const ch of allChildren) {
+    const fn = ch.firstName.toLocaleLowerCase('de');
+    const ln = ch.lastName.toLocaleLowerCase('de');
+    const bd = ch.birthDate.split('T')[0];
+    const hashKey = fn || ln || bd ? `${fn}|${ln}|${bd}` : ch.childId;
+
+    let idx = hashChildColorKey(hashKey) % paletteLen;
+    while (idx === prevIdx || idx === prevPrevIdx) {
+      idx = (idx + 1) % paletteLen;
+    }
+
+    colorMap.set(ch.childId, CHILD_LINE_COLORS[idx]);
+    prevPrevIdx = prevIdx;
+    prevIdx = idx;
+  }
+
+  return colorMap;
+}
+
 export function computeChildDisplayNames(families: Family[]): Map<string, string> {
   const allChildren: Array<{ id: string; firstName: string; lastName: string }> = [];
   for (const fam of families) {
@@ -817,10 +880,7 @@ export function computeOccupancyChartLayout(
   const sortedActiveChildren = Array.from(activeChildMeta.values()).sort(
     compareChildrenYoungerFirst
   );
-  const childColorMap = new Map<string, string>();
-  sortedActiveChildren.forEach((ch, idx) => {
-    childColorMap.set(ch.childId, CHILD_LINE_COLORS[idx % CHILD_LINE_COLORS.length]);
-  });
+  const childColorMap = computeChildColorMap(families);
 
   const displayNameMap = computeChildDisplayNames(families);
   const childChangesMap = new Map<string, ChildGroupChange[]>();

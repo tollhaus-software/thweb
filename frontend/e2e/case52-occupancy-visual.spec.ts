@@ -24,6 +24,8 @@ import {
   computeZoomAroundPoint,
   computeTwoFingerTransform,
   computeChildDisplayNames,
+  computeChildColorMap,
+  CHILD_LINE_COLORS,
   formatChildAgeAtMonthStart,
   formatChildHoverTitle,
   subtractHorizontalCutouts,
@@ -302,6 +304,57 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       [160, 200],
     ]);
     expect(subtractHorizontalCutouts(100, 200, [{ left: 90, right: 210 }])).toEqual([]);
+
+    // Curated 20-color palette & stable name-hash colors with adjacent collision avoidance for 50 children
+    expect(CHILD_LINE_COLORS).toHaveLength(20);
+    expect(new Set(CHILD_LINE_COLORS).size).toBe(20);
+
+    const fiftyFamily: Family = {
+      id: 'fam-50',
+      created_at: '',
+      parents: [],
+      children: Array.from({ length: 50 }, (_, idx) => {
+        const year = 2018 + Math.floor(idx / 10);
+        const month = String((idx % 10) + 1).padStart(2, '0');
+        return {
+          id: `child-50-${idx}`,
+          family_id: 'fam-50',
+          first_name: `Kind${idx}`,
+          last_name: `Nachname${idx}`,
+          birth_date: `${year}-${month}-15`,
+          group_changes: [
+            {
+              id: `gc-50-${idx}`,
+              child: `child-50-${idx}`,
+              change_date: idx < 25 ? '2025-09-01T00:00:00Z' : '2026-09-01T00:00:00Z',
+              target_group: idx < 17 ? 3 : idx < 34 ? 2 : 1,
+              created_at: '',
+              updated_at: '',
+            },
+          ],
+        };
+      }),
+    };
+
+    const colorMap1 = computeChildColorMap([fiftyFamily]);
+    const colorMap2 = computeChildColorMap([fiftyFamily]);
+    expect(colorMap1).toEqual(colorMap2);
+
+    // Adjacent children in birth-date order never share the exact same color
+    const layout50 = computeOccupancyChartLayout([fiftyFamily], '2026-09', '2026-10');
+    const sepGroups = layout50.monthlyOccupancy[0].groups;
+    for (const gId of [1, 2, 3] as const) {
+      const kids = sepGroups[gId];
+      for (let i = 1; i < kids.length; i++) {
+        expect(colorMap1.get(kids[i].childId)).not.toBe(colorMap1.get(kids[i - 1].childId));
+      }
+    }
+
+    // Colors remain invariant when switching timespans
+    const earlierLayout = computeOccupancyChartLayout([fiftyFamily], '2025-09', '2025-10');
+    const earlierSeg = earlierLayout.coreMonthSegments.find((s) => s.childId === 'child-50-0')!;
+    const laterSeg = layout50.coreMonthSegments.find((s) => s.childId === 'child-50-0')!;
+    expect(earlierSeg.color).toBe(laterSeg.color);
   });
 
   test('zoom and pan utilities support clamping, preset steps, cursor-anchored zoom, and two-finger pinch/swipe', () => {
