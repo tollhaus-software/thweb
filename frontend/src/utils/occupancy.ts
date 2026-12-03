@@ -4,7 +4,7 @@ import { t, formatDisplayDate, compareBirthDates } from './i18n';
 
 export const CORE_MONTH_AREA_WIDTH = 20;
 export const TRANSITION_AREA_WIDTH = 20;
-export const CHILD_LINE_DISTANCE = 10;
+export const CHILD_LINE_DISTANCE = 14;
 
 export const OCCUPANCY_GROUP_IDS = [1, 2, 3] as const;
 export type OccupancyGroupId = (typeof OCCUPANCY_GROUP_IDS)[number];
@@ -32,7 +32,6 @@ export const CHART_PADDING_BOTTOM = 20;
 export const START_END_INDICATOR_RADIUS = 3;
 export const INLINE_LABEL_FONT_SIZE = 7.5;
 export const INLINE_LABEL_PADDING_X = 3;
-export const INLINE_LABEL_REPEAT_MONTHS = 4;
 
 export const CHILD_LINE_COLORS = [
   '#2563eb', // royal blue
@@ -55,6 +54,16 @@ export const CHILD_LINE_COLORS = [
   '#be123c', // ruby
   '#0369a1', // deep ocean blue
   '#475569', // slate
+  '#16a34a', // leaf green
+  '#ca8a04', // mustard gold
+  '#6366f1', // periwinkle
+  '#ec4899', // bright pink
+  '#14b8a6', // turquoise
+  '#c2410c', // copper rust
+  '#8b5cf6', // amethyst
+  '#0ea5e9', // sky blue
+  '#d946ef', // bright orchid
+  '#78716c', // warm stone
 ] as const;
 
 export interface OccupancyChildEntry {
@@ -182,6 +191,28 @@ export interface ChildLineInlineLabel {
   width: number;
 }
 
+export interface ChildLineFlatRun {
+  childId: string;
+  displayName: string;
+  birthDate: string;
+  color: string;
+  groupId: OccupancyGroupId;
+  slotIndex: number;
+  y: number;
+  leftX: number;
+  rightX: number;
+  labelWidth: number;
+  startMonthIndex: number;
+  endMonthIndex: number;
+}
+
+export interface VisibleWorldRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
 export interface OccupancyChartLayout {
   months: MonthColumnLayout[];
   yearSpans: YearHeaderSpan[];
@@ -191,6 +222,7 @@ export interface OccupancyChartLayout {
   transitionSegments: ChildLineTransitionSegment[];
   transitionSlope: number;
   indicators: ChildLineIndicator[];
+  flatRuns: ChildLineFlatRun[];
   inlineLabels: ChildLineInlineLabel[];
   contentWidth: number;
   contentHeight: number;
@@ -783,6 +815,7 @@ export function computeOccupancyChartLayout(
       transitionSegments: [],
       transitionSlope: 0,
       indicators: [],
+      flatRuns: [],
       inlineLabels: [],
       contentWidth: CHART_START_X + CHART_PADDING_RIGHT,
       contentHeight: CHART_START_Y + CHART_PADDING_BOTTOM,
@@ -1066,8 +1099,8 @@ export function computeOccupancyChartLayout(
     }
   }
 
-  // Build repeated in-line child labels over flat horizontal runs (never on sloped transitions)
-  const inlineLabels: ChildLineInlineLabel[] = [];
+  // Collect maximal contiguous flat horizontal runs per child (never overlapping sloped transitions or indicators)
+  const flatRuns: ChildLineFlatRun[] = [];
   for (const ch of sortedActiveChildren) {
     const childId = ch.childId;
     let mIdx = 0;
@@ -1099,68 +1132,34 @@ export function computeOccupancyChartLayout(
       const cutoutWidth =
         estimateInlineLabelWidth(startSeg.displayName, INLINE_LABEL_FONT_SIZE) +
         INLINE_LABEL_PADDING_X * 2;
-      const minMargin = 2;
 
-      if (runRightX - runLeftX >= cutoutWidth + minMargin * 2) {
-        const stagger = startSeg.slotIndex % 3;
-        const minCenterX = runLeftX + cutoutWidth / 2 + minMargin;
-        const maxCenterX = runRightX - cutoutWidth / 2 - minMargin;
-        const placedCenters: number[] = [];
-
-        // Place at staggered month core centers every INLINE_LABEL_REPEAT_MONTHS months
-        for (let i = mIdx; i <= endIdx; i++) {
-          if ((i - stagger + INLINE_LABEL_REPEAT_MONTHS * 10) % INLINE_LABEL_REPEAT_MONTHS !== 0) {
-            continue;
-          }
-          const cx = months[i].coreCenterX;
-          if (cx < minCenterX || cx > maxCenterX) continue;
-          const lastCx = placedCenters[placedCenters.length - 1];
-          if (lastCx !== undefined && cx - lastCx < cutoutWidth + 24) continue;
-
-          placedCenters.push(cx);
-          inlineLabels.push({
-            childId,
-            displayName: startSeg.displayName,
-            birthDate: startSeg.birthDate,
-            color: startSeg.color,
-            monthKey: months[i].month.key,
-            groupId: startSeg.groupId,
-            x: cx,
-            y: startSeg.y,
-            width: cutoutWidth,
-          });
-        }
-
-        // Fallback: if a shorter flat run didn't hit a staggered column, center one label on the run
-        if (placedCenters.length === 0) {
-          const cx = (runLeftX + runRightX) / 2;
-          // Find closest month in [mIdx..endIdx]
-          let closestIdx = mIdx;
-          let bestDist = Infinity;
-          for (let i = mIdx; i <= endIdx; i++) {
-            const dist = Math.abs(months[i].coreCenterX - cx);
-            if (dist < bestDist) {
-              bestDist = dist;
-              closestIdx = i;
-            }
-          }
-          inlineLabels.push({
-            childId,
-            displayName: startSeg.displayName,
-            birthDate: startSeg.birthDate,
-            color: startSeg.color,
-            monthKey: months[closestIdx].month.key,
-            groupId: startSeg.groupId,
-            x: cx,
-            y: startSeg.y,
-            width: cutoutWidth,
-          });
-        }
+      if (runRightX > runLeftX) {
+        flatRuns.push({
+          childId,
+          displayName: startSeg.displayName,
+          birthDate: startSeg.birthDate,
+          color: startSeg.color,
+          groupId: startSeg.groupId,
+          slotIndex: startSeg.slotIndex,
+          y: startSeg.y,
+          leftX: runLeftX,
+          rightX: runRightX,
+          labelWidth: cutoutWidth,
+          startMonthIndex: mIdx,
+          endMonthIndex: endIdx,
+        });
       }
 
       mIdx = endIdx + 1;
     }
   }
+
+  const inlineLabels = computeVisibleInlineLabels(flatRuns, months, {
+    minX: -Infinity,
+    maxX: Infinity,
+    minY: -Infinity,
+    maxY: Infinity,
+  });
 
   const lastCol = months[months.length - 1];
   const lastBand = groupBands[groupBands.length - 1];
@@ -1176,10 +1175,108 @@ export function computeOccupancyChartLayout(
     transitionSegments,
     transitionSlope,
     indicators,
+    flatRuns,
     inlineLabels,
     contentWidth,
     contentHeight,
   };
+}
+
+const INLINE_LABEL_STAGGER_RATIOS = [0.22, 0.5, 0.78] as const;
+
+/**
+ * Computes at most ONE in-line label per child within the currently visible world viewport,
+ * placed cleanly inside a visible flat horizontal run (never overlapping sloped transitions
+ * or start/end indicators).
+ */
+export function computeVisibleInlineLabels(
+  flatRuns: ChildLineFlatRun[],
+  months: MonthColumnLayout[],
+  visibleRect: VisibleWorldRect
+): ChildLineInlineLabel[] {
+  if (flatRuns.length === 0 || months.length === 0) {
+    return [];
+  }
+
+  const hasFiniteX = Number.isFinite(visibleRect.minX) && Number.isFinite(visibleRect.maxX);
+  const edgeMargin = hasFiniteX
+    ? Math.min(4, Math.max(0, (visibleRect.maxX - visibleRect.minX) * 0.05))
+    : 0;
+  const viewportCenterX = hasFiniteX ? (visibleRect.minX + visibleRect.maxX) / 2 : null;
+  const minMargin = 2;
+
+  interface CandidateRun {
+    run: ChildLineFlatRun;
+    visLeft: number;
+    visRight: number;
+    visWidth: number;
+  }
+
+  const bestByChild = new Map<string, CandidateRun>();
+
+  for (const run of flatRuns) {
+    if (run.y < visibleRect.minY || run.y > visibleRect.maxY) {
+      continue;
+    }
+
+    const visLeft = hasFiniteX ? Math.max(run.leftX, visibleRect.minX + edgeMargin) : run.leftX;
+    const visRight = hasFiniteX ? Math.min(run.rightX, visibleRect.maxX - edgeMargin) : run.rightX;
+    const visWidth = visRight - visLeft;
+
+    if (visWidth < run.labelWidth + minMargin * 2) {
+      continue;
+    }
+
+    const existing = bestByChild.get(run.childId);
+    if (!existing) {
+      bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
+      continue;
+    }
+
+    const widthDiff = visWidth - existing.visWidth;
+    if (widthDiff > 1e-3) {
+      bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
+    } else if (Math.abs(widthDiff) <= 1e-3 && viewportCenterX !== null) {
+      const currDist = Math.abs((visLeft + visRight) / 2 - viewportCenterX);
+      const prevDist = Math.abs((existing.visLeft + existing.visRight) / 2 - viewportCenterX);
+      if (currDist < prevDist - 1e-3) {
+        bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
+      }
+    }
+  }
+
+  const labels: ChildLineInlineLabel[] = [];
+  for (const { run, visLeft, visRight } of bestByChild.values()) {
+    const minCx = visLeft + run.labelWidth / 2 + minMargin;
+    const maxCx = visRight - run.labelWidth / 2 - minMargin;
+    const staggerRatio =
+      INLINE_LABEL_STAGGER_RATIOS[run.slotIndex % INLINE_LABEL_STAGGER_RATIOS.length];
+    const cx = minCx + (maxCx - minCx) * staggerRatio;
+
+    let closestIdx = run.startMonthIndex;
+    let bestDist = Infinity;
+    for (let i = run.startMonthIndex; i <= run.endMonthIndex; i++) {
+      const dist = Math.abs(months[i].coreCenterX - cx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        closestIdx = i;
+      }
+    }
+
+    labels.push({
+      childId: run.childId,
+      displayName: run.displayName,
+      birthDate: run.birthDate,
+      color: run.color,
+      monthKey: months[closestIdx].month.key,
+      groupId: run.groupId,
+      x: cx,
+      y: run.y,
+      width: run.labelWidth,
+    });
+  }
+
+  return labels;
 }
 
 export const MIN_ZOOM = 0.25;

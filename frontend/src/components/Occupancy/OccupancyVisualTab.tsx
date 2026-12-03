@@ -8,6 +8,7 @@ import {
   getDefaultOccupancyTimespan,
   computeOccupancyChildren,
   computeOccupancyChartLayout,
+  computeVisibleInlineLabels,
   getOccupancyGroupLabel,
   CORE_MONTH_AREA_WIDTH,
   TRANSITION_AREA_WIDTH,
@@ -37,6 +38,7 @@ import {
   type Point2D,
   type ContentBounds,
   type ViewportTransform,
+  type VisibleWorldRect,
 } from '../../utils/occupancy';
 
 export interface OccupancyVisualTabProps {
@@ -336,7 +338,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     setHovered(null);
   }, []);
 
-  // Native wheel (Ctrl/Meta + wheel zoom), one-finger touch pan on blank space, and two-finger touch (pinch zoom + swipe pan)
+  // Native wheel (Ctrl/Meta + wheel zoom; mouse wheel & touchpad two-finger vertical/horizontal pan),
+  // one-finger touch pan on blank space, and two-finger touch (pinch zoom + swipe pan)
   const lastTwoTouchesRef = useRef<[Point2D, Point2D] | null>(null);
   const singleTouchPanRef = useRef<{
     touchId: number;
@@ -378,7 +381,45 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           };
         });
         setHovered(null);
+        return;
       }
+
+      // Mouse scroll wheel & laptop touchpad two-finger pan (vertical & horizontal; Shift+wheel pans horizontally)
+      const m = metricsRef.current;
+      let scaleX = 1;
+      let scaleY = 1;
+      if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) {
+        scaleX = 20;
+        scaleY = 20;
+      } else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
+        scaleX = m.contentViewportWidth;
+        scaleY = m.contentViewportHeight;
+      }
+
+      let rawDx = e.deltaX * scaleX;
+      let rawDy = e.deltaY * scaleY;
+      if (e.shiftKey && rawDx === 0 && rawDy !== 0) {
+        rawDx = rawDy;
+        rawDy = 0;
+      }
+
+      if (rawDx === 0 && rawDy === 0) return;
+
+      e.preventDefault();
+      setViewport((prev) => {
+        const currM = metricsRef.current;
+        return {
+          zoom: prev.zoom,
+          pan: clampPan(
+            { x: prev.pan.x - rawDx, y: prev.pan.y - rawDy },
+            prev.zoom * BASE_VISUAL_SCALE,
+            currM.contentBounds,
+            currM.contentViewportWidth,
+            currM.contentViewportHeight
+          ),
+        };
+      });
+      setHovered(null);
     };
 
     const handleTouchStart = (e: TouchEvent) => {
@@ -642,17 +683,40 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     return [...rest, ...active];
   }, [layout.indicators, hoveredChildId]);
 
+  const visibleWorldRect = useMemo<VisibleWorldRect>(
+    () => ({
+      minX: contentOriginX - viewport.pan.x / effectiveScale,
+      maxX: contentOriginX + (contentViewportWidth - viewport.pan.x) / effectiveScale,
+      minY: contentOriginY - viewport.pan.y / effectiveScale,
+      maxY: contentOriginY + (contentViewportHeight - viewport.pan.y) / effectiveScale,
+    }),
+    [
+      contentOriginX,
+      contentOriginY,
+      contentViewportWidth,
+      contentViewportHeight,
+      viewport.pan.x,
+      viewport.pan.y,
+      effectiveScale,
+    ]
+  );
+
+  const visibleInlineLabels = useMemo(
+    () => computeVisibleInlineLabels(layout.flatRuns, layout.months, visibleWorldRect),
+    [layout.flatRuns, layout.months, visibleWorldRect]
+  );
+
   const orderedInlineLabels = useMemo(() => {
-    if (!hoveredChildId) return layout.inlineLabels;
-    const rest = layout.inlineLabels.filter((l) => l.childId !== hoveredChildId);
-    const active = layout.inlineLabels.filter((l) => l.childId === hoveredChildId);
+    if (!hoveredChildId) return visibleInlineLabels;
+    const rest = visibleInlineLabels.filter((l) => l.childId !== hoveredChildId);
+    const active = visibleInlineLabels.filter((l) => l.childId === hoveredChildId);
     return [...rest, ...active];
-  }, [layout.inlineLabels, hoveredChildId]);
+  }, [visibleInlineLabels, hoveredChildId]);
 
   // Index label cutout intervals by childId + line Y so horizontal segments break cleanly around each label
   const labelCutoutsMap = useMemo(() => {
     const map = new Map<string, Array<{ left: number; right: number }>>();
-    for (const lbl of layout.inlineLabels) {
+    for (const lbl of visibleInlineLabels) {
       const key = `${lbl.childId}@${lbl.y}`;
       const interval = { left: lbl.x - lbl.width / 2, right: lbl.x + lbl.width / 2 };
       const existing = map.get(key);
@@ -663,7 +727,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       }
     }
     return map;
-  }, [layout.inlineLabels]);
+  }, [visibleInlineLabels]);
 
   const zoomPercent = Math.round(viewport.zoom * 100);
   const zoomOptions = useMemo(() => {
@@ -967,7 +1031,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         data-transition-segments-count={layout.transitionSegments.length}
         data-start-indicators-count={startIndicatorCount}
         data-end-indicators-count={endIndicatorCount}
-        data-inline-labels-count={layout.inlineLabels.length}
+        data-inline-labels-count={visibleInlineLabels.length}
         data-zoom={zoomPercent}
         data-effective-scale={effectiveScale.toFixed(2)}
         data-pan-x={Math.round(viewport.pan.x)}
@@ -987,6 +1051,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           cursor: canvasCursor,
           userSelect: 'none',
           touchAction: 'none',
+          overscrollBehavior: 'none',
         }}
       >
         <Stage
@@ -1217,8 +1282,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       ));
                     })}
 
-                    {/* Repeated in-line child labels (placed inside flat line interruptions, never on sloped transitions) */}
-                    {orderedInlineLabels.map((lbl, idx) => {
+                    {/* Single viewport-aware in-line child label per visible child line (never on sloped transitions) */}
+                    {orderedInlineLabels.map((lbl) => {
                       const isHovered = hoveredChildId === lbl.childId;
                       const opacity = hoveredChildId ? (isHovered ? 1 : 0.25) : 1;
                       const textHeight = INLINE_LABEL_FONT_SIZE + 2;
@@ -1240,7 +1305,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       };
                       return (
                         <Text
-                          key={`inline-label-${lbl.childId}-${lbl.monthKey}-${idx}`}
+                          key={`inline-label-${lbl.childId}`}
                           x={lbl.x - lbl.width / 2}
                           y={lbl.y - textHeight / 2}
                           width={lbl.width}

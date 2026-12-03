@@ -3,6 +3,7 @@ import {
   getDefaultOccupancyTimespan,
   computeMonthlyOccupancy,
   computeOccupancyChartLayout,
+  computeVisibleInlineLabels,
   CORE_MONTH_AREA_WIDTH,
   TRANSITION_AREA_WIDTH,
   CHILD_LINE_DISTANCE,
@@ -251,8 +252,11 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     // Group-change transition carries the exact change_date
     expect(annaGroupChange.groupChangeDate).toBe('2027-01-01T00:00:00Z');
 
-    // Inline labels are generated on flat runs and NEVER overlap any sloped transition segment
+    // Inline labels are generated on flat runs (at most once per child) and NEVER overlap any sloped transition segment
+    expect(CHILD_LINE_DISTANCE).toBe(14);
     expect(layout.inlineLabels.length).toBeGreaterThan(0);
+    const labelChildIds = layout.inlineLabels.map((l) => l.childId);
+    expect(new Set(labelChildIds).size).toBe(labelChildIds.length);
     const slopedTransitions = layout.transitionSegments.filter((t) => t.y1 !== t.y2);
     for (const lbl of layout.inlineLabels) {
       const lblLeft = lbl.x - lbl.width / 2;
@@ -263,6 +267,77 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
         expect(overlapsX).toBe(false);
       }
     }
+
+    // Viewport-aware visible inline labels: at most once per child within the currently visible part of their line
+    const fullYearLayout = computeOccupancyChartLayout(families, '2026-09', '2027-08');
+    const fullVisibleLabels = computeVisibleInlineLabels(
+      fullYearLayout.flatRuns,
+      fullYearLayout.months,
+      {
+        minX: fullYearLayout.months[0].coreStartX - 10,
+        maxX: fullYearLayout.months[fullYearLayout.months.length - 1].coreEndX + 10,
+        minY: fullYearLayout.groupBands[0].topY - 10,
+        maxY: fullYearLayout.groupBands[fullYearLayout.groupBands.length - 1].bottomY + 10,
+      }
+    );
+    // All 4 children (Anna, Ben, Clara, David) get exactly 1 label each across the 12-month chart
+    expect(fullVisibleLabels).toHaveLength(4);
+    expect(new Set(fullVisibleLabels.map((l) => l.childId)).size).toBe(4);
+
+    // Narrow horizontal viewport (only first ~5 months visible): labels stay inside the visible X range
+    const earlyMinX = fullYearLayout.months[0].coreStartX;
+    const earlyMaxX = fullYearLayout.months[4].coreEndX;
+    const earlyLabels = computeVisibleInlineLabels(
+      fullYearLayout.flatRuns,
+      fullYearLayout.months,
+      {
+        minX: earlyMinX,
+        maxX: earlyMaxX,
+        minY: fullYearLayout.groupBands[0].topY - 10,
+        maxY: fullYearLayout.groupBands[fullYearLayout.groupBands.length - 1].bottomY + 10,
+      }
+    );
+    const davidEarly = earlyLabels.find((l) => l.childId === 'david')!;
+    expect(davidEarly).toBeDefined();
+    expect(davidEarly.x - davidEarly.width / 2).toBeGreaterThanOrEqual(earlyMinX);
+    expect(davidEarly.x + davidEarly.width / 2).toBeLessThanOrEqual(earlyMaxX);
+
+    // Pan horizontal viewport to later months (months 7..11): David's single label moves into the later visible portion
+    const lateMinX = fullYearLayout.months[7].coreStartX;
+    const lateMaxX = fullYearLayout.months[11].coreEndX;
+    const lateLabels = computeVisibleInlineLabels(
+      fullYearLayout.flatRuns,
+      fullYearLayout.months,
+      {
+        minX: lateMinX,
+        maxX: lateMaxX,
+        minY: fullYearLayout.groupBands[0].topY - 10,
+        maxY: fullYearLayout.groupBands[fullYearLayout.groupBands.length - 1].bottomY + 10,
+      }
+    );
+    const davidLate = lateLabels.find((l) => l.childId === 'david')!;
+    expect(davidLate).toBeDefined();
+    expect(davidLate.x).toBeGreaterThan(davidEarly.x);
+    expect(davidLate.x - davidLate.width / 2).toBeGreaterThanOrEqual(lateMinX);
+    expect(davidLate.x + davidLate.width / 2).toBeLessThanOrEqual(lateMaxX);
+    // Ben exited in Feb 2027 (month index 5), so Ben has 0 labels in months 7..11
+    expect(lateLabels.find((l) => l.childId === 'ben')).toBeUndefined();
+
+    // Vertical viewport filtering: when only Group 2 is visible vertically, Anna's single label renders on her Group 2 run
+    const group2Band = fullYearLayout.groupBands[1];
+    const group2OnlyLabels = computeVisibleInlineLabels(
+      fullYearLayout.flatRuns,
+      fullYearLayout.months,
+      {
+        minX: fullYearLayout.months[0].coreStartX - 10,
+        maxX: fullYearLayout.months[fullYearLayout.months.length - 1].coreEndX + 10,
+        minY: group2Band.topY,
+        maxY: group2Band.bottomY,
+      }
+    );
+    expect(group2OnlyLabels).toHaveLength(1);
+    expect(group2OnlyLabels[0].childId).toBe('anna');
+    expect(group2OnlyLabels[0].groupId).toBe(2);
   });
 
   test('disambiguates duplicate first names, formats age rounded down to full months, and interrupts lines cleanly', () => {
@@ -305,9 +380,9 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     ]);
     expect(subtractHorizontalCutouts(100, 200, [{ left: 90, right: 210 }])).toEqual([]);
 
-    // Curated 20-color palette & stable name-hash colors with adjacent collision avoidance for 50 children
-    expect(CHILD_LINE_COLORS).toHaveLength(20);
-    expect(new Set(CHILD_LINE_COLORS).size).toBe(20);
+    // Curated 30-color palette & stable name-hash colors with adjacent collision avoidance for 50 children
+    expect(CHILD_LINE_COLORS).toHaveLength(30);
+    expect(new Set(CHILD_LINE_COLORS).size).toBe(30);
 
     const fiftyFamily: Family = {
       id: 'fam-50',
@@ -543,7 +618,8 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     await expect(canvasContainer).toHaveAttribute('data-transition-segments-count', '31');
     await expect(canvasContainer).toHaveAttribute('data-start-indicators-count', '2');
     await expect(canvasContainer).toHaveAttribute('data-end-indicators-count', '0');
-    expect(Number(await canvasContainer.getAttribute('data-inline-labels-count'))).toBeGreaterThan(0);
+    // Each of the 3 visible active children (Anna, Ben, Clara) gets at most one inline label in the visible viewport
+    await expect(canvasContainer).toHaveAttribute('data-inline-labels-count', '3');
 
     // Verify hover tooltip on Anna's group-change transition (yEnd-02 -> yEnd-03, Kleine Gruppe -> Große Gruppe on 01.03.yEnd)
     // Month indices: 0=yStart-09 .. 5=yEnd-02, 6=yEnd-03.
@@ -691,6 +767,34 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     expect(zoomAfterWheel).toBeGreaterThan(200);
 
     // Reset back to 100% / (0, 0)
+    await zoomResetBtn.click();
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    // Verify mouse scroll wheel & laptop touchpad two-finger vertical and horizontal pan (without Ctrl/Meta)
+    await expect(canvasContainer).toHaveCSS('overscroll-behavior', 'none');
+    await page.mouse.move(canvasBox.x + AXIS_LEFT_WIDTH + 120, canvasBox.y + AXIS_TOP_HEIGHT + 80);
+    await page.mouse.wheel(0, 50);
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '-50');
+
+    // Touchpad two-finger diagonal/horizontal pan (deltaX + deltaY)
+    await page.mouse.wheel(45, 25);
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '-45');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '-75');
+
+    // Shift + vertical mouse wheel also pans horizontally
+    await page.keyboard.down('Shift');
+    await page.mouse.wheel(0, 30);
+    await page.keyboard.up('Shift');
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '-75');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '-75');
+
+    // Reset back to 100% / (0, 0) before sticky-axis drag checks
     await zoomResetBtn.click();
     await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
     await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
