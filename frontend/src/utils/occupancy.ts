@@ -241,8 +241,8 @@ export function getDefaultOccupancyTimespan(now: Date = new Date()): {
   const startYear = currentMonth >= 9 ? currentYear : currentYear - 1;
   const startMonth = '09';
 
-  // Default end: "next august" (unless current date is in august, then "this august")
-  const endYear = currentMonth <= 8 ? currentYear : currentYear + 1;
+  // Default end: 24 months total (current + next childcare year, ending in August two years after startYear)
+  const endYear = startYear + 2;
   const endMonth = '08';
 
   return {
@@ -422,6 +422,35 @@ export function getPreviousMonthKey(monthKey: string): string {
     return `${y - 1}-12`;
   }
   return `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/**
+ * Returns the month key whose core month area is closest to `worldX`.
+ * Inside a core month area, returns that month.
+ * Inside a transition period between two consecutive months, returns the closer month
+ * (breaking exact midpoint ties in favor of the target/right month).
+ */
+export function findClosestMonthKey(
+  months: MonthColumnLayout[],
+  worldX: number
+): string | null {
+  if (months.length === 0 || !Number.isFinite(worldX)) {
+    return null;
+  }
+
+  let bestKey = months[0].month.key;
+  let bestDist = Math.abs(worldX - months[0].coreCenterX);
+
+  for (let i = 1; i < months.length; i++) {
+    const col = months[i];
+    const dist = Math.abs(worldX - col.coreCenterX);
+    if (dist <= bestDist + 1e-6) {
+      bestDist = dist;
+      bestKey = col.month.key;
+    }
+  }
+
+  return bestKey;
 }
 
 export function getNextMonthKey(monthKey: string): string {

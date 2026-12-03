@@ -35,6 +35,7 @@ import {
   computeTwoFingerTransform,
   formatChildHoverTitle,
   subtractHorizontalCutouts,
+  findClosestMonthKey,
   type Point2D,
   type ContentBounds,
   type ViewportTransform,
@@ -45,12 +46,17 @@ export interface OccupancyVisualTabProps {
   families: Family[];
   loading?: boolean;
   canWriteChildren?: boolean;
-  onOpenManageGroupChanges?: (child: Child, anchor: HTMLElement | string) => void;
+  onOpenManageGroupChanges?: (
+    child: Child,
+    anchor: HTMLElement | string,
+    defaultNewDate?: string
+  ) => void;
   isGroupEditorOpen?: boolean;
 }
 
 interface HoveredInfo {
   childId: string;
+  monthKey: string | null;
   title: string;
   lines: string[];
   color: string;
@@ -66,6 +72,9 @@ interface CanvasPalette {
   bandBg: string;
   bandBorder: string;
   coreColHighlight: string;
+  hoveredColHighlight: string;
+  hoveredHeaderBg: string;
+  hoveredHeaderText: string;
   headerDivider: string;
   yearDivider: string;
 }
@@ -80,6 +89,9 @@ function readCanvasPalette(): CanvasPalette {
       bandBg: '#f8fafc',
       bandBorder: '#e2e8f0',
       coreColHighlight: 'rgba(148, 163, 184, 0.08)',
+      hoveredColHighlight: 'rgba(37, 99, 235, 0.12)',
+      hoveredHeaderBg: 'rgba(37, 99, 235, 0.14)',
+      hoveredHeaderText: '#2563eb',
       headerDivider: '#cbd5e1',
       yearDivider: '#cbd5e1',
     };
@@ -102,6 +114,9 @@ function readCanvasPalette(): CanvasPalette {
     bandBg: isDark ? 'rgba(30, 41, 59, 0.65)' : '#f8fafc',
     bandBorder: getVar('--border', isDark ? '#334155' : '#e2e8f0'),
     coreColHighlight: isDark ? 'rgba(148, 163, 184, 0.09)' : 'rgba(148, 163, 184, 0.08)',
+    hoveredColHighlight: isDark ? 'rgba(138, 180, 248, 0.16)' : 'rgba(37, 99, 235, 0.12)',
+    hoveredHeaderBg: isDark ? 'rgba(138, 180, 248, 0.18)' : 'rgba(37, 99, 235, 0.14)',
+    hoveredHeaderText: getVar('--primary', isDark ? '#8ab4f8' : '#2563eb'),
     headerDivider: getVar('--border', isDark ? '#334155' : '#cbd5e1'),
     yearDivider: getVar('--border-strong', isDark ? '#475569' : '#cbd5e1'),
   };
@@ -686,6 +701,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
 
   const activeTooltip = pinned ?? (isDragging ? null : hovered);
   const hoveredChildId = activeTooltip?.childId ?? null;
+  const hoveredMonthKey = activeTooltip?.monthKey ?? null;
 
   const startIndicatorCount = useMemo(
     () => layout.indicators.filter((i) => i.kind === 'start').length,
@@ -790,6 +806,16 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     AXIS_LEFT_WIDTH + viewport.pan.x + (wx - contentOriginX) * effectiveScale;
   const worldToScreenY = (wy: number) =>
     AXIS_TOP_HEIGHT + viewport.pan.y + (wy - contentOriginY) * effectiveScale;
+  const screenToWorldX = (sx: number) =>
+    contentOriginX + (sx - AXIS_LEFT_WIDTH - viewport.pan.x) / effectiveScale;
+  const getPointerMonthKey = (
+    ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>,
+    fallbackMonthKey: string
+  ): string => {
+    const pointer = ev.target.getStage()?.getPointerPosition();
+    if (!pointer) return fallbackMonthKey;
+    return findClosestMonthKey(layout.months, screenToWorldX(pointer.x)) ?? fallbackMonthKey;
+  };
 
   const tooltipScreenX = activeTooltip ? worldToScreenX(activeTooltip.x) : 0;
   const tooltipScreenY = activeTooltip ? worldToScreenY(activeTooltip.y) : 0;
@@ -1078,6 +1104,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         data-pan-y={Math.round(viewport.pan.y)}
         data-first-month-screen-x={firstMonthScreenX}
         data-first-group-screen-y={firstGroupScreenY}
+        data-hovered-month={hoveredMonthKey || ''}
         style={{
           background: 'var(--bg-surface, #ffffff)',
           border: '1px solid var(--border, #e2e8f0)',
@@ -1154,18 +1181,25 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       />
                     ))}
 
-                    {/* Subtle vertical core month area shading */}
-                    {layout.months.map((col) => (
-                      <Rect
-                        key={`month-col-${col.month.key}`}
-                        x={col.coreStartX}
-                        y={firstBandTopY}
-                        width={CORE_MONTH_AREA_WIDTH}
-                        height={Math.max(0, lastBandBottomY - firstBandTopY)}
-                        fill={palette.coreColHighlight}
-                        listening={false}
-                      />
-                    ))}
+                    {/* Subtle vertical core month area shading (highlighted when a child line is hovered) */}
+                    {layout.months.map((col) => {
+                      const isHoveredMonth = hoveredMonthKey === col.month.key;
+                      return (
+                        <Rect
+                          key={`month-col-${col.month.key}`}
+                          x={col.coreStartX}
+                          y={firstBandTopY}
+                          width={CORE_MONTH_AREA_WIDTH}
+                          height={Math.max(0, lastBandBottomY - firstBandTopY)}
+                          fill={
+                            isHoveredMonth
+                              ? palette.hoveredColHighlight
+                              : palette.coreColHighlight
+                          }
+                          listening={false}
+                        />
+                      );
+                    })}
 
                     {/* Subtle vertical year boundary dividers inside content area */}
                     {layout.yearSpans.slice(0, -1).map((span) => {
@@ -1200,7 +1234,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       const isHovered = hoveredChildId === seg.childId;
                       const opacity = isHovered ? 1 : 0.9;
                       const isFlat = seg.y1 === seg.y2 && seg.fromGroupId === seg.toGroupId;
-                      const buildInfo = (): HoveredInfo => {
+                      const buildInfo = (monthKey: string): HoveredInfo => {
                         const title = formatChildHoverTitle(
                           seg.displayName,
                           seg.birthDate,
@@ -1215,6 +1249,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                         }
                         return {
                           childId: seg.childId,
+                          monthKey,
                           title,
                           lines,
                           color: seg.color,
@@ -1222,10 +1257,29 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           y: (seg.y1 + seg.y2) / 2,
                         };
                       };
-                      const handleEnter = () => {
+                      const resolveTransitionMonthKey = (
+                        ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>
+                      ): string => {
+                        const pointer = ev.target.getStage()?.getPointerPosition();
+                        if (!pointer) return seg.toMonthKey;
+                        const worldX = screenToWorldX(pointer.x);
+                        const midX = (seg.x1 + seg.x2) / 2;
+                        return worldX < midX - 1e-6 ? seg.fromMonthKey : seg.toMonthKey;
+                      };
+                      const handleEnter = (ev: Konva.KonvaEventObject<MouseEvent>) => {
                         if (dragStateRef.current || singleTouchPanRef.current) return;
                         setIsHoveringShape(true);
-                        setHovered(buildInfo());
+                        setHovered(buildInfo(resolveTransitionMonthKey(ev)));
+                      };
+                      const handleMove = (ev: Konva.KonvaEventObject<MouseEvent>) => {
+                        if (dragStateRef.current || singleTouchPanRef.current) return;
+                        const nextMonthKey = resolveTransitionMonthKey(ev);
+                        setHovered((prev) => {
+                          if (prev && prev.childId === seg.childId && prev.monthKey === nextMonthKey) {
+                            return prev;
+                          }
+                          return buildInfo(nextMonthKey);
+                        });
                       };
                       const handleLeave = () => {
                         setIsHoveringShape(false);
@@ -1233,7 +1287,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       };
                       const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
                         ev.cancelBubble = true;
-                        setPinned(buildInfo());
+                        setPinned(buildInfo(resolveTransitionMonthKey(ev)));
                       };
 
                       if (isFlat) {
@@ -1253,6 +1307,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                             lineCap="round"
                             hitStrokeWidth={hitStrokeWidth}
                             onMouseEnter={handleEnter}
+                            onMouseMove={handleMove}
                             onMouseLeave={handleLeave}
                             onClick={handlePin}
                             onTap={handlePin}
@@ -1275,6 +1330,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           lineJoin="round"
                           hitStrokeWidth={hitStrokeWidth}
                           onMouseEnter={handleEnter}
+                          onMouseMove={handleMove}
                           onMouseLeave={handleLeave}
                           onClick={handlePin}
                           onTap={handlePin}
@@ -1290,6 +1346,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       const spans = subtractHorizontalCutouts(seg.x1, seg.x2, cutouts);
                       const buildInfo = (): HoveredInfo => ({
                         childId: seg.childId,
+                        monthKey: seg.monthKey,
                         title: formatChildHoverTitle(
                           seg.displayName,
                           seg.birthDate,
@@ -1338,12 +1395,13 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     {orderedInlineLabels.map((lbl) => {
                       const isHovered = hoveredChildId === lbl.childId;
                       const textHeight = INLINE_LABEL_FONT_SIZE + 2;
-                      const buildInfo = (): HoveredInfo => ({
+                      const buildInfo = (monthKey: string): HoveredInfo => ({
                         childId: lbl.childId,
+                        monthKey,
                         title: formatChildHoverTitle(
                           lbl.displayName,
                           lbl.birthDate,
-                          lbl.monthKey
+                          monthKey
                         ),
                         lines: [],
                         color: lbl.color,
@@ -1352,7 +1410,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       });
                       const handlePin = (ev: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
                         ev.cancelBubble = true;
-                        setPinned(buildInfo());
+                        setPinned(buildInfo(getPointerMonthKey(ev, lbl.monthKey)));
                       };
                       return (
                         <Text
@@ -1373,10 +1431,24 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           shadowBlur={isHovered ? 4 : 0}
                           shadowOpacity={isHovered ? 0.35 : 0}
                           shadowEnabled={isHovered}
-                          onMouseEnter={() => {
+                          onMouseEnter={(ev) => {
                             if (dragStateRef.current || singleTouchPanRef.current) return;
                             setIsHoveringShape(true);
-                            setHovered(buildInfo());
+                            setHovered(buildInfo(getPointerMonthKey(ev, lbl.monthKey)));
+                          }}
+                          onMouseMove={(ev) => {
+                            if (dragStateRef.current || singleTouchPanRef.current) return;
+                            const nextMonthKey = getPointerMonthKey(ev, lbl.monthKey);
+                            setHovered((prev) => {
+                              if (
+                                prev &&
+                                prev.childId === lbl.childId &&
+                                prev.monthKey === nextMonthKey
+                              ) {
+                                return prev;
+                              }
+                              return buildInfo(nextMonthKey);
+                            });
                           }}
                           onMouseLeave={() => {
                             setIsHoveringShape(false);
@@ -1393,6 +1465,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       const isHovered = hoveredChildId === ind.childId;
                       const buildInfo = (): HoveredInfo => ({
                         childId: ind.childId,
+                        monthKey: ind.monthKey,
                         title: formatChildHoverTitle(
                           ind.displayName,
                           ind.birthDate,
@@ -1512,19 +1585,36 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     ) {
                       return null;
                     }
+                    const isHoveredMonth = hoveredMonthKey === col.month.key;
+                    const pillW = Math.max(scaledCoreW, 24);
                     return (
-                      <Text
-                        key={`axis-month-${col.month.key}`}
-                        x={centerX - labelW / 2}
-                        y={31}
-                        width={labelW}
-                        align="center"
-                        text={col.month.monthLabel}
-                        fontSize={12}
-                        fontFamily="Inter, system-ui, -apple-system, sans-serif"
-                        fill={palette.textSecondary}
-                        listening={false}
-                      />
+                      <React.Fragment key={`axis-month-${col.month.key}`}>
+                        {isHoveredMonth && (
+                          <Rect
+                            x={centerX - pillW / 2}
+                            y={28}
+                            width={pillW}
+                            height={18}
+                            fill={palette.hoveredHeaderBg}
+                            cornerRadius={4}
+                            listening={false}
+                          />
+                        )}
+                        <Text
+                          x={centerX - labelW / 2}
+                          y={31}
+                          width={labelW}
+                          align="center"
+                          text={col.month.monthLabel}
+                          fontSize={12}
+                          fontStyle={isHoveredMonth ? 'bold' : 'normal'}
+                          fontFamily="Inter, system-ui, -apple-system, sans-serif"
+                          fill={
+                            isHoveredMonth ? palette.hoveredHeaderText : palette.textSecondary
+                          }
+                          listening={false}
+                        />
+                      </React.Fragment>
                     );
                   })}
                 </Group>
@@ -1743,7 +1833,14 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                       e.stopPropagation();
                       const child = childById.get(pinned.childId);
                       if (child) {
-                        onOpenManageGroupChanges(child, tooltipRef.current || e.currentTarget);
+                        const defaultDateIso = pinned.monthKey
+                          ? `${pinned.monthKey}-01`
+                          : undefined;
+                        onOpenManageGroupChanges(
+                          child,
+                          tooltipRef.current || e.currentTarget,
+                          defaultDateIso
+                        );
                       }
                     }}
                     style={{

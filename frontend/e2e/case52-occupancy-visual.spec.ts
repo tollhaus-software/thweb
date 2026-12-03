@@ -30,42 +30,65 @@ import {
   formatChildAgeAtMonthStart,
   formatChildHoverTitle,
   subtractHorizontalCutouts,
+  findClosestMonthKey,
 } from '../src/utils/occupancy';
 import type { Family } from '../src/types/family';
 
 test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
-  test('getDefaultOccupancyTimespan computes last/this September and next/this August accurately', () => {
-    // November 2026 -> start: 2026-09 (last september), end: 2027-08 (next august)
+  test('getDefaultOccupancyTimespan computes 24-month window (current + next childcare year) accurately', () => {
+    // November 2026 -> start: 2026-09 (last september), end: 2028-08 (24 months)
     expect(getDefaultOccupancyTimespan(new Date(2026, 10, 30))).toEqual({
       startYear: 2026,
       startMonth: '09',
-      endYear: 2027,
+      endYear: 2028,
       endMonth: '08',
     });
 
-    // September 2026 -> start: 2026-09 (this september), end: 2027-08 (next august)
+    // September 2026 -> start: 2026-09 (this september), end: 2028-08 (24 months)
     expect(getDefaultOccupancyTimespan(new Date(2026, 8, 15))).toEqual({
       startYear: 2026,
       startMonth: '09',
+      endYear: 2028,
+      endMonth: '08',
+    });
+
+    // August 2026 -> start: 2025-09 (last september), end: 2027-08 (24 months)
+    expect(getDefaultOccupancyTimespan(new Date(2026, 7, 10))).toEqual({
+      startYear: 2025,
+      startMonth: '09',
       endYear: 2027,
       endMonth: '08',
     });
 
-    // August 2026 -> start: 2025-09 (last september), end: 2026-08 (this august)
-    expect(getDefaultOccupancyTimespan(new Date(2026, 7, 10))).toEqual({
-      startYear: 2025,
-      startMonth: '09',
-      endYear: 2026,
-      endMonth: '08',
-    });
-
-    // March 2026 -> start: 2025-09 (last september), end: 2026-08 (next august)
+    // March 2026 -> start: 2025-09 (last september), end: 2027-08 (24 months)
     expect(getDefaultOccupancyTimespan(new Date(2026, 2, 10))).toEqual({
       startYear: 2025,
       startMonth: '09',
-      endYear: 2026,
+      endYear: 2027,
       endMonth: '08',
     });
+  });
+
+  test('findClosestMonthKey picks hovered core month or closest month in transition period', () => {
+    const layout = computeOccupancyChartLayout([], '2026-09', '2026-11');
+    const [sep, oct, nov] = layout.months;
+
+    expect(findClosestMonthKey([], 100)).toBeNull();
+    // Inside September core area
+    expect(findClosestMonthKey(layout.months, sep.coreStartX + 2)).toBe('2026-09');
+    expect(findClosestMonthKey(layout.months, sep.coreCenterX)).toBe('2026-09');
+    expect(findClosestMonthKey(layout.months, sep.coreEndX)).toBe('2026-09');
+
+    // Transition between September and October
+    const transMid = (sep.coreEndX + oct.coreStartX) / 2;
+    expect(findClosestMonthKey(layout.months, sep.coreEndX + 2)).toBe('2026-09');
+    expect(findClosestMonthKey(layout.months, transMid - 0.5)).toBe('2026-09');
+    expect(findClosestMonthKey(layout.months, transMid)).toBe('2026-10');
+    expect(findClosestMonthKey(layout.months, transMid + 0.5)).toBe('2026-10');
+    expect(findClosestMonthKey(layout.months, oct.coreStartX - 2)).toBe('2026-10');
+
+    // Inside November core area
+    expect(findClosestMonthKey(layout.months, nov.coreCenterX)).toBe('2026-11');
   });
 
   test('computeOccupancyChartLayout computes monthly occupancy, sorting (younger up), sloped transitions, group changes, and start/end indicators', () => {
@@ -520,9 +543,10 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     expect(famRes.ok()).toBeTruthy();
     const family = await famRes.json();
 
-    // Calculate current default Kita year so the test is date-independent
+    // Calculate current default 24-month Kita window so the test is date-independent
     const defaultSpan = getDefaultOccupancyTimespan(new Date());
     const yStart = defaultSpan.startYear;
+    const yMid = yStart + 1;
     const yEnd = defaultSpan.endYear;
 
     // Helper to create child and group changes
@@ -559,10 +583,10 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       { change_date: `${yStart}-11-01T00:00:00Z`, target_group: 1 },
     ]);
 
-    // 2. Anna (oldest active, enrolled previous year, transitions in March of yEnd)
+    // 2. Anna (oldest active, enrolled previous year, transitions in March of yMid)
     await createChildWithChanges('Anna', '2021-04-10', [
       { change_date: `${yStart - 1}-09-01T00:00:00Z`, target_group: 1 },
-      { change_date: `${yEnd}-03-01T00:00:00Z`, target_group: 2 },
+      { change_date: `${yMid}-03-01T00:00:00Z`, target_group: 2 },
     ]);
 
     // 3. Ben (middle active, starts on yStart-09-01)
@@ -612,17 +636,18 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     expect(box!.width).toBeGreaterThan(100);
     expect(box!.height).toBeGreaterThan(100);
 
-    // Default Kita year (12 months): Anna (12m), Ben (12m, starts Sep), Clara (10m, starts Nov)
-    await expect(canvasContainer).toHaveAttribute('data-months-count', '12');
-    await expect(canvasContainer).toHaveAttribute('data-core-segments-count', '34');
-    await expect(canvasContainer).toHaveAttribute('data-transition-segments-count', '31');
+    // Default 24-month window: Anna (24m), Ben (24m, starts Sep), Clara (22m, starts Nov)
+    await expect(canvasContainer).toHaveAttribute('data-months-count', '24');
+    await expect(canvasContainer).toHaveAttribute('data-core-segments-count', '70');
+    await expect(canvasContainer).toHaveAttribute('data-transition-segments-count', '67');
     await expect(canvasContainer).toHaveAttribute('data-start-indicators-count', '2');
     await expect(canvasContainer).toHaveAttribute('data-end-indicators-count', '0');
     // Each of the 3 visible active children (Anna, Ben, Clara) gets at most one inline label in the visible viewport
     await expect(canvasContainer).toHaveAttribute('data-inline-labels-count', '3');
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', '');
 
-    // Verify hover tooltip on Anna's group-change transition (yEnd-02 -> yEnd-03, Kleine Gruppe -> Große Gruppe on 01.03.yEnd)
-    // Month indices: 0=yStart-09 .. 5=yEnd-02, 6=yEnd-03.
+    // Verify hover tooltip on Anna's group-change transition (yMid-02 -> yMid-03, Kleine Gruppe -> Große Gruppe on 01.03.yMid)
+    // Month indices: 0=yStart-09 .. 5=yMid-02, 6=yMid-03.
     const defaultBox = (await konvaCanvas.boundingBox())!;
     const group1Height = GROUP_PADDING_Y * 2 + (MIN_GROUP_SLOTS[1] - 1) * CHILD_LINE_DISTANCE;
     const annaFromRelY = CONTENT_PADDING_Y + GROUP_PADDING_Y + 2 * CHILD_LINE_DISTANCE; // slot 2 of Group 1
@@ -633,39 +658,41 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       5 * TRANSITION_AREA_WIDTH +
       TRANSITION_AREA_WIDTH / 2;
     const annaTransWorldRelY = (annaFromRelY + annaToRelY) / 2;
-    await page.mouse.move(
-      defaultBox.x + AXIS_LEFT_WIDTH + annaTransWorldRelX * BASE_VISUAL_SCALE,
-      defaultBox.y + AXIS_TOP_HEIGHT + annaTransWorldRelY * BASE_VISUAL_SCALE
+    const annaScreenX = Math.ceil(
+      defaultBox.x + AXIS_LEFT_WIDTH + annaTransWorldRelX * BASE_VISUAL_SCALE
     );
+    const annaScreenY = defaultBox.y + AXIS_TOP_HEIGHT + annaTransWorldRelY * BASE_VISUAL_SCALE;
+    await page.mouse.move(annaScreenX, annaScreenY);
     const hoverTooltip = page.getByTestId('occupancy-hover-tooltip');
     await expect(hoverTooltip).toBeVisible();
     await expect(hoverTooltip).toHaveAttribute('data-pinned', 'false');
-    const expectedAnnaAge = formatChildAgeAtMonthStart('2021-04-10', `${yEnd}-03`)!;
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yMid}-03`);
+    const expectedAnnaAge = formatChildAgeAtMonthStart('2021-04-10', `${yMid}-03`)!;
     await expect(hoverTooltip).toContainText(`Anna (${expectedAnnaAge})`);
     await expect(hoverTooltip).toContainText('Wechsel in Große Gruppe');
-    await expect(hoverTooltip).toContainText(`Zum 01.03.${yEnd}`);
+    await expect(hoverTooltip).toContainText(`Zum 01.03.${yMid}`);
 
     // Click while hovering Anna's transition -> tooltip stays pinned even when moving mouse away or clicking inside it
-    const annaScreenX = defaultBox.x + AXIS_LEFT_WIDTH + annaTransWorldRelX * BASE_VISUAL_SCALE;
-    const annaScreenY = defaultBox.y + AXIS_TOP_HEIGHT + annaTransWorldRelY * BASE_VISUAL_SCALE;
     await page.mouse.click(annaScreenX, annaScreenY);
     await expect(hoverTooltip).toHaveAttribute('data-pinned', 'true');
 
-    // Move mouse away -> pinned tooltip stays open with Anna's details
+    // Move mouse away -> pinned tooltip stays open with Anna's details and month stays highlighted
     await page.mouse.move(defaultBox.x + 10, defaultBox.y + 10);
     await expect(hoverTooltip).toBeVisible();
     await expect(hoverTooltip).toContainText(`Anna (${expectedAnnaAge})`);
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yMid}-03`);
 
     // Click inside the tooltip -> stays pinned
     await hoverTooltip.click();
     await expect(hoverTooltip).toBeVisible();
     await expect(hoverTooltip).toHaveAttribute('data-pinned', 'true');
 
-    // Click on blank canvas area outside the tooltip -> dismisses tooltip
+    // Click on blank canvas area outside the tooltip -> dismisses tooltip and clears month highlight
     await page.mouse.click(defaultBox.x + defaultBox.width - 20, defaultBox.y + defaultBox.height - 20);
     await expect(hoverTooltip).toHaveCount(0);
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', '');
 
-    // Verify hover tooltip on Clara's core month segment (month index 3 = yStart-12, slot 0 of Group 1)
+    // Verify hover tooltip & month highlight on Clara's core month segment (month index 3 = yStart-12, slot 0 of Group 1)
     const claraCoreWorldRelX =
       CONTENT_PADDING_X + 3 * (CORE_MONTH_AREA_WIDTH + TRANSITION_AREA_WIDTH) + CORE_MONTH_AREA_WIDTH / 2;
     const claraCoreWorldRelY = CONTENT_PADDING_Y + 14;
@@ -674,15 +701,35 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     await page.mouse.move(claraScreenX, claraScreenY);
     const expectedClaraAge = formatChildAgeAtMonthStart('2023-01-20', `${yStart}-12`)!;
     await expect(hoverTooltip).toHaveText(`Clara (${expectedClaraAge})`);
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yStart}-12`);
 
-    // Click Clara's segment to pin, then click outside the canvas (timespan toolbar) to dismiss
+    // Move along Clara's transition from yStart-12 -> yMid-01: left half highlights yStart-12, right half highlights yMid-01
+    const claraTransStartRelX =
+      CONTENT_PADDING_X + 4 * CORE_MONTH_AREA_WIDTH + 3 * TRANSITION_AREA_WIDTH;
+    await page.mouse.move(
+      defaultBox.x + AXIS_LEFT_WIDTH + (claraTransStartRelX + 4) * BASE_VISUAL_SCALE,
+      claraScreenY
+    );
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yStart}-12`);
+    await page.mouse.move(
+      defaultBox.x +
+        AXIS_LEFT_WIDTH +
+        (claraTransStartRelX + TRANSITION_AREA_WIDTH - 4) * BASE_VISUAL_SCALE,
+      claraScreenY
+    );
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yMid}-01`);
+
+    // Move back to Clara's core segment and click to pin, then click outside the canvas (timespan toolbar) to dismiss
+    await page.mouse.move(claraScreenX, claraScreenY);
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', `${yStart}-12`);
     await page.mouse.click(claraScreenX, claraScreenY);
     await expect(hoverTooltip).toHaveAttribute('data-pinned', 'true');
     await page.getByTestId('occupancy-timespan-selector').click({ position: { x: 5, y: 5 } });
     await expect(hoverTooltip).toHaveCount(0);
 
-    // Move mouse off canvas so tooltip clears before later steps
+    // Move mouse off canvas so tooltip and month highlight clear before later steps
     await page.mouse.move(defaultBox.x + 10, defaultBox.y + 10);
+    await expect(canvasContainer).toHaveAttribute('data-hovered-month', '');
 
     // Verify canvas actually has non-transparent drawn pixels
     const hasDrawnPixels = await konvaCanvas.evaluate((el) => {
@@ -701,7 +748,7 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     const entryItems = page.getByTestId('occupancy-entry-item');
     await expect(entryItems).toHaveCount(3);
     await expect(entryItems.nth(0)).toHaveText(
-      `Anna (10.04.2021) - Kleine Gr., 01.03.${yEnd} → Grosse Gr.`
+      `Anna (10.04.2021) - Kleine Gr., 01.03.${yMid} → Grosse Gr.`
     );
     await expect(entryItems.nth(1)).toHaveText('Ben (15.06.2022) - Kleine Gr.');
     await expect(entryItems.nth(2)).toHaveText(
@@ -721,20 +768,21 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     // Pinned tooltip stays open while interacting with the GroupChangesPopover
     await expect(hoverTooltip).toBeVisible();
 
-    // Add a new group change for Clara: 01.05.yEnd -> Große Gruppe (2)
+    // Add a new group change for Clara: default date should be 01.12.yStart (first day of popup's month)
     await groupPopover.getByTitle('Gruppenwechsel hinzufügen').click();
     const newDateInput = groupPopover.locator('input[type="text"]');
-    await newDateInput.fill(`01.05.${yEnd}`);
+    await expect(newDateInput).toHaveValue(`01.12.${yStart}`);
+    await newDateInput.fill(`01.05.${yMid}`);
     await groupPopover.locator('select').selectOption('2');
     await groupPopover.getByTitle('Speichern').click();
 
     await expect(entryItems.nth(2)).toHaveText(
-      `Clara (20.01.2023) - –, 01.11.${yStart} → Kleine Gr., 01.05.${yEnd} → Grosse Gr.`
+      `Clara (20.01.2023) - –, 01.11.${yStart} → Kleine Gr., 01.05.${yMid} → Grosse Gr.`
     );
-    await expect(groupPopover).toContainText(`01.05.${yEnd}`);
+    await expect(groupPopover).toContainText(`01.05.${yMid}`);
 
     // Delete the newly added group change and verify live revert
-    const addedRow = groupPopover.locator('tbody tr', { hasText: `01.05.${yEnd}` });
+    const addedRow = groupPopover.locator('tbody tr', { hasText: `01.05.${yMid}` });
     page.once('dialog', (dialog) => dialog.accept());
     await addedRow.locator('button[title="Löschen"]').click();
     await expect(entryItems.nth(2)).toHaveText(

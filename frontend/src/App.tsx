@@ -2548,6 +2548,7 @@ const Dashboard: React.FC = () => {
   // Group Change popover state
   const [targetChildGroupChanges, setTargetChildGroupChanges] = React.useState<Child | null>(null);
   const [groupPopoverAnchor, setGroupPopoverAnchor] = React.useState<HTMLElement | string | null>(null);
+  const [groupPopoverDefaultDate, setGroupPopoverDefaultDate] = React.useState<string | undefined>(undefined);
 
   // Familiencard popover state
   const [targetChildFamiliencards, setTargetChildFamiliencards] = React.useState<Child | null>(null);
@@ -4288,14 +4289,20 @@ const Dashboard: React.FC = () => {
     await fetchFamilies();
   };
 
-  const openManageGroupChanges = (child: Child, anchor: HTMLElement | string) => {
+  const openManageGroupChanges = (
+    child: Child,
+    anchor: HTMLElement | string,
+    defaultNewDate?: string
+  ) => {
     setTargetChildGroupChanges(child);
     setGroupPopoverAnchor(anchor);
+    setGroupPopoverDefaultDate(defaultNewDate);
   };
 
   const closeManageGroupChanges = () => {
     setGroupPopoverAnchor(null);
     setTargetChildGroupChanges(null);
+    setGroupPopoverDefaultDate(undefined);
   };
 
   const handleAddGroupChange = async (childId: string, changeDate: string, targetGroup: number) => {
@@ -8349,11 +8356,12 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
 
         {/* Manage Group Changes Popover */}
         <GroupChangesPopover
-          key={activeChildForGroupChanges?.id || 'group-popover'}
+          key={`${activeChildForGroupChanges?.id || 'group-popover'}-${groupPopoverDefaultDate || ''}`}
           isOpen={Boolean(groupPopoverAnchor && activeChildForGroupChanges)}
           anchorEl={groupPopoverAnchor}
           onClose={closeManageGroupChanges}
           child={activeChildForGroupChanges}
+          defaultNewDate={groupPopoverDefaultDate}
           onAddGroupChange={handleAddGroupChange}
           onUpdateGroupChange={handleUpdateGroupChange}
           onDeleteGroupChange={handleDeleteGroupChange}

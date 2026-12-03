@@ -33,6 +33,7 @@ interface GroupChangesPopoverProps {
   onUpdateGroupChange?: (changeId: string, changeDate: string, targetGroup: number) => Promise<void>;
   onDeleteGroupChange: (changeId: string) => Promise<void>;
   readOnly?: boolean;
+  defaultNewDate?: string; // ISO YYYY-MM-DD
 }
 
 export const GroupChangesPopover: React.FC<GroupChangesPopoverProps> = ({
@@ -44,6 +45,7 @@ export const GroupChangesPopover: React.FC<GroupChangesPopoverProps> = ({
   onUpdateGroupChange,
   onDeleteGroupChange,
   readOnly = false,
+  defaultNewDate,
 }) => {
   // Sort changes chronologically: oldest at the top
   const sortedChanges = React.useMemo(() => {
@@ -64,6 +66,9 @@ export const GroupChangesPopover: React.FC<GroupChangesPopoverProps> = ({
   }, [sortedChanges]);
 
   const getInitialNewDate = (): string => {
+    if (defaultNewDate && /^\d{4}-\d{2}-\d{2}$/.test(defaultNewDate)) {
+      return CURRENT_LOCALE === 'de' ? formatDisplayDate(defaultNewDate) : defaultNewDate;
+    }
     const today = new Date();
     return CURRENT_LOCALE === 'de' ? formatDisplayDate(today) : today.toISOString().split('T')[0];
   };
