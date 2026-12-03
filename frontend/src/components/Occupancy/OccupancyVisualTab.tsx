@@ -558,9 +558,30 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     startClientY: number;
     startPan: Point2D;
   } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!isDragging) return;
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const handleStageMouseDown = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+    // Only pan with primary mouse button on blank canvas area (not on interactive child lines)
+    if (e.evt.button !== 0) return;
+    if (e.target !== e.target.getStage()) return;
+
+    dragCleanupRef.current?.();
+
+    dragStateRef.current = {
+      startClientX: e.evt.clientX,
+      startClientY: e.evt.clientY,
+      startPan: viewportRef.current.pan,
+    };
+    setHovered(null);
+    setPinned(null);
+    setIsDragging(true);
 
     const handleMouseMove = (ev: MouseEvent) => {
       const drag = dragStateRef.current;
@@ -582,34 +603,23 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       });
     };
 
+    const cleanup = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+      dragCleanupRef.current = null;
+    };
+
     const handleMouseUp = () => {
       dragStateRef.current = null;
       setIsDragging(false);
+      cleanup();
     };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('blur', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('blur', handleMouseUp);
-    };
-  }, [isDragging]);
-
-  const handleStageMouseDown = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
-    // Only pan with primary mouse button on blank canvas area (not on interactive child lines)
-    if (e.evt.button !== 0) return;
-    if (e.target !== e.target.getStage()) return;
-
-    dragStateRef.current = {
-      startClientX: e.evt.clientX,
-      startClientY: e.evt.clientY,
-      startPan: viewportRef.current.pan,
-    };
-    setHovered(null);
-    setPinned(null);
-    setIsDragging(true);
+    dragCleanupRef.current = cleanup;
   }, []);
 
   const handleStageTouchStart = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
@@ -1186,7 +1196,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     )}
 
                     {/* Child line transition segments */}
-                    {orderedTransitionSegments.map((seg) => {
+                    {orderedTransitionSegments.flatMap((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
                       const opacity = isHovered ? 1 : 0.9;
                       const isFlat = seg.y1 === seg.y2 && seg.fromGroupId === seg.toGroupId;
@@ -1250,7 +1260,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                         ));
                       }
 
-                      return (
+                      return [
                         <Line
                           key={`trans-${seg.childId}-${seg.fromMonthKey}-${seg.toMonthKey}`}
                           points={seg.points}
@@ -1268,12 +1278,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           onMouseLeave={handleLeave}
                           onClick={handlePin}
                           onTap={handlePin}
-                        />
-                      );
+                        />,
+                      ];
                     })}
 
                     {/* Child line core month segments (interrupted cleanly around inline labels) */}
-                    {orderedCoreMonthSegments.map((seg) => {
+                    {orderedCoreMonthSegments.flatMap((seg) => {
                       const isHovered = hoveredChildId === seg.childId;
                       const opacity = isHovered ? 1 : 0.95;
                       const cutouts = labelCutoutsMap.get(`${seg.childId}@${seg.y}`) || [];

@@ -76,26 +76,30 @@ export const AddressEditor = <T extends AddressEditorParent>({
   };
 
   useEffect(() => {
-    if (isEditing) {
-      if (mode === 'shared') {
-        setTimeout(() => {
-          if (sharedInputRef.current) {
-            sharedInputRef.current.focus();
-            const len = sharedInputRef.current.value.length;
-            sharedInputRef.current.setSelectionRange(len, len);
-          }
-        }, 50);
-      } else {
-        setTimeout(() => {
-          const targetInput = indInputRefs.current[parent.id] || Object.values(indInputRefs.current)[0];
-          if (targetInput) {
-            targetInput.focus();
-            const len = targetInput.value.length;
-            targetInput.setSelectionRange(len, len);
-          }
-        }, 50);
-      }
-    }
+    if (!isEditing) return;
+
+    const frameId = requestAnimationFrame(() => {
+      const targetInput =
+        mode === 'shared'
+          ? sharedInputRef.current
+          : indInputRefs.current[parent.id] || Object.values(indInputRefs.current)[0];
+      if (!targetInput) return;
+
+      // Avoid clobbering focus/selection if the user already focused an address input
+      const active = document.activeElement;
+      const alreadyFocusedAddressInput =
+        active === sharedInputRef.current ||
+        Object.values(indInputRefs.current).includes(active as HTMLInputElement);
+      if (alreadyFocusedAddressInput) return;
+
+      targetInput.focus();
+      const len = targetInput.value.length;
+      targetInput.setSelectionRange(len, len);
+    });
+
+    return () => {
+      cancelAnimationFrame(frameId);
+    };
   }, [isEditing, mode, parent.id]);
 
   const handleModeChange = (newMode: 'shared' | 'individual') => {

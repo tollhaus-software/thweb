@@ -107,8 +107,53 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
       expect(periodBarBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 2);
       expect(calBox.y).toBeGreaterThanOrEqual(periodBarBox.y + periodBarBox.height - 2);
     }
-    // On desktop in Calendar view, full month name is displayed (November 2026)
-    await expect(page.getByTestId('va-period-label')).toHaveText('November 2026');
+    // Compute current month/year dynamically so assertions remain valid regardless of test date
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonthIdx = now.getMonth(); // 0..11
+    const monthPad = String(currentMonthIdx + 1).padStart(2, '0');
+    const monthNamesDE = [
+      'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+      'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember',
+    ];
+    const shortMonthNamesDE = [
+      'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez',
+    ];
+    const expectedMonthLabelDesktop = `${monthNamesDE[currentMonthIdx]} ${currentYear}`;
+    const expectedMonthLabelMobile = `${shortMonthNamesDE[currentMonthIdx]} ${currentYear}`;
+    const absenceStartDE = `10.${monthPad}.${currentYear}`;
+    const absenceEndDE = `15.${monthPad}.${currentYear}`;
+    const absenceRangeDE = `${absenceStartDE} – ${absenceEndDE}`;
+    const rangeStartDE = `23.${monthPad}.${currentYear}`;
+    const rangeEndDE = `26.${monthPad}.${currentYear}`;
+    const overlapStartDE = `12.${monthPad}.${currentYear}`;
+    const overlapEndDE = `18.${monthPad}.${currentYear}`;
+
+    // Pick a guaranteed weekday and weekend day outside the 10..15 absence range (within 16..28 so valid in all months)
+    let okWeekdayDay = 16;
+    let weekendDay = 16;
+    for (let d = 16; d <= 28; d++) {
+      const dow = new Date(currentYear, currentMonthIdx, d).getDay();
+      if (dow >= 1 && dow <= 5) {
+        okWeekdayDay = d;
+        break;
+      }
+    }
+    for (let d = 16; d <= 28; d++) {
+      const dow = new Date(currentYear, currentMonthIdx, d).getDay();
+      if (dow === 0 || dow === 6) {
+        weekendDay = d;
+        break;
+      }
+    }
+    const dayCell = (day: number) =>
+      page.locator('.va-day-cell', {
+        has: page.locator('.va-day-number', { hasText: new RegExp(`^${day}$`) }),
+      }).first();
+
+    // On desktop in Calendar view, full month name is displayed
+    await expect(page.getByTestId('va-period-label')).toHaveText(expectedMonthLabelDesktop);
 
     // Verify "+ Abwesenheit eintragen" IS visible
     const addBtn = page.getByRole('button', { name: /(Abwesenheit eintragen|Add Absence)/i });
@@ -118,13 +163,13 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
     await addBtn.click();
     await expect(page.getByRole('heading', { name: /(Abwesenheit eintragen|Add Absence)/i })).toBeVisible();
 
-    // Fill form: Start 2026-11-10, End 2026-11-15, Note "Bufdi Seminar A"
+    // Fill form: 10..15 of current month, Note "Bufdi Seminar A"
     const startInput = page.locator('.va-modal input[placeholder="TT.MM.JJJJ"]').first();
     const endInput = page.locator('.va-modal input[placeholder="TT.MM.JJJJ"]').nth(1);
     const noteInput = page.locator('#va-note-input');
 
-    await startInput.fill('10.11.2026');
-    await endInput.fill('15.11.2026');
+    await startInput.fill(absenceStartDE);
+    await endInput.fill(absenceEndDE);
     await noteInput.fill('Bufdi Seminar A');
 
     // Save
@@ -133,63 +178,63 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
 
     // Switch to List view (Desktop)
     await page.getByRole('button', { name: /(Liste|List)/i }).click();
-    // In List view, the selector is a year selector showing "2026"
-    await expect(page.getByTestId('va-period-label')).toHaveText('2026');
+    // In List view, the selector is a year selector showing the current year
+    await expect(page.getByTestId('va-period-label')).toHaveText(String(currentYear));
     await expect(page.locator('.va-desktop-table')).toBeVisible();
     await expect(page.locator('.va-mobile-cards')).toBeHidden();
-    await expect(page.locator('.va-desktop-table').getByText('10.11.2026 – 15.11.2026')).toBeVisible();
+    await expect(page.locator('.va-desktop-table').getByText(absenceRangeDE)).toBeVisible();
     await expect(page.locator('.va-desktop-table').getByText('Bufdi Seminar A')).toBeVisible();
     await expect(page.locator('.va-desktop-table').getByText(/6 (Tage|days)/i)).toBeVisible();
 
-    // Navigating to previous year (2025) filters out the 2026 absence; Today button restores 2026
+    // Navigating to previous year filters out the current-year absence; Today button restores current year
     await page.getByTestId('va-period-selector').getByRole('button', { name: 'Vorheriges Jahr' }).click();
-    await expect(page.getByTestId('va-period-label')).toHaveText('2025');
+    await expect(page.getByTestId('va-period-label')).toHaveText(String(currentYear - 1));
     await expect(page.locator('.va-desktop-table')).toBeHidden();
     await page.locator('.va-today-btn').click();
-    await expect(page.getByTestId('va-period-label')).toHaveText('2026');
+    await expect(page.getByTestId('va-period-label')).toHaveText(String(currentYear));
     await expect(page.locator('.va-desktop-table').getByText('Bufdi Seminar A')).toBeVisible();
 
     // Switch back to Calendar view to test markings, colors, and hover
     await page.getByRole('button', { name: /(Kalender|Calendar)/i }).click();
 
     // Weekdays without absence should have greenish styling
-    const day24 = page.locator('.va-day-cell:has-text("24")').first();
-    await expect(day24).toHaveClass(/is-weekday-ok/);
+    const okWeekdayCell = dayCell(okWeekdayDay);
+    await expect(okWeekdayCell).toHaveClass(/is-weekday-ok/);
 
     // Weekends should have weekend class and not greenish
-    const day22 = page.locator('.va-day-cell:has-text("22")').first(); // Sunday
-    await expect(day22).toHaveClass(/is-weekend/);
-    await expect(day22).not.toHaveClass(/is-weekday-ok/);
+    const weekendCell = dayCell(weekendDay);
+    await expect(weekendCell).toHaveClass(/is-weekend/);
+    await expect(weekendCell).not.toHaveClass(/is-weekday-ok/);
 
-    // Hover over existing absence (10.11 - 15.11)
-    const day12 = page.locator('.va-day-cell:has-text("12")').first();
+    // Hover over existing absence (10..15)
+    const day12 = dayCell(12);
     await day12.hover();
     await expect(day12).toHaveClass(/is-absence-hovered/);
     await expect(day12.locator('.va-hover-pencil')).toBeVisible();
 
     // Test Two-Click Range Selection Flow:
     // Click Day 23 (start date)
-    const day23 = page.locator('.va-day-cell:has-text("23")').first();
+    const day23 = dayCell(23);
     await day23.click();
 
     // Selection bar appears with "Enddatum auswählen"
     const selectionBar = page.locator('.va-selection-bar');
     await expect(selectionBar).toBeVisible();
-    await expect(selectionBar).toContainText('23.11.2026');
+    await expect(selectionBar).toContainText(rangeStartDE);
     await expect(selectionBar).toContainText(/(Enddatum auswählen|Select end date)/i);
 
     // Hover Day 26 to test preview
-    const day26 = page.locator('.va-day-cell:has-text("26")').first();
+    const day26 = dayCell(26);
     await day26.hover();
     await expect(day26).toHaveClass(/is-in-range/);
 
     // Click Day 26 to finalize range
     await day26.click();
 
-    // Add Absence modal opens pre-filled with 23.11.2026 - 26.11.2026
+    // Add Absence modal opens pre-filled with 23..26 of current month
     await expect(page.getByRole('heading', { name: /(Abwesenheit eintragen|Add Absence)/i })).toBeVisible();
-    await expect(startInput).toHaveValue('23.11.2026');
-    await expect(endInput).toHaveValue('26.11.2026');
+    await expect(startInput).toHaveValue(rangeStartDE);
+    await expect(endInput).toHaveValue(rangeEndDE);
 
     // Cancel modal
     await page.getByRole('button', { name: /(Abbrechen|Cancel)/i }).click();
@@ -199,7 +244,7 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
     await page.setViewportSize({ width: 375, height: 667 });
     const mobileBadgeText = page.locator('.va-badge-type').first();
     await expect(mobileBadgeText).toBeHidden();
-    await expect(page.getByTestId('va-period-label')).toHaveText('Nov 2026');
+    await expect(page.getByTestId('va-period-label')).toHaveText(expectedMonthLabelMobile);
 
     // Test mobile "..." overflow menu -> BuFDI Name popover with OK/Cancel buttons
     const mobileOverflowBtn = page.getByTestId('va-mobile-overflow-btn');
@@ -213,14 +258,14 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
     await page.getByTestId('va-bufdi-name-cancel-btn').click();
     await expect(bufdiNameInput).toBeHidden();
 
-    // In List view on mobile, year selector is shown ("2026"), cards should be displayed and desktop table hidden
+    // In List view on mobile, year selector is shown, cards should be displayed and desktop table hidden
     await page.getByRole('button', { name: /(Liste|List)/i }).click();
-    await expect(page.getByTestId('va-period-label')).toHaveText('2026');
+    await expect(page.getByTestId('va-period-label')).toHaveText(String(currentYear));
     await expect(page.locator('.va-mobile-cards')).toBeVisible();
     await expect(page.locator('.va-desktop-table')).toBeHidden();
     const firstCard = page.locator('.va-card').first();
     await expect(firstCard).toBeVisible();
-    await expect(firstCard).toContainText('10.11.2026 – 15.11.2026');
+    await expect(firstCard).toContainText(absenceRangeDE);
     await expect(firstCard).toContainText('Bufdi Seminar A');
 
     // Switch back to Calendar view and restore desktop viewport
@@ -230,7 +275,7 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
     // Try creating an overlapping absence
     await addBtn.click();
 
-    // Verify Date Picker dropdown opens and marks existing absence in November 2026
+    // Verify Date Picker dropdown opens and marks existing absence in current month
     await page.locator('.va-picker-btn').first().click();
     await expect(page.locator('.easy-edit-calendar-dropdown')).toBeVisible();
     const markedDay = page.locator('.easy-edit-calendar-dropdown [title*="Bufdi Seminar A"]').first();
@@ -238,8 +283,8 @@ test.describe('Test Case 45: Volunteer Absences (Abwesenheit Freiwillige)', () =
     // Close picker by clicking the button
     await page.locator('.va-picker-btn').first().click();
 
-    await startInput.fill('12.11.2026');
-    await endInput.fill('18.11.2026');
+    await startInput.fill(overlapStartDE);
+    await endInput.fill(overlapEndDE);
     await noteInput.fill('Overlap Test');
     await page.locator('.va-modal').getByRole('button', { name: /(Speichern|Save)/i }).click();
 
