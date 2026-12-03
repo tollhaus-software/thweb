@@ -32,6 +32,7 @@ import { EventsTab } from './components/Events/EventsTab';
 import { EventsImportTab } from './components/Events/EventsImportTab';
 import { EventsSyncTab } from './components/Events/EventsSyncTab';
 import { getCalendarEventDisplayTitle } from './utils/calendarEvents';
+import type { OccupancyVisualSnapshot } from './utils/occupancy';
 import { PersonalHygieneTab } from './components/Hygiene/PersonalHygieneTab';
 import { HygieneDocumentTab } from './components/Hygiene/HygieneDocumentTab';
 import { VolunteerAbsencesTab } from './components/VolunteerAbsences/VolunteerAbsencesTab';
@@ -2374,14 +2375,63 @@ const Dashboard: React.FC = () => {
   }, [activeTab, canReadEvents, canImportEvents, canReadFamiliesAll, canReadOccupancyVisual, canReadOverview, canReadFees, canReadFeesAll, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, canManageHygiene, canAccessPersonalHygiene, canManageDashboardTodos, hasPermission, navPerms, isMainPageActive]);
 
   // Navigation & Highlighting state (Patterns 2 & 3)
+  type ReturnNavFromTab =
+    | 'families'
+    | 'contacts'
+    | 'parents'
+    | 'children'
+    | 'members'
+    | 'occupancyVisual';
+
   const [highlightTarget, setHighlightTarget] = React.useState<{ id: string; key: number } | null>(null);
   const highlightedRowId = highlightTarget?.id ?? null;
   const [returnNav, setReturnNav] = React.useState<{
     familyId: string;
     familyName: string;
     type: 'parent' | 'child' | 'family';
-    fromTab?: 'families' | 'contacts' | 'parents' | 'children' | 'members';
+    fromTab?: ReturnNavFromTab;
+    restoreLifecycleFilter?: 'all' | 'active' | 'former';
   } | null>(null);
+  const [occupancyVisualRestoreState, setOccupancyVisualRestoreState] =
+    React.useState<OccupancyVisualSnapshot | null>(null);
+  const lastHandledNavRef = React.useRef<{ href: string; state: unknown } | null>(null);
+
+  const pushReturnNavHistory = React.useCallback(
+    (
+      nextHash: string,
+      originStatePatch: {
+        returnHighlightId?: string;
+        occupancyVisualSnapshot?: OccupancyVisualSnapshot;
+        returnLifecycleFilter?: 'all' | 'active' | 'former';
+      },
+      targetStatePatch?: {
+        targetLifecycleFilter?: 'all' | 'active' | 'former';
+      }
+    ) => {
+      const prevState =
+        window.history.state && typeof window.history.state === 'object'
+          ? window.history.state
+          : {};
+      window.history.replaceState(
+        {
+          ...prevState,
+          ...originStatePatch,
+        },
+        '',
+        window.location.href
+      );
+      const pushedState = {
+        pushedFromReturnNav: true,
+        ...targetStatePatch,
+      };
+      window.history.pushState(pushedState, '', `#${nextHash}`);
+      lastHandledNavRef.current = {
+        href: window.location.href,
+        state: pushedState,
+      };
+    },
+    []
+  );
 
   const handleJumpToParent = React.useCallback(
     (
@@ -2392,6 +2442,7 @@ const Dashboard: React.FC = () => {
     ) => {
       setGlobalFilter('');
       setActiveTab('parents');
+      localStorage.setItem('thweb_active_tab', 'parents');
       setHighlightTarget({ id: parentId, key: Date.now() });
       setReturnNav({ familyId, familyName, type: 'parent', fromTab });
       const params = new URLSearchParams({
@@ -2401,9 +2452,11 @@ const Dashboard: React.FC = () => {
         type: 'parent',
         fromTab,
       });
-      window.location.hash = `parents?${params.toString()}`;
+      pushReturnNavHistory(`parents?${params.toString()}`, {
+        returnHighlightId: familyId,
+      });
     },
-    []
+    [pushReturnNavHistory]
   );
 
   const handleJumpToChild = React.useCallback(
@@ -2415,6 +2468,7 @@ const Dashboard: React.FC = () => {
     ) => {
       setGlobalFilter('');
       setActiveTab('children');
+      localStorage.setItem('thweb_active_tab', 'children');
       setHighlightTarget({ id: childId, key: Date.now() });
       setReturnNav({ familyId, familyName, type: 'child', fromTab });
       const params = new URLSearchParams({
@@ -2424,40 +2478,106 @@ const Dashboard: React.FC = () => {
         type: 'child',
         fromTab,
       });
-      window.location.hash = `children?${params.toString()}`;
+      pushReturnNavHistory(`children?${params.toString()}`, {
+        returnHighlightId: familyId,
+      });
     },
-    []
+    [pushReturnNavHistory]
   );
 
-  const handleJumpFromParentsToChildren = React.useCallback((familyId: string, familyName: string) => {
-    setGlobalFilter('');
-    setActiveTab('children');
-    setHighlightTarget({ id: familyId, key: Date.now() });
-    setReturnNav({ familyId, familyName, type: 'family', fromTab: 'parents' });
-    const params = new URLSearchParams({
-      fromFamily: familyId,
-      familyName,
-      highlight: familyId,
-      type: 'family',
-      fromTab: 'parents',
-    });
-    window.location.hash = `children?${params.toString()}`;
-  }, []);
+  const handleJumpFromOccupancyVisualToChild = React.useCallback(
+    (child: Child, snapshot: OccupancyVisualSnapshot) => {
+      const fam = families.find(
+        (f) => f.id === child.family_id || (f.children || []).some((c) => c.id === child.id)
+      );
+      const familyId = fam?.id || child.family_id || child.id;
+      const familyName = fam
+        ? getFamilyName(fam)
+        : child.last_name || child.first_name || 'Familie';
 
-  const handleJumpFromChildrenToParents = React.useCallback((familyId: string, familyName: string) => {
-    setGlobalFilter('');
-    setActiveTab('parents');
-    setHighlightTarget({ id: familyId, key: Date.now() });
-    setReturnNav({ familyId, familyName, type: 'family', fromTab: 'children' });
-    const params = new URLSearchParams({
-      fromFamily: familyId,
-      familyName,
-      highlight: familyId,
-      type: 'family',
-      fromTab: 'children',
-    });
-    window.location.hash = `parents?${params.toString()}`;
-  }, []);
+      let restoreLifecycleFilter: 'all' | 'active' | 'former' | undefined;
+      if (fam) {
+        const isFormer = isFamilyFormer(fam);
+        if (
+          (mgaLifecycleFilter === 'active' && isFormer) ||
+          (mgaLifecycleFilter === 'former' && !isFormer)
+        ) {
+          restoreLifecycleFilter = mgaLifecycleFilter;
+          setMgaLifecycleFilter('all');
+        }
+      }
+
+      setGlobalFilter('');
+      setActiveTab('children');
+      localStorage.setItem('thweb_active_tab', 'children');
+      setHighlightTarget({ id: child.id, key: Date.now() });
+      setReturnNav({
+        familyId,
+        familyName,
+        type: 'child',
+        fromTab: 'occupancyVisual',
+        restoreLifecycleFilter,
+      });
+      const params = new URLSearchParams({
+        fromFamily: familyId,
+        familyName,
+        highlight: child.id,
+        type: 'child',
+        fromTab: 'occupancyVisual',
+      });
+      pushReturnNavHistory(
+        `children?${params.toString()}`,
+        {
+          occupancyVisualSnapshot: snapshot,
+          ...(restoreLifecycleFilter ? { returnLifecycleFilter: restoreLifecycleFilter } : {}),
+        },
+        restoreLifecycleFilter ? { targetLifecycleFilter: 'all' } : undefined
+      );
+    },
+    [families, mgaLifecycleFilter, pushReturnNavHistory]
+  );
+
+  const handleJumpFromParentsToChildren = React.useCallback(
+    (familyId: string, familyName: string) => {
+      setGlobalFilter('');
+      setActiveTab('children');
+      localStorage.setItem('thweb_active_tab', 'children');
+      setHighlightTarget({ id: familyId, key: Date.now() });
+      setReturnNav({ familyId, familyName, type: 'family', fromTab: 'parents' });
+      const params = new URLSearchParams({
+        fromFamily: familyId,
+        familyName,
+        highlight: familyId,
+        type: 'family',
+        fromTab: 'parents',
+      });
+      pushReturnNavHistory(`children?${params.toString()}`, {
+        returnHighlightId: familyId,
+      });
+    },
+    [pushReturnNavHistory]
+  );
+
+  const handleJumpFromChildrenToParents = React.useCallback(
+    (familyId: string, familyName: string) => {
+      setGlobalFilter('');
+      setActiveTab('parents');
+      localStorage.setItem('thweb_active_tab', 'parents');
+      setHighlightTarget({ id: familyId, key: Date.now() });
+      setReturnNav({ familyId, familyName, type: 'family', fromTab: 'children' });
+      const params = new URLSearchParams({
+        fromFamily: familyId,
+        familyName,
+        highlight: familyId,
+        type: 'family',
+        fromTab: 'children',
+      });
+      pushReturnNavHistory(`parents?${params.toString()}`, {
+        returnHighlightId: familyId,
+      });
+    },
+    [pushReturnNavHistory]
+  );
 
   const handleJumpToFamily = React.useCallback(
     (
@@ -2466,6 +2586,7 @@ const Dashboard: React.FC = () => {
     ) => {
       setGlobalFilter('');
       setActiveTab('families');
+      localStorage.setItem('thweb_active_tab', 'families');
       setHighlightTarget({ id: familyId, key: Date.now() });
       setReturnNav({ familyId, familyName: '', type: 'family', fromTab });
       const params = new URLSearchParams({
@@ -2474,16 +2595,32 @@ const Dashboard: React.FC = () => {
         type: 'family',
         fromTab,
       });
-      window.location.hash = `families?${params.toString()}`;
+      pushReturnNavHistory(`families?${params.toString()}`, {
+        returnHighlightId: familyId,
+      });
     },
-    []
+    [pushReturnNavHistory]
   );
 
   const handleReturnToFamilies = React.useCallback(() => {
+    const historyState =
+      window.history.state && typeof window.history.state === 'object'
+        ? (window.history.state as { pushedFromReturnNav?: boolean })
+        : null;
+    if (historyState?.pushedFromReturnNav) {
+      window.history.back();
+      return;
+    }
     const famId = returnNav?.familyId;
     const targetTab = returnNav?.fromTab || 'families';
+    if (returnNav?.restoreLifecycleFilter) {
+      setMgaLifecycleFilter(returnNav.restoreLifecycleFilter);
+    }
     setActiveTab(targetTab);
-    if (famId) {
+    localStorage.setItem('thweb_active_tab', targetTab);
+    if (targetTab === 'occupancyVisual') {
+      window.location.hash = 'occupancyVisual';
+    } else if (famId) {
       setHighlightTarget({ id: famId, key: Date.now() });
       const params = new URLSearchParams();
       if (targetTab === 'contacts') {
@@ -3505,6 +3642,8 @@ const Dashboard: React.FC = () => {
     setMgaMobileOverflowOpen(false);
     setReturnNav(null);
     setHighlightTarget(null);
+    setOccupancyVisualRestoreState(null);
+    lastHandledNavRef.current = null;
     const prevTab = activeTab;
     startTabTransition(() => {
       setActiveTab(tab);
@@ -3646,7 +3785,31 @@ const Dashboard: React.FC = () => {
   }, [activeTab, highlightTarget, families, overviewFamilies, members, employees, jobs]);
 
   React.useEffect(() => {
-    const handleHashChange = () => {
+    const handleHashChange = (ev?: Event) => {
+      const isSyntheticHashChange = Boolean(ev && ev.type === 'hashchange' && !ev.isTrusted);
+      const currentHref = window.location.href;
+      const rawHistoryState = window.history.state;
+      if (
+        ev &&
+        !isSyntheticHashChange &&
+        lastHandledNavRef.current &&
+        lastHandledNavRef.current.href === currentHref &&
+        lastHandledNavRef.current.state === rawHistoryState
+      ) {
+        return;
+      }
+      lastHandledNavRef.current = { href: currentHref, state: rawHistoryState };
+
+      const historyState =
+        rawHistoryState && typeof rawHistoryState === 'object'
+          ? (rawHistoryState as {
+              returnHighlightId?: string;
+              occupancyVisualSnapshot?: OccupancyVisualSnapshot;
+              returnLifecycleFilter?: 'all' | 'active' | 'former';
+              targetLifecycleFilter?: 'all' | 'active' | 'former';
+            })
+          : null;
+
       const rawHash = window.location.hash.replace('#', '');
       const [hash, queryString] = rawHash.split('?');
       const searchParams = new URLSearchParams(queryString || '');
@@ -3654,7 +3817,14 @@ const Dashboard: React.FC = () => {
       const fromFamily = searchParams.get('fromFamily');
       const familyName = searchParams.get('familyName');
       const type = searchParams.get('type') as 'parent' | 'child' | 'family' | null;
-      const fromTab = searchParams.get('fromTab') as 'families' | 'contacts' | 'parents' | 'children' | 'members' | null;
+      const fromTab = searchParams.get('fromTab') as
+        | 'families'
+        | 'contacts'
+        | 'parents'
+        | 'children'
+        | 'members'
+        | 'occupancyVisual'
+        | null;
 
       if (hash === 'alumni') {
         const targetTab = canReadFamiliesAll ? 'parents' : (canReadOverview ? 'contacts' : 'main');
@@ -3708,8 +3878,23 @@ const Dashboard: React.FC = () => {
           }
         }
 
+        if (historyState?.targetLifecycleFilter) {
+          setMgaLifecycleFilter(historyState.targetLifecycleFilter);
+        } else if (historyState?.returnLifecycleFilter) {
+          setMgaLifecycleFilter(historyState.returnLifecycleFilter);
+        }
+
+        if (targetTab === 'occupancyVisual') {
+          setOccupancyVisualRestoreState(historyState?.occupancyVisualSnapshot ?? null);
+        } else {
+          setOccupancyVisualRestoreState(null);
+        }
+
         if (highlight) {
           setHighlightTarget({ id: highlight, key: Date.now() });
+        } else if (historyState?.returnHighlightId) {
+          setGlobalFilter('');
+          setHighlightTarget({ id: historyState.returnHighlightId, key: Date.now() });
         } else {
           setHighlightTarget(null);
         }
@@ -3762,6 +3947,7 @@ const Dashboard: React.FC = () => {
       }
     };
     window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('popstate', handleHashChange);
     if (window.location.pathname.replace(/\/+$/, '') === '/dashboard') {
       if (canUseDashboard) {
         window.history.replaceState(null, '', '/#dashboard');
@@ -3775,7 +3961,10 @@ const Dashboard: React.FC = () => {
     } else if (window.location.hash.includes('?')) {
       handleHashChange();
     }
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('popstate', handleHashChange);
+    };
   }, [canReadAudit, canManageUsers, canViewActivity, canProvisionKiosk, canUseDashboard, canManageDashboardTodos, canReadOverview, canReadFamiliesAll, canReadOccupancyVisual, canReadFees, canReadMembers, canReadJobs, canReadEmployees, canReadVolunteerAbsences, canViewMealPlan, canReadMealAllergens, hasPermission, navPerms, isMainPageActive]);
 
   React.useEffect(() => {
@@ -6487,6 +6676,10 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                     ? t('backToChildren')
                     : returnNav.fromTab === 'contacts'
                     ? t('backToContacts')
+                    : returnNav.fromTab === 'members'
+                    ? t('backToMembers')
+                    : returnNav.fromTab === 'occupancyVisual'
+                    ? t('backToOccupancyVisual')
                     : t('backToFamilies')}
                 </span>
               </button>
@@ -7832,6 +8025,8 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                   loading={familiesLoading && families.length === 0}
                   canWriteChildren={canWriteChildren}
                   onOpenManageGroupChanges={openManageGroupChanges}
+                  onOpenChildMasterData={handleJumpFromOccupancyVisualToChild}
+                  initialState={occupancyVisualRestoreState}
                   isGroupEditorOpen={Boolean(groupPopoverAnchor && activeChildForGroupChanges)}
                 />
               </React.Suspense>

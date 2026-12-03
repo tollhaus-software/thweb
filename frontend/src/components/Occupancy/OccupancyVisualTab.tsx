@@ -1,9 +1,11 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Stage, Layer, Group, Text, Line, Circle, Rect } from 'react-konva';
 import type Konva from 'konva';
-import { RotateCcw, Minus, Plus, Pencil } from 'lucide-react';
+import { RotateCcw, Minus, Plus, Pencil, User } from 'lucide-react';
 import type { Family, Child } from '../../types/family';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { t, formatDisplayDate } from '../../utils/i18n';
+import './OccupancyVisualTab.css';
 import {
   getDefaultOccupancyTimespan,
   computeOccupancyChildren,
@@ -28,11 +30,17 @@ import {
   AXIS_TOP_HEIGHT,
   CONTENT_PADDING_X,
   CONTENT_PADDING_Y,
+  SCROLLBAR_SIZE,
+  SCROLLBAR_TRACK_PADDING,
+  KEYBOARD_SCROLL_STEP,
   clampZoom,
   getNextZoomLevel,
   clampPan,
   computeZoomAroundPoint,
   computeTwoFingerTransform,
+  computeScrollbarMetrics,
+  computePanFromThumbOffset,
+  computeKeyboardScrollPan,
   formatChildHoverTitle,
   subtractHorizontalCutouts,
   findClosestMonthKey,
@@ -40,6 +48,8 @@ import {
   type ContentBounds,
   type ViewportTransform,
   type VisibleWorldRect,
+  type OccupancyVisualPinnedState,
+  type OccupancyVisualSnapshot,
 } from '../../utils/occupancy';
 
 export interface OccupancyVisualTabProps {
@@ -51,18 +61,12 @@ export interface OccupancyVisualTabProps {
     anchor: HTMLElement | string,
     defaultNewDate?: string
   ) => void;
+  onOpenChildMasterData?: (child: Child, snapshot: OccupancyVisualSnapshot) => void;
+  initialState?: OccupancyVisualSnapshot | null;
   isGroupEditorOpen?: boolean;
 }
 
-interface HoveredInfo {
-  childId: string;
-  monthKey: string | null;
-  title: string;
-  lines: string[];
-  color: string;
-  x: number;
-  y: number;
-}
+type HoveredInfo = OccupancyVisualPinnedState;
 
 interface CanvasPalette {
   surfaceBg: string;
@@ -127,14 +131,25 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   loading = false,
   canWriteChildren = false,
   onOpenManageGroupChanges,
+  onOpenChildMasterData,
+  initialState = null,
   isGroupEditorOpen = false,
 }) => {
+  const isMobile = useIsMobile();
   const defaultSpan = useMemo(() => getDefaultOccupancyTimespan(), []);
 
-  const [startYear, setStartYear] = useState<number>(defaultSpan.startYear);
-  const [startMonth, setStartMonth] = useState<string>(defaultSpan.startMonth);
-  const [endYear, setEndYear] = useState<number>(defaultSpan.endYear);
-  const [endMonth, setEndMonth] = useState<string>(defaultSpan.endMonth);
+  const [startYear, setStartYear] = useState<number>(
+    () => initialState?.startYear ?? defaultSpan.startYear
+  );
+  const [startMonth, setStartMonth] = useState<string>(
+    () => initialState?.startMonth ?? defaultSpan.startMonth
+  );
+  const [endYear, setEndYear] = useState<number>(
+    () => initialState?.endYear ?? defaultSpan.endYear
+  );
+  const [endMonth, setEndMonth] = useState<string>(
+    () => initialState?.endMonth ?? defaultSpan.endMonth
+  );
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -143,19 +158,36 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     height: 460,
   });
   const [hovered, setHovered] = useState<HoveredInfo | null>(null);
-  const [pinned, setPinned] = useState<HoveredInfo | null>(null);
+  const [pinned, setPinned] = useState<HoveredInfo | null>(() => initialState?.pinned ?? null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isHoveringShape, setIsHoveringShape] = useState<boolean>(false);
   const [palette, setPalette] = useState<CanvasPalette>(() => readCanvasPalette());
 
-  const [viewport, setViewport] = useState<ViewportTransform>({
-    zoom: DEFAULT_ZOOM,
-    pan: { x: 0, y: 0 },
-  });
+  const [viewport, setViewport] = useState<ViewportTransform>(
+    () =>
+      initialState?.viewport ?? {
+        zoom: DEFAULT_ZOOM,
+        pan: { x: 0, y: 0 },
+      }
+  );
   const viewportRef = useRef<ViewportTransform>(viewport);
   useEffect(() => {
     viewportRef.current = viewport;
   }, [viewport]);
+
+  const appliedInitialStateRef = useRef<OccupancyVisualSnapshot | null>(initialState);
+  useEffect(() => {
+    if (initialState && initialState !== appliedInitialStateRef.current) {
+      appliedInitialStateRef.current = initialState;
+      setStartYear(initialState.startYear);
+      setStartMonth(initialState.startMonth);
+      setEndYear(initialState.endYear);
+      setEndMonth(initialState.endMonth);
+      setViewport(initialState.viewport);
+      setPinned(initialState.pinned);
+      setHovered(null);
+    }
+  }, [initialState]);
 
   useEffect(() => {
     const updatePalette = () => setPalette(readCanvasPalette());
@@ -259,8 +291,14 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
 
   const viewportWidth = Math.max(240, containerSize.width);
   const viewportHeight = Math.max(260, containerSize.height);
-  const contentViewportWidth = Math.max(80, viewportWidth - AXIS_LEFT_WIDTH);
-  const contentViewportHeight = Math.max(80, viewportHeight - AXIS_TOP_HEIGHT);
+  const hasChartContent = !loading && !isRangeInvalid && layout.months.length > 0;
+  const showDesktopScrollbars = !isMobile && hasChartContent;
+  const scrollbarRight = showDesktopScrollbars ? SCROLLBAR_SIZE : 0;
+  const scrollbarBottom = showDesktopScrollbars ? SCROLLBAR_SIZE : 0;
+  const stageWidth = Math.max(160, viewportWidth - scrollbarRight);
+  const stageHeight = Math.max(160, viewportHeight - scrollbarBottom);
+  const contentViewportWidth = Math.max(80, stageWidth - AXIS_LEFT_WIDTH);
+  const contentViewportHeight = Math.max(80, stageHeight - AXIS_TOP_HEIGHT);
 
   const effectiveScale = viewport.zoom * BASE_VISUAL_SCALE;
 
@@ -294,14 +332,179 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     contentBounds,
     contentViewportWidth,
     contentViewportHeight,
+    hasChartContent,
   });
   useEffect(() => {
     metricsRef.current = {
       contentBounds,
       contentViewportWidth,
       contentViewportHeight,
+      hasChartContent,
     };
-  }, [contentBounds, contentViewportWidth, contentViewportHeight]);
+  }, [contentBounds, contentViewportWidth, contentViewportHeight, hasChartContent]);
+
+  const totalContentWidth = (contentBounds.relRight + CONTENT_PADDING_X) * effectiveScale;
+  const totalContentHeight = (contentBounds.relBottom + CONTENT_PADDING_Y) * effectiveScale;
+  const horizontalTrackInnerLength = Math.max(
+    0,
+    contentViewportWidth - SCROLLBAR_TRACK_PADDING * 2
+  );
+  const verticalTrackInnerLength = Math.max(
+    0,
+    contentViewportHeight - SCROLLBAR_TRACK_PADDING * 2
+  );
+
+  const hScrollbar = useMemo(
+    () =>
+      computeScrollbarMetrics(
+        viewport.pan.x,
+        contentViewportWidth,
+        totalContentWidth,
+        horizontalTrackInnerLength
+      ),
+    [viewport.pan.x, contentViewportWidth, totalContentWidth, horizontalTrackInnerLength]
+  );
+
+  const vScrollbar = useMemo(
+    () =>
+      computeScrollbarMetrics(
+        viewport.pan.y,
+        contentViewportHeight,
+        totalContentHeight,
+        verticalTrackInnerLength
+      ),
+    [viewport.pan.y, contentViewportHeight, totalContentHeight, verticalTrackInnerLength]
+  );
+
+  const [draggingScrollbarAxis, setDraggingScrollbarAxis] = useState<'x' | 'y' | null>(null);
+  const scrollbarDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      scrollbarDragCleanupRef.current?.();
+      scrollbarDragCleanupRef.current = null;
+    };
+  }, []);
+
+  const startScrollbarDrag = useCallback(
+    (
+      axis: 'x' | 'y',
+      startClientPos: number,
+      startThumbOffset: number,
+      maxThumbOffset: number,
+      maxScroll: number
+    ) => {
+      scrollbarDragCleanupRef.current?.();
+      setDraggingScrollbarAxis(axis);
+      setHovered(null);
+
+      const applyThumbOffset = (nextThumbOffset: number) => {
+        const nextAxisPan = computePanFromThumbOffset(nextThumbOffset, maxThumbOffset, maxScroll);
+        setViewport((prev) => {
+          const m = metricsRef.current;
+          const candidatePan =
+            axis === 'x'
+              ? { x: nextAxisPan, y: prev.pan.y }
+              : { x: prev.pan.x, y: nextAxisPan };
+          return {
+            zoom: prev.zoom,
+            pan: clampPan(
+              candidatePan,
+              prev.zoom * BASE_VISUAL_SCALE,
+              m.contentBounds,
+              m.contentViewportWidth,
+              m.contentViewportHeight
+            ),
+          };
+        });
+      };
+
+      const handleMouseMove = (ev: MouseEvent) => {
+        const currClientPos = axis === 'x' ? ev.clientX : ev.clientY;
+        const delta = currClientPos - startClientPos;
+        applyThumbOffset(startThumbOffset + delta);
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+        window.removeEventListener('blur', handleMouseUp);
+        scrollbarDragCleanupRef.current = null;
+      };
+
+      const handleMouseUp = () => {
+        setDraggingScrollbarAxis(null);
+        cleanup();
+      };
+
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('blur', handleMouseUp);
+      scrollbarDragCleanupRef.current = cleanup;
+    },
+    []
+  );
+
+  const handleScrollbarThumbMouseDown = useCallback(
+    (axis: 'x' | 'y') => (e: React.MouseEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      canvasContainerRef.current?.focus({ preventScroll: true });
+      const sb = axis === 'x' ? hScrollbar : vScrollbar;
+      if (!sb.canScroll) return;
+      const startClientPos = axis === 'x' ? e.clientX : e.clientY;
+      startScrollbarDrag(axis, startClientPos, sb.thumbOffset, sb.maxThumbOffset, sb.maxScroll);
+    },
+    [hScrollbar, vScrollbar, startScrollbarDrag]
+  );
+
+  const handleScrollbarTrackMouseDown = useCallback(
+    (axis: 'x' | 'y') => (e: React.MouseEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      if (e.target !== e.currentTarget) return;
+      e.preventDefault();
+      e.stopPropagation();
+      canvasContainerRef.current?.focus({ preventScroll: true });
+      const sb = axis === 'x' ? hScrollbar : vScrollbar;
+      if (!sb.canScroll) return;
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const clickPosInTrack =
+        (axis === 'x' ? e.clientX - rect.left : e.clientY - rect.top) - SCROLLBAR_TRACK_PADDING;
+      const targetThumbOffset = Math.min(
+        sb.maxThumbOffset,
+        Math.max(0, clickPosInTrack - sb.thumbSize / 2)
+      );
+      const nextAxisPan = computePanFromThumbOffset(
+        targetThumbOffset,
+        sb.maxThumbOffset,
+        sb.maxScroll
+      );
+      setViewport((prev) => {
+        const m = metricsRef.current;
+        const candidatePan =
+          axis === 'x'
+            ? { x: nextAxisPan, y: prev.pan.y }
+            : { x: prev.pan.x, y: nextAxisPan };
+        return {
+          zoom: prev.zoom,
+          pan: clampPan(
+            candidatePan,
+            prev.zoom * BASE_VISUAL_SCALE,
+            m.contentBounds,
+            m.contentViewportWidth,
+            m.contentViewportHeight
+          ),
+        };
+      });
+      setHovered(null);
+
+      const startClientPos = axis === 'x' ? e.clientX : e.clientY;
+      startScrollbarDrag(axis, startClientPos, targetThumbOffset, sb.maxThumbOffset, sb.maxScroll);
+    },
+    [hScrollbar, vScrollbar, startScrollbarDrag]
+  );
 
   // Apply zoom via toolbar controls (keeps content cleanly anchored when it fits, or zooms around content viewport center)
   const applyZoomTo = useCallback((targetZoom: number, focalPoint?: Point2D) => {
@@ -583,6 +786,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   }, []);
 
   const handleStageMouseDown = useCallback((e: Konva.KonvaEventObject<MouseEvent>) => {
+    canvasContainerRef.current?.focus({ preventScroll: true });
     // Only pan with primary mouse button on blank canvas area (not on interactive child lines)
     if (e.evt.button !== 0) return;
     if (e.target !== e.target.getStage()) return;
@@ -699,7 +903,140 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     };
   }, [pinned]);
 
-  const activeTooltip = pinned ?? (isDragging ? null : hovered);
+  // Keyboard arrow scrolling (ArrowLeft, ArrowRight, ArrowUp, ArrowDown; Shift+Arrow for faster step)
+  useEffect(() => {
+    const isEditableOrModalTarget = (target: EventTarget | null): boolean => {
+      const el =
+        target instanceof HTMLElement
+          ? target
+          : target instanceof Node
+            ? target.parentElement
+            : null;
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) {
+        return true;
+      }
+      return Boolean(
+        el.closest(
+          'input, textarea, select, [contenteditable="true"], .glass-popup, .cell-popover-bottom-sheet, .modal-overlay, [role="dialog"], [role="listbox"], [role="menu"], .easy-edit-calendar-dropdown, .easy-edit-select-dropdown'
+        )
+      );
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented) return;
+      if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      if (
+        ev.key !== 'ArrowLeft' &&
+        ev.key !== 'ArrowRight' &&
+        ev.key !== 'ArrowUp' &&
+        ev.key !== 'ArrowDown'
+      ) {
+        return;
+      }
+      if (isGroupEditorOpenRef.current) return;
+      if (
+        document.querySelector(
+          '.modal-overlay, [role="dialog"], .glass-popup, .cell-popover-bottom-sheet, .easy-edit-calendar-dropdown, .easy-edit-select-dropdown'
+        )
+      ) {
+        return;
+      }
+      if (
+        isEditableOrModalTarget(ev.target) ||
+        isEditableOrModalTarget(document.activeElement)
+      ) {
+        return;
+      }
+      if (!metricsRef.current.hasChartContent) return;
+
+      const step = ev.shiftKey ? KEYBOARD_SCROLL_STEP * 3 : KEYBOARD_SCROLL_STEP;
+      let deltaPanX = 0;
+      let deltaPanY = 0;
+      if (ev.key === 'ArrowLeft') deltaPanX = step;
+      else if (ev.key === 'ArrowRight') deltaPanX = -step;
+      else if (ev.key === 'ArrowUp') deltaPanY = step;
+      else if (ev.key === 'ArrowDown') deltaPanY = -step;
+
+      ev.preventDefault();
+      setViewport((prev) => {
+        const currM = metricsRef.current;
+        const nextPan = computeKeyboardScrollPan(
+          prev.pan,
+          { x: deltaPanX, y: deltaPanY },
+          prev.zoom * BASE_VISUAL_SCALE,
+          currM.contentBounds,
+          currM.contentViewportWidth,
+          currM.contentViewportHeight
+        );
+        if (
+          Math.abs(nextPan.x - prev.pan.x) < 1e-6 &&
+          Math.abs(nextPan.y - prev.pan.y) < 1e-6
+        ) {
+          return prev;
+        }
+        return {
+          zoom: prev.zoom,
+          pan: nextPan,
+        };
+      });
+      setHovered(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const resolvedPinned = useMemo<HoveredInfo | null>(() => {
+    if (!pinned) return null;
+    const child = childById.get(pinned.childId);
+    if (!child) {
+      return !loading && families.length > 0 ? null : pinned;
+    }
+    const matchedCore = layout.coreMonthSegments.find(
+      (s) => s.childId === pinned.childId && (!pinned.monthKey || s.monthKey === pinned.monthKey)
+    );
+    const matchedAny =
+      matchedCore || layout.coreMonthSegments.find((s) => s.childId === pinned.childId);
+    const displayName = matchedAny?.displayName || (child.first_name || '').trim() || '-';
+    const color = matchedAny?.color || pinned.color;
+    const birthDate = child.birth_date || '';
+
+    if (pinned.isGroupChangeTransition && pinned.fromMonthKey && pinned.toMonthKey) {
+      const matchedTrans = layout.transitionSegments.find(
+        (s) =>
+          s.childId === pinned.childId &&
+          s.fromMonthKey === pinned.fromMonthKey &&
+          s.toMonthKey === pinned.toMonthKey
+      );
+      const title = formatChildHoverTitle(displayName, birthDate, pinned.toMonthKey);
+      const lines: string[] = [];
+      if (matchedTrans && matchedTrans.fromGroupId !== matchedTrans.toGroupId) {
+        lines.push(`Wechsel in ${getOccupancyGroupLabel(matchedTrans.toGroupId)}`);
+        if (matchedTrans.groupChangeDate) {
+          lines.push(`Zum ${formatDisplayDate(matchedTrans.groupChangeDate)}`);
+        }
+      }
+      return {
+        ...pinned,
+        title,
+        lines,
+        color: matchedTrans?.color || color,
+      };
+    }
+
+    const title = pinned.monthKey
+      ? formatChildHoverTitle(displayName, birthDate, pinned.monthKey)
+      : displayName;
+    return {
+      ...pinned,
+      title,
+      color,
+    };
+  }, [pinned, childById, loading, families.length, layout.coreMonthSegments, layout.transitionSegments]);
+
+  const activeTooltip = resolvedPinned ?? (isDragging ? null : hovered);
   const hoveredChildId = activeTooltip?.childId ?? null;
   const hoveredMonthKey = activeTooltip?.monthKey ?? null;
 
@@ -1092,6 +1429,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         ref={canvasContainerRef}
         className="card-table occupancy-canvas-container"
         data-testid="occupancy-canvas-container"
+        tabIndex={0}
+        aria-label={t('subtabOccupancyVisual') || 'Belegung (visuell)'}
         data-months-count={layout.months.length}
         data-core-segments-count={layout.coreMonthSegments.length}
         data-transition-segments-count={layout.transitionSegments.length}
@@ -1122,8 +1461,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
         }}
       >
         <Stage
-          width={viewportWidth}
-          height={viewportHeight}
+          width={stageWidth}
+          height={stageHeight}
           onMouseDown={handleStageMouseDown}
           onTouchStart={handleStageTouchStart}
           onTap={handleStageTap}
@@ -1255,6 +1594,9 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           color: seg.color,
                           x: (seg.x1 + seg.x2) / 2,
                           y: (seg.y1 + seg.y2) / 2,
+                          isGroupChangeTransition: seg.fromGroupId !== seg.toGroupId,
+                          fromMonthKey: seg.fromMonthKey,
+                          toMonthKey: seg.toMonthKey,
                         };
                       };
                       const resolveTransitionMonthKey = (
@@ -1528,7 +1870,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   {/* Year boundary divider ticks in top header */}
                   {layout.yearSpans.slice(0, -1).map((span) => {
                     const screenX = worldToScreenX(span.endX + TRANSITION_AREA_WIDTH / 2);
-                    if (screenX < AXIS_LEFT_WIDTH - 4 || screenX > viewportWidth + 4) return null;
+                    if (screenX < AXIS_LEFT_WIDTH - 4 || screenX > stageWidth + 4) return null;
                     return (
                       <Line
                         key={`axis-year-divider-${span.year}`}
@@ -1545,12 +1887,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   {layout.yearSpans.map((span) => {
                     const rawStartX = worldToScreenX(span.startX);
                     const rawEndX = worldToScreenX(span.endX);
-                    if (rawEndX < AXIS_LEFT_WIDTH - 40 || rawStartX > viewportWidth + 40) {
+                    if (rawEndX < AXIS_LEFT_WIDTH - 40 || rawStartX > stageWidth + 40) {
                       return null;
                     }
                     const labelWidth = 40;
                     const visStartX = Math.max(AXIS_LEFT_WIDTH, rawStartX);
-                    const visEndX = Math.min(viewportWidth, rawEndX);
+                    const visEndX = Math.min(stageWidth, rawEndX);
                     const visCenterX = (visStartX + visEndX) / 2;
                     const rawSpanW = rawEndX - rawStartX;
                     const labelX =
@@ -1581,7 +1923,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                     const labelW = Math.max(scaledCoreW, 20);
                     if (
                       centerX + labelW / 2 < AXIS_LEFT_WIDTH ||
-                      centerX - labelW / 2 > viewportWidth
+                      centerX - labelW / 2 > stageWidth
                     ) {
                       return null;
                     }
@@ -1637,7 +1979,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   {/* Subtle horizontal group dividers inside left axis */}
                   {layout.groupBands.slice(0, -1).map((band) => {
                     const dividerY = worldToScreenY(band.bottomY + GROUP_VERTICAL_GAP / 2);
-                    if (dividerY < AXIS_TOP_HEIGHT - 2 || dividerY > viewportHeight + 2) {
+                    if (dividerY < AXIS_TOP_HEIGHT - 2 || dividerY > stageHeight + 2) {
                       return null;
                     }
                     return (
@@ -1655,12 +1997,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   {layout.groupBands.map((band) => {
                     const rawTop = worldToScreenY(band.topY);
                     const rawBottom = worldToScreenY(band.bottomY);
-                    if (rawBottom < AXIS_TOP_HEIGHT - 24 || rawTop > viewportHeight + 24) {
+                    if (rawBottom < AXIS_TOP_HEIGHT - 24 || rawTop > stageHeight + 24) {
                       return null;
                     }
                     const labelHeight = 20;
                     const visTop = Math.max(AXIS_TOP_HEIGHT, rawTop);
-                    const visBottom = Math.min(viewportHeight, rawBottom);
+                    const visBottom = Math.min(stageHeight, rawBottom);
                     const visCenterY = (visTop + visBottom) / 2;
                     const rawBandH = rawBottom - rawTop;
                     const labelY =
@@ -1701,7 +2043,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                           );
                           if (
                             slotScreenY + slotBoxH / 2 < AXIS_TOP_HEIGHT ||
-                            slotScreenY - slotBoxH / 2 > viewportHeight
+                            slotScreenY - slotBoxH / 2 > stageHeight
                           ) {
                             return null;
                           }
@@ -1744,13 +2086,13 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                   listening={false}
                 />
                 <Line
-                  points={[0, AXIS_TOP_HEIGHT, viewportWidth, AXIS_TOP_HEIGHT]}
+                  points={[0, AXIS_TOP_HEIGHT, stageWidth, AXIS_TOP_HEIGHT]}
                   stroke={palette.headerDivider}
                   strokeWidth={1}
                   listening={false}
                 />
                 <Line
-                  points={[AXIS_LEFT_WIDTH, 0, AXIS_LEFT_WIDTH, viewportHeight]}
+                  points={[AXIS_LEFT_WIDTH, 0, AXIS_LEFT_WIDTH, stageHeight]}
                   stroke={palette.headerDivider}
                   strokeWidth={1}
                   listening={false}
@@ -1760,28 +2102,132 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           </Layer>
         </Stage>
 
+        {/* Desktop Scrollbars (bottom horizontal & right vertical) */}
+        {showDesktopScrollbars && (
+          <>
+            <div
+              className="occupancy-scrollbar-corner occupancy-scrollbar-corner-tr"
+              aria-hidden="true"
+              style={{
+                top: 0,
+                right: 0,
+                width: `${SCROLLBAR_SIZE}px`,
+                height: `${AXIS_TOP_HEIGHT}px`,
+              }}
+            />
+            <div
+              className="occupancy-scrollbar occupancy-scrollbar-vertical"
+              data-testid="occupancy-scrollbar-vertical"
+              role="scrollbar"
+              aria-orientation="vertical"
+              aria-label="Vertikale Bildlaufleiste"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(vScrollbar.maxScroll)}
+              aria-valuenow={Math.round(vScrollbar.scrollOffset)}
+              aria-disabled={!vScrollbar.canScroll}
+              data-can-scroll={vScrollbar.canScroll ? 'true' : 'false'}
+              onMouseEnter={() => setHovered(null)}
+              onMouseDown={handleScrollbarTrackMouseDown('y')}
+              style={{
+                top: `${AXIS_TOP_HEIGHT}px`,
+                right: 0,
+                bottom: `${SCROLLBAR_SIZE}px`,
+                width: `${SCROLLBAR_SIZE}px`,
+              }}
+            >
+              {vScrollbar.canScroll && (
+                <div
+                  className={`occupancy-scrollbar-thumb${draggingScrollbarAxis === 'y' ? ' is-dragging' : ''}`}
+                  data-testid="occupancy-scrollbar-vertical-thumb"
+                  onMouseDown={handleScrollbarThumbMouseDown('y')}
+                  style={{
+                    top: `${SCROLLBAR_TRACK_PADDING + vScrollbar.thumbOffset}px`,
+                    height: `${vScrollbar.thumbSize}px`,
+                    left: `${SCROLLBAR_TRACK_PADDING}px`,
+                    right: `${SCROLLBAR_TRACK_PADDING}px`,
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className="occupancy-scrollbar-corner occupancy-scrollbar-corner-bl"
+              aria-hidden="true"
+              style={{
+                left: 0,
+                bottom: 0,
+                width: `${AXIS_LEFT_WIDTH}px`,
+                height: `${SCROLLBAR_SIZE}px`,
+              }}
+            />
+            <div
+              className="occupancy-scrollbar occupancy-scrollbar-horizontal"
+              data-testid="occupancy-scrollbar-horizontal"
+              role="scrollbar"
+              aria-orientation="horizontal"
+              aria-label="Horizontale Bildlaufleiste"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(hScrollbar.maxScroll)}
+              aria-valuenow={Math.round(hScrollbar.scrollOffset)}
+              aria-disabled={!hScrollbar.canScroll}
+              data-can-scroll={hScrollbar.canScroll ? 'true' : 'false'}
+              onMouseEnter={() => setHovered(null)}
+              onMouseDown={handleScrollbarTrackMouseDown('x')}
+              style={{
+                left: `${AXIS_LEFT_WIDTH}px`,
+                bottom: 0,
+                right: `${SCROLLBAR_SIZE}px`,
+                height: `${SCROLLBAR_SIZE}px`,
+              }}
+            >
+              {hScrollbar.canScroll && (
+                <div
+                  className={`occupancy-scrollbar-thumb${draggingScrollbarAxis === 'x' ? ' is-dragging' : ''}`}
+                  data-testid="occupancy-scrollbar-horizontal-thumb"
+                  onMouseDown={handleScrollbarThumbMouseDown('x')}
+                  style={{
+                    left: `${SCROLLBAR_TRACK_PADDING + hScrollbar.thumbOffset}px`,
+                    width: `${hScrollbar.thumbSize}px`,
+                    top: `${SCROLLBAR_TRACK_PADDING}px`,
+                    bottom: `${SCROLLBAR_TRACK_PADDING}px`,
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className="occupancy-scrollbar-corner occupancy-scrollbar-corner-br"
+              aria-hidden="true"
+              style={{
+                right: 0,
+                bottom: 0,
+                width: `${SCROLLBAR_SIZE}px`,
+                height: `${SCROLLBAR_SIZE}px`,
+              }}
+            />
+          </>
+        )}
+
         {/* Floating hover / pinned tooltip positioned in screen coordinates */}
         {activeTooltip && (
           <div
             ref={tooltipRef}
             data-testid="occupancy-hover-tooltip"
-            data-pinned={pinned ? 'true' : 'false'}
+            data-pinned={resolvedPinned ? 'true' : 'false'}
             style={{
               position: 'absolute',
-              left: `${Math.min(Math.max(tooltipScreenX + 12, AXIS_LEFT_WIDTH + 8), Math.max(AXIS_LEFT_WIDTH + 8, viewportWidth - 220))}px`,
-              top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, viewportHeight - (pinned ? 110 : 54)))}px`,
-              pointerEvents: pinned ? 'auto' : 'none',
-              userSelect: pinned ? 'text' : 'none',
-              touchAction: pinned ? 'auto' : 'none',
-              cursor: pinned ? 'default' : 'auto',
+              left: `${Math.min(Math.max(tooltipScreenX + 12, AXIS_LEFT_WIDTH + 8), Math.max(AXIS_LEFT_WIDTH + 8, stageWidth - 220))}px`,
+              top: `${Math.min(Math.max(tooltipScreenY - 44, AXIS_TOP_HEIGHT + 8), Math.max(AXIS_TOP_HEIGHT + 8, stageHeight - (resolvedPinned ? 144 : 54)))}px`,
+              pointerEvents: resolvedPinned ? 'auto' : 'none',
+              userSelect: resolvedPinned ? 'text' : 'none',
+              touchAction: resolvedPinned ? 'auto' : 'none',
+              cursor: resolvedPinned ? 'default' : 'auto',
               background: 'var(--bg-surface, #ffffff)',
               color: 'var(--text-h, #0f172a)',
-              border: `1px solid ${pinned ? activeTooltip.color : 'var(--border, #cbd5e1)'}`,
+              border: `1px solid ${resolvedPinned ? activeTooltip.color : 'var(--border, #cbd5e1)'}`,
               borderRadius: '6px',
               padding: '0.35rem 0.6rem',
               fontSize: '0.8rem',
               textAlign: 'left',
-              boxShadow: pinned
+              boxShadow: resolvedPinned
                 ? '0 6px 18px rgba(0, 0, 0, 0.18)'
                 : '0 4px 12px rgba(0, 0, 0, 0.12)',
               zIndex: 10,
@@ -1813,54 +2259,100 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
                 {line}
               </div>
             ))}
-            {pinned &&
-              canWriteChildren &&
-              onOpenManageGroupChanges &&
-              childById.has(pinned.childId) && (
+            {resolvedPinned &&
+              childById.has(resolvedPinned.childId) &&
+              ((canWriteChildren && onOpenManageGroupChanges) || onOpenChildMasterData) && (
                 <div
                   style={{
                     marginTop: '0.35rem',
                     paddingTop: '0.3rem',
                     borderTop: '1px solid var(--border, #e2e8f0)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.25rem',
                   }}
                 >
-                  <button
-                    type="button"
-                    data-testid="occupancy-edit-group-changes-btn"
-                    title={t('manageGroupChanges')}
-                    aria-label={t('manageGroupChanges')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const child = childById.get(pinned.childId);
-                      if (child) {
-                        const defaultDateIso = pinned.monthKey
-                          ? `${pinned.monthKey}-01`
-                          : undefined;
-                        onOpenManageGroupChanges(
-                          child,
-                          tooltipRef.current || e.currentTarget,
-                          defaultDateIso
-                        );
-                      }
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      width: '100%',
-                      padding: '0.25rem 0.4rem',
-                      border: '1px solid var(--border, #cbd5e1)',
-                      borderRadius: '4px',
-                      background: 'var(--bg-subtle, rgba(148, 163, 184, 0.1))',
-                      color: 'var(--text-h, #0f172a)',
-                      fontSize: '0.75rem',
-                      fontWeight: 500,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Pencil size={12} />
-                    <span>{t('manageGroupChanges')}</span>
-                  </button>
+                  {canWriteChildren && onOpenManageGroupChanges && (
+                    <button
+                      type="button"
+                      data-testid="occupancy-edit-group-changes-btn"
+                      title={t('manageGroupChanges')}
+                      aria-label={t('manageGroupChanges')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const child = childById.get(resolvedPinned.childId);
+                        if (child) {
+                          const defaultDateIso = resolvedPinned.monthKey
+                            ? `${resolvedPinned.monthKey}-01`
+                            : undefined;
+                          onOpenManageGroupChanges(
+                            child,
+                            tooltipRef.current || e.currentTarget,
+                            defaultDateIso
+                          );
+                        }
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        width: '100%',
+                        padding: '0.25rem 0.4rem',
+                        border: '1px solid var(--border, #cbd5e1)',
+                        borderRadius: '4px',
+                        background: 'var(--bg-subtle, rgba(148, 163, 184, 0.1))',
+                        color: 'var(--text-h, #0f172a)',
+                        fontSize: '0.75rem',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Pencil size={12} />
+                      <span>{t('manageGroupChanges')}</span>
+                    </button>
+                  )}
+                  {onOpenChildMasterData && (
+                    <button
+                      type="button"
+                      data-testid="occupancy-open-child-master-data-btn"
+                      title={t('childMasterData') || 'Stammdaten'}
+                      aria-label={t('childMasterData') || 'Stammdaten'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const child = childById.get(resolvedPinned.childId);
+                        if (child) {
+                          onOpenChildMasterData(child, {
+                            startYear,
+                            startMonth,
+                            endYear,
+                            endMonth,
+                            viewport: {
+                              zoom: viewportRef.current.zoom,
+                              pan: { ...viewportRef.current.pan },
+                            },
+                            pinned: { ...resolvedPinned },
+                          });
+                        }
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        width: '100%',
+                        padding: '0.25rem 0.4rem',
+                        border: '1px solid var(--border, #cbd5e1)',
+                        borderRadius: '4px',
+                        background: 'var(--bg-subtle, rgba(148, 163, 184, 0.1))',
+                        color: 'var(--text-h, #0f172a)',
+                        fontSize: '0.75rem',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <User size={12} />
+                      <span>{t('childMasterData') || 'Stammdaten'}</span>
+                    </button>
+                  )}
                 </div>
               )}
           </div>

@@ -1,0 +1,69 @@
+.occupancy-canvas-container:focus {
+  outline: none;
+}
+
+.occupancy-canvas-container:focus-visible {
+  outline: 2px solid var(--primary, #2563eb);
+  outline-offset: -2px;
+}
+
+.occupancy-scrollbar {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--bg-subtle, #f1f5f9);
+  cursor: default;
+  z-index: 4;
+  user-select: none;
+  touch-action: none;
+}
+
+.occupancy-scrollbar-horizontal {
+  border-top: 1px solid var(--border, #cbd5e1);
+}
+
+.occupancy-scrollbar-vertical {
+  border-left: 1px solid var(--border, #cbd5e1);
+}
+
+.occupancy-scrollbar-thumb {
+  position: absolute;
+  border-radius: 999px;
+  background: var(--border-strong, #94a3b8);
+  cursor: grab;
+  transition: background-color 0.12s ease;
+}
+
+.occupancy-scrollbar-thumb:hover {
+  background: var(--text-muted, #64748b);
+}
+
+.occupancy-scrollbar-thumb.is-dragging,
+.occupancy-scrollbar-thumb:active {
+  background: var(--text-secondary, #475569);
+  cursor: grabbing;
+}
+
+.occupancy-scrollbar-corner {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 4;
+  user-select: none;
+}
+
+.occupancy-scrollbar-corner-tr {
+  background: var(--bg-surface, #ffffff);
+  border-bottom: 1px solid var(--border, #cbd5e1);
+  border-left: 1px solid var(--border, #cbd5e1);
+}
+
+.occupancy-scrollbar-corner-bl {
+  background: var(--bg-surface, #ffffff);
+  border-top: 1px solid var(--border, #cbd5e1);
+  border-right: 1px solid var(--border, #cbd5e1);
+}
+
+.occupancy-scrollbar-corner-br {
+  background: var(--bg-subtle, #f1f5f9);
+  border-top: 1px solid var(--border, #cbd5e1);
+  border-left: 1px solid var(--border, #cbd5e1);
+}

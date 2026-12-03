@@ -19,11 +19,17 @@ import {
   CONTENT_PADDING_Y,
   MIN_VISIBLE_CONTENT_RATIO,
   MAX_TOP_LEFT_GAP_RATIO,
+  SCROLLBAR_SIZE,
+  SCROLLBAR_MIN_THUMB_SIZE,
+  KEYBOARD_SCROLL_STEP,
   clampZoom,
   getNextZoomLevel,
   clampPan,
   computeZoomAroundPoint,
   computeTwoFingerTransform,
+  computeScrollbarMetrics,
+  computePanFromThumbOffset,
+  computeKeyboardScrollPan,
   computeChildDisplayNames,
   computeChildColorMap,
   CHILD_LINE_COLORS,
@@ -524,6 +530,102 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     );
   });
 
+  test('scrollbar metrics and keyboard arrow scroll utilities compute accurate thumb geometry and clamped pan steps', () => {
+    // Content fits inside viewport -> not scrollable
+    const fitMetrics = computeScrollbarMetrics(0, 800, 600, 796);
+    expect(fitMetrics.canScroll).toBe(false);
+    expect(fitMetrics.maxScroll).toBe(0);
+    expect(fitMetrics.thumbSize).toBe(0);
+
+    // Content overflows viewport (1600px content in 800px viewport -> 50% thumb ratio, maxScroll 800)
+    const startMetrics = computeScrollbarMetrics(0, 800, 1600, 800);
+    expect(startMetrics.canScroll).toBe(true);
+    expect(startMetrics.maxScroll).toBe(800);
+    expect(startMetrics.thumbSize).toBe(400);
+    expect(startMetrics.maxThumbOffset).toBe(400);
+    expect(startMetrics.thumbOffset).toBe(0);
+
+    // Halfway scrolled (pan = -400) -> thumb at midpoint (200)
+    const midMetrics = computeScrollbarMetrics(-400, 800, 1600, 800);
+    expect(midMetrics.scrollOffset).toBe(400);
+    expect(midMetrics.thumbOffset).toBeCloseTo(200, 6);
+
+    // Overscrolled past maxScroll (-1200) -> thumb clamps to maxThumbOffset (400)
+    const overMetrics = computeScrollbarMetrics(-1200, 800, 1600, 800);
+    expect(overMetrics.scrollOffset).toBe(800);
+    expect(overMetrics.thumbOffset).toBeCloseTo(400, 6);
+
+    // Very large content respects minimum thumb size
+    const tinyThumb = computeScrollbarMetrics(0, 400, 20000, 400);
+    expect(tinyThumb.thumbSize).toBe(SCROLLBAR_MIN_THUMB_SIZE);
+
+    // Inverse thumb offset -> pan mapping
+    expect(computePanFromThumbOffset(0, 400, 800)).toBe(0);
+    expect(computePanFromThumbOffset(200, 400, 800)).toBeCloseTo(-400, 6);
+    expect(computePanFromThumbOffset(400, 400, 800)).toBeCloseTo(-800, 6);
+    expect(computePanFromThumbOffset(999, 400, 800)).toBeCloseTo(-800, 6);
+    expect(computePanFromThumbOffset(-50, 400, 800)).toBe(0);
+
+    // Keyboard arrow scrolling steps cleanly within natural [-maxScroll, 0] bounds
+    const bounds = { relLeft: CONTENT_PADDING_X, relRight: 1000, relTop: CONTENT_PADDING_Y, relBottom: 600 };
+    const scale = 1;
+    // totalContentWidth = 1000 + 14 = 1014; viewportWidth = 800 -> maxScrollX = 214
+    // totalContentHeight = 600 + 12 = 612; viewportHeight = 400 -> maxScrollY = 212
+    const stepRight = computeKeyboardScrollPan(
+      { x: 0, y: 0 },
+      { x: -KEYBOARD_SCROLL_STEP, y: 0 },
+      scale,
+      bounds,
+      800,
+      400
+    );
+    expect(stepRight).toEqual({ x: -KEYBOARD_SCROLL_STEP, y: 0 });
+
+    // Stepping past right edge clamps at -214
+    const clampRight = computeKeyboardScrollPan(
+      { x: -200, y: 0 },
+      { x: -KEYBOARD_SCROLL_STEP, y: 0 },
+      scale,
+      bounds,
+      800,
+      400
+    );
+    expect(clampRight).toEqual({ x: -214, y: 0 });
+
+    // Stepping left from -40 clamps cleanly to 0
+    const clampLeft = computeKeyboardScrollPan(
+      { x: -40, y: 0 },
+      { x: KEYBOARD_SCROLL_STEP, y: 0 },
+      scale,
+      bounds,
+      800,
+      400
+    );
+    expect(clampLeft).toEqual({ x: 0, y: 0 });
+
+    // Stepping down & clamping at bottom edge (-212)
+    const stepDown = computeKeyboardScrollPan(
+      { x: 0, y: -180 },
+      { x: 0, y: -KEYBOARD_SCROLL_STEP },
+      scale,
+      bounds,
+      800,
+      400
+    );
+    expect(stepDown).toEqual({ x: 0, y: -212 });
+
+    // Returning from drag-overscroll (-400) via ArrowLeft moves smoothly toward 0 without jumping
+    const recoverLeft = computeKeyboardScrollPan(
+      { x: -400, y: 0 },
+      { x: KEYBOARD_SCROLL_STEP, y: 0 },
+      scale,
+      bounds,
+      800,
+      400
+    );
+    expect(recoverLeft).toEqual({ x: -400 + KEYBOARD_SCROLL_STEP, y: 0 });
+  });
+
   test('renders Belegung (visuell) tab with timespan selector and Konva canvas listing active children by birth date', async ({
     request,
     page,
@@ -606,7 +708,9 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     ]);
 
     await page.addInitScript(() => {
-      localStorage.setItem('token', 'developer@example.com');
+      if (!localStorage.getItem('token')) {
+        localStorage.setItem('token', 'developer@example.com');
+      }
     });
 
     await page.goto('/#mga');
@@ -795,6 +899,118 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     await expect(hoverTooltip).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(hoverTooltip).toHaveCount(0);
+
+    // Verify desktop bottom & right scrollbars and keyboard arrow scrolling on the default 24-month chart
+    const hScrollbar = page.getByTestId('occupancy-scrollbar-horizontal');
+    const vScrollbar = page.getByTestId('occupancy-scrollbar-vertical');
+    const hThumb = page.getByTestId('occupancy-scrollbar-horizontal-thumb');
+    const vThumb = page.getByTestId('occupancy-scrollbar-vertical-thumb');
+
+    await expect(hScrollbar).toBeVisible();
+    await expect(vScrollbar).toBeVisible();
+    await expect(hScrollbar).toHaveAttribute('data-can-scroll', 'true');
+    await expect(vScrollbar).toHaveAttribute('data-can-scroll', 'true');
+    await expect(hThumb).toBeVisible();
+    await expect(vThumb).toBeVisible();
+
+    // Verify scrollbars are positioned at the bottom and right edges of the viewport container
+    const outerContainerBox = (await canvasContainer.boundingBox())!;
+    const hTrackBox = (await hScrollbar.boundingBox())!;
+    const vTrackBox = (await vScrollbar.boundingBox())!;
+    expect(Math.abs(hTrackBox.height - SCROLLBAR_SIZE)).toBeLessThanOrEqual(1);
+    expect(Math.abs(vTrackBox.width - SCROLLBAR_SIZE)).toBeLessThanOrEqual(1);
+    expect(Math.abs(hTrackBox.y + hTrackBox.height - (outerContainerBox.y + outerContainerBox.height))).toBeLessThanOrEqual(3);
+    expect(Math.abs(vTrackBox.x + vTrackBox.width - (outerContainerBox.x + outerContainerBox.width))).toBeLessThanOrEqual(3);
+
+    // Drag horizontal scrollbar thumb right -> pans X negatively while leaving Y at 0
+    const initial24MonthX = Number(await canvasContainer.getAttribute('data-first-month-screen-x'));
+    const initial24GroupY = Number(await canvasContainer.getAttribute('data-first-group-screen-y'));
+    const hThumbBox = (await hThumb.boundingBox())!;
+    await page.mouse.move(hThumbBox.x + hThumbBox.width / 2, hThumbBox.y + hThumbBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hThumbBox.x + hThumbBox.width / 2 + 80, hThumbBox.y + hThumbBox.height / 2, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    const panXAfterHDrag = Number(await canvasContainer.getAttribute('data-pan-x'));
+    expect(panXAfterHDrag).toBeLessThan(-50);
+    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(0);
+    expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBeLessThan(
+      initial24MonthX - 50
+    );
+    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initial24GroupY);
+    expect(Number(await hScrollbar.getAttribute('aria-valuenow'))).toBeGreaterThan(50);
+
+    // Drag vertical scrollbar thumb down -> pans Y negatively while leaving X unchanged
+    const vThumbBox = (await vThumb.boundingBox())!;
+    await page.mouse.move(vThumbBox.x + vThumbBox.width / 2, vThumbBox.y + vThumbBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(vThumbBox.x + vThumbBox.width / 2, vThumbBox.y + vThumbBox.height / 2 + 60, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    const panYAfterVDrag = Number(await canvasContainer.getAttribute('data-pan-y'));
+    expect(panYAfterVDrag).toBeLessThan(-40);
+    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(panXAfterHDrag);
+    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBeLessThan(
+      initial24GroupY - 40
+    );
+    expect(Number(await vScrollbar.getAttribute('aria-valuenow'))).toBeGreaterThan(40);
+
+    // Click near the far right of the horizontal scrollbar track -> jumps scroll further right
+    await page.mouse.click(hTrackBox.x + hTrackBox.width - 8, hTrackBox.y + hTrackBox.height / 2);
+    const panXAfterTrackClick = Number(await canvasContainer.getAttribute('data-pan-x'));
+    expect(panXAfterTrackClick).toBeLessThan(panXAfterHDrag);
+
+    // Reset view and verify keyboard arrow scrolling (ArrowRight/Left/Down/Up & Shift+Arrow)
+    await page.getByTestId('occupancy-zoom-reset').click();
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', String(-KEYBOARD_SCROLL_STEP));
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+    await expect(hScrollbar).toHaveAttribute('aria-valuenow', String(KEYBOARD_SCROLL_STEP));
+
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', String(-KEYBOARD_SCROLL_STEP * 4));
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', String(-KEYBOARD_SCROLL_STEP * 3));
+
+    await page.keyboard.press('ArrowDown');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', String(-KEYBOARD_SCROLL_STEP));
+    await expect(vScrollbar).toHaveAttribute('aria-valuenow', String(KEYBOARD_SCROLL_STEP));
+
+    await page.keyboard.press('ArrowUp');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    // Focusing a <select> control does NOT scroll the chart on arrow key presses
+    const startMonthSelect = page.getByTestId('occupancy-start-month');
+    await startMonthSelect.focus();
+    const panYBeforeSelectArrow = await canvasContainer.getAttribute('data-pan-y');
+    await page.keyboard.press('ArrowDown');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', panYBeforeSelectArrow!);
+    await startMonthSelect.selectOption('09');
+
+    // Clicking the canvas returns focus so arrow scrolling works again
+    await page.mouse.click(defaultBox.x + defaultBox.width - 20, defaultBox.y + defaultBox.height - 20);
+    await page.keyboard.press('ArrowDown');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', String(-KEYBOARD_SCROLL_STEP));
+
+    // Reset before mobile scrollbar check
+    await page.getByTestId('occupancy-zoom-reset').click();
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
+
+    // On mobile viewport (<= 768px), desktop scrollbars are hidden; restoring desktop viewport shows them again
+    const origViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 600, height: 800 });
+    await expect(hScrollbar).toHaveCount(0);
+    await expect(vScrollbar).toHaveCount(0);
+    await page.setViewportSize(origViewport);
+    await expect(hScrollbar).toBeVisible();
+    await expect(vScrollbar).toBeVisible();
 
     // Switch timespan to previous Kita year: 09/(yStart-1) to 08/yStart
     await page.getByTestId('occupancy-start-year').selectOption(String(yStart - 1));
@@ -1170,5 +1386,213 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     await expect(
       page.getByTestId('category-landing-mga').getByRole('listitem', { name: 'Belegung (visuell)' })
     ).toHaveCount(0);
+  });
+
+  test('Stammdaten jumps to child row in Kinder (MGA) for all users and restores exact viewport & pinned popup via return button and browser Back', async ({
+    request,
+    page,
+  }) => {
+    const resetRes = await request.post('/api/test/reset');
+    expect(resetRes.ok()).toBeTruthy();
+
+    const authHeaders = { Authorization: 'Bearer developer@example.com' };
+
+    const famRes = await request.post('/api/families', {
+      headers: authHeaders,
+      data: {
+        parents: [{ first_name: 'Sabine', last_name: 'Muster' }],
+      },
+    });
+    expect(famRes.ok()).toBeTruthy();
+    const family = await famRes.json();
+
+    const defaultSpan = getDefaultOccupancyTimespan(new Date());
+    const yStart = defaultSpan.startYear;
+
+    const childId = crypto.randomUUID();
+    const cRes = await request.post(`/api/families/${family.id}/children`, {
+      headers: authHeaders,
+      data: {
+        id: childId,
+        family_id: family.id,
+        first_name: 'Lina',
+        last_name: 'Muster',
+        birth_date: '2022-05-12',
+      },
+    });
+    expect(cRes.ok()).toBeTruthy();
+    const gcRes = await request.post(`/api/children/${childId}/group_changes`, {
+      headers: authHeaders,
+      data: {
+        child_id: childId,
+        change_date: `${yStart - 1}-09-01T00:00:00Z`,
+        target_group: 2,
+      },
+    });
+    expect(gcRes.ok()).toBeTruthy();
+
+    // Create a read-only user who can view Belegung (visuell) & Kinder, but cannot write children
+    const roEmail = 'occupancy-ro@example.com';
+    const userRes = await request.post('/api/admin/users', {
+      headers: authHeaders,
+      data: {
+        email: roEmail,
+        roles: [],
+        permissions: ['families.all.read', 'occupancy.visual.read'],
+      },
+    });
+    expect(userRes.ok()).toBeTruthy();
+
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('token')) {
+        localStorage.setItem('token', 'developer@example.com');
+      }
+    });
+
+    await page.goto('/#occupancyVisual');
+    await page.waitForLoadState('networkidle');
+
+    const canvasContainer = page.getByTestId('occupancy-canvas-container');
+    const konvaCanvas = page.locator('.occupancy-canvas-container .konvajs-content canvas').first();
+    await expect(konvaCanvas).toBeVisible();
+
+    // Change timespan, zoom to 150%, and pan using keyboard arrows so viewport is non-default
+    await page.getByTestId('occupancy-start-year').selectOption(String(yStart - 1));
+    await page.getByTestId('occupancy-zoom-select').selectOption('150');
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '150');
+
+    // Focus canvas and pan right & down
+    const canvasBox = (await konvaCanvas.boundingBox())!;
+    await page.mouse.click(canvasBox.x + canvasBox.width - 30, canvasBox.y + canvasBox.height - 30);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+
+    const savedZoom = await canvasContainer.getAttribute('data-zoom');
+    const savedPanX = Number(await canvasContainer.getAttribute('data-pan-x'));
+    const savedPanY = Number(await canvasContainer.getAttribute('data-pan-y'));
+    expect(savedZoom).toBe('150');
+    expect(savedPanX).toBeLessThan(0);
+    expect(savedPanY).toBeLessThan(0);
+
+    // Click Lina's line (slot 0 of Group 2) at month index 5 (yStart-02) to pin tooltip
+    const effScale = 1.5 * BASE_VISUAL_SCALE;
+    const group1Height = GROUP_PADDING_Y * 2 + (MIN_GROUP_SLOTS[1] - 1) * CHILD_LINE_DISTANCE;
+    const linaWorldRelX =
+      CONTENT_PADDING_X +
+      5 * (CORE_MONTH_AREA_WIDTH + TRANSITION_AREA_WIDTH) +
+      CORE_MONTH_AREA_WIDTH / 2;
+    const linaWorldRelY =
+      CONTENT_PADDING_Y + group1Height + GROUP_VERTICAL_GAP + GROUP_PADDING_Y;
+    const linaScreenX = canvasBox.x + AXIS_LEFT_WIDTH + savedPanX + linaWorldRelX * effScale;
+    const linaScreenY = canvasBox.y + AXIS_TOP_HEIGHT + savedPanY + linaWorldRelY * effScale;
+    expect(linaScreenY).toBeGreaterThan(canvasBox.y + AXIS_TOP_HEIGHT + 10);
+    expect(linaScreenY).toBeLessThan(canvasBox.y + canvasBox.height - 10);
+
+    await page.mouse.click(linaScreenX, linaScreenY);
+    const tooltip = page.getByTestId('occupancy-hover-tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAttribute('data-pinned', 'true');
+    await expect(tooltip).toContainText('Lina');
+
+    // Both "Gruppenwechsel verwalten" and "Stammdaten" are visible for write-capable user
+    await expect(page.getByTestId('occupancy-edit-group-changes-btn')).toBeVisible();
+    const masterDataBtn = page.getByTestId('occupancy-open-child-master-data-btn');
+    await expect(masterDataBtn).toBeVisible();
+    await expect(masterDataBtn).toHaveText('Stammdaten');
+
+    const tooltipBoxBefore = (await tooltip.boundingBox())!;
+
+    // 1. Click "Stammdaten" -> jumps to Kinder (MGA) row for Lina with return banner
+    await masterDataBtn.click();
+    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}.*fromTab=occupancyVisual`));
+    const childRow = page.locator(`#row-${childId}`);
+    await expect(childRow).toBeVisible();
+    const returnBanner = page.locator('.context-return-banner');
+    await expect(returnBanner).toBeVisible();
+    const returnBtn = returnBanner.locator('.context-return-button');
+    await expect(returnBtn).toContainText('Zurück zu Belegung (visuell)');
+
+    // 2. Click "Zurück zu Belegung (visuell)" -> restores exact timespan, zoom, pan, and pinned popup position
+    await returnBtn.click();
+    await expect(page).toHaveURL(/#occupancyVisual$/);
+    await expect(page.getByTestId('occupancy-start-year')).toHaveValue(String(yStart - 1));
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '150');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', String(savedPanX));
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', String(savedPanY));
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAttribute('data-pinned', 'true');
+    await expect(tooltip).toContainText('Lina');
+    const tooltipBoxAfterButton = (await tooltip.boundingBox())!;
+    expect(Math.abs(tooltipBoxAfterButton.x - tooltipBoxBefore.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(tooltipBoxAfterButton.y - tooltipBoxBefore.y)).toBeLessThanOrEqual(2);
+
+    // 3. Click "Stammdaten" again, then use Browser Back (page.goBack) -> restores exact same state
+    await page.getByTestId('occupancy-open-child-master-data-btn').click();
+    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}`));
+    await expect(childRow).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#occupancyVisual$/);
+    await expect(page.getByTestId('occupancy-start-year')).toHaveValue(String(yStart - 1));
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '150');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', String(savedPanX));
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', String(savedPanY));
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAttribute('data-pinned', 'true');
+    const tooltipBoxAfterBack = (await tooltip.boundingBox())!;
+    expect(Math.abs(tooltipBoxAfterBack.x - tooltipBoxBefore.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(tooltipBoxAfterBack.y - tooltipBoxBefore.y)).toBeLessThanOrEqual(2);
+
+    // 4. General "Zurück zu" browser Back test: Familien -> Kinder -> Browser Back -> Familien with highlight
+    await page.getByTestId('sidebar-subtab-families').click();
+    await expect(page).toHaveURL(/#families$/);
+    const jumpToChildLink = page.locator(`#row-${family.id} button`, { hasText: 'Lina' }).first();
+    await expect(jumpToChildLink).toBeVisible();
+    await jumpToChildLink.click();
+    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}.*fromTab=families`));
+    await expect(page.locator('.context-return-banner .context-return-button')).toContainText('Zurück zu Familien');
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#families$/);
+    await expect(page.locator('.context-return-banner')).toHaveCount(0);
+    await expect(page.locator(`#row-${family.id}`)).toBeVisible();
+
+    // 5. Read-only user with occupancy.visual.read + families.all.read sees "Stammdaten" (but NOT "Gruppenwechsel verwalten")
+    await page.evaluate((email) => {
+      localStorage.setItem('token', email);
+    }, roEmail);
+    await page.goto('/#occupancyVisual');
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(konvaCanvas).toBeVisible();
+
+    const roCanvasBox = (await konvaCanvas.boundingBox())!;
+    const roLinaX =
+      roCanvasBox.x +
+      AXIS_LEFT_WIDTH +
+      (CONTENT_PADDING_X +
+        3 * (CORE_MONTH_AREA_WIDTH + TRANSITION_AREA_WIDTH) +
+        CORE_MONTH_AREA_WIDTH / 2) *
+        BASE_VISUAL_SCALE;
+    const roLinaY =
+      roCanvasBox.y +
+      AXIS_TOP_HEIGHT +
+      (CONTENT_PADDING_Y + group1Height + GROUP_VERTICAL_GAP + GROUP_PADDING_Y) * BASE_VISUAL_SCALE;
+    await page.mouse.click(roLinaX, roLinaY);
+
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAttribute('data-pinned', 'true');
+    await expect(page.getByTestId('occupancy-edit-group-changes-btn')).toHaveCount(0);
+    await expect(page.getByTestId('occupancy-open-child-master-data-btn')).toBeVisible();
+
+    await page.getByTestId('occupancy-open-child-master-data-btn').click();
+    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}.*fromTab=occupancyVisual`));
+    await expect(page.locator(`#row-${childId}`)).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#occupancyVisual$/);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveAttribute('data-pinned', 'true');
   });
 });

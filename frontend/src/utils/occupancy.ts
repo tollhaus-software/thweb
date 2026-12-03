@@ -1321,9 +1321,24 @@ export const CONTENT_PADDING_Y = 12;
 export const MIN_VISIBLE_CONTENT_RATIO = 0.1;
 export const MAX_TOP_LEFT_GAP_RATIO = 0.03;
 
+export const SCROLLBAR_SIZE = 14;
+export const SCROLLBAR_TRACK_PADDING = 2;
+export const SCROLLBAR_MIN_THUMB_SIZE = 28;
+export const KEYBOARD_SCROLL_STEP = 60;
+
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export interface ScrollbarAxisMetrics {
+  totalContentSize: number;
+  maxScroll: number;
+  scrollOffset: number;
+  canScroll: boolean;
+  thumbSize: number;
+  thumbOffset: number;
+  maxThumbOffset: number;
 }
 
 export interface ContentBounds {
@@ -1336,6 +1351,28 @@ export interface ContentBounds {
 export interface ViewportTransform {
   zoom: number;
   pan: Point2D;
+}
+
+export interface OccupancyVisualPinnedState {
+  childId: string;
+  monthKey: string | null;
+  title: string;
+  lines: string[];
+  color: string;
+  x: number;
+  y: number;
+  isGroupChangeTransition?: boolean;
+  fromMonthKey?: string;
+  toMonthKey?: string;
+}
+
+export interface OccupancyVisualSnapshot {
+  startYear: number;
+  startMonth: string;
+  endYear: number;
+  endMonth: string;
+  viewport: ViewportTransform;
+  pinned: OccupancyVisualPinnedState | null;
 }
 
 export function clampZoom(zoom: number): number {
@@ -1459,5 +1496,119 @@ export function computeTwoFingerTransform(
       x: currMid.x - worldX * nextZoom,
       y: currMid.y - worldY * nextZoom,
     },
+  };
+}
+
+/**
+ * Computes scrollbar geometry and current scroll state for a single axis (horizontal or vertical)
+ * relative to the natural content extent `[0, totalContentSize]`.
+ */
+export function computeScrollbarMetrics(
+  panOffset: number,
+  viewportSize: number,
+  totalContentSize: number,
+  trackLength: number,
+  minThumbSize: number = SCROLLBAR_MIN_THUMB_SIZE
+): ScrollbarAxisMetrics {
+  const safeViewport = Math.max(0, viewportSize);
+  const safeContent = Math.max(0, totalContentSize);
+  const safeTrack = Math.max(0, trackLength);
+  const maxScroll = Math.max(0, safeContent - safeViewport);
+  const canScroll = maxScroll > 0.5 && safeTrack > 0;
+
+  if (!canScroll) {
+    return {
+      totalContentSize: safeContent,
+      maxScroll: 0,
+      scrollOffset: 0,
+      canScroll: false,
+      thumbSize: 0,
+      thumbOffset: 0,
+      maxThumbOffset: 0,
+    };
+  }
+
+  const scrollOffset = Math.min(maxScroll, Math.max(0, -panOffset));
+  const visibleRatio = Math.min(1, safeViewport / safeContent);
+  const thumbSize = Math.min(
+    safeTrack,
+    Math.max(Math.min(minThumbSize, safeTrack), Math.round(safeTrack * visibleRatio))
+  );
+  const maxThumbOffset = Math.max(0, safeTrack - thumbSize);
+  const thumbOffset = maxThumbOffset > 0 ? (scrollOffset / maxScroll) * maxThumbOffset : 0;
+
+  return {
+    totalContentSize: safeContent,
+    maxScroll,
+    scrollOffset,
+    canScroll: true,
+    thumbSize,
+    thumbOffset,
+    maxThumbOffset,
+  };
+}
+
+/**
+ * Maps a scrollbar thumb offset within `[0, maxThumbOffset]` back to a pan coordinate in `[-maxScroll, 0]`.
+ */
+export function computePanFromThumbOffset(
+  thumbOffset: number,
+  maxThumbOffset: number,
+  maxScroll: number
+): number {
+  if (maxScroll <= 0 || maxThumbOffset <= 0) {
+    return 0;
+  }
+  const clampedThumb = Math.min(maxThumbOffset, Math.max(0, thumbOffset));
+  const scrollOffset = (clampedThumb / maxThumbOffset) * maxScroll;
+  return Math.abs(scrollOffset) < 1e-6 ? 0 : -scrollOffset;
+}
+
+/**
+ * Applies a keyboard scroll pan delta (`deltaPan.x < 0` scrolls right, `deltaPan.y < 0` scrolls down),
+ * stopping cleanly at the natural content edges `[-maxScroll, 0]` while allowing smooth return
+ * if the viewport was previously overscrolled via drag/wheel.
+ */
+export function computeKeyboardScrollPan(
+  currentPan: Point2D,
+  deltaPan: Point2D,
+  effectiveScale: number,
+  contentBounds: ContentBounds,
+  contentViewportWidth: number,
+  contentViewportHeight: number
+): Point2D {
+  const totalContentWidth = (contentBounds.relRight + CONTENT_PADDING_X) * effectiveScale;
+  const totalContentHeight = (contentBounds.relBottom + CONTENT_PADDING_Y) * effectiveScale;
+  const maxScrollX = Math.max(0, totalContentWidth - contentViewportWidth);
+  const maxScrollY = Math.max(0, totalContentHeight - contentViewportHeight);
+
+  const stepAxis = (curr: number, delta: number, maxScroll: number): number => {
+    if (delta === 0) return curr;
+    const minPan = -maxScroll;
+    const maxPan = 0;
+    if (delta < 0) {
+      if (curr <= minPan) return curr;
+      return Math.max(minPan, curr + delta);
+    }
+    if (curr >= maxPan) return curr;
+    return Math.min(maxPan, curr + delta);
+  };
+
+  const rawNext = {
+    x: stepAxis(currentPan.x, deltaPan.x, maxScrollX),
+    y: stepAxis(currentPan.y, deltaPan.y, maxScrollY),
+  };
+
+  const clamped = clampPan(
+    rawNext,
+    effectiveScale,
+    contentBounds,
+    contentViewportWidth,
+    contentViewportHeight
+  );
+
+  return {
+    x: Math.abs(clamped.x) < 1e-6 ? 0 : clamped.x,
+    y: Math.abs(clamped.y) < 1e-6 ? 0 : clamped.y,
   };
 }
