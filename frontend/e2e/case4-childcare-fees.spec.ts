@@ -210,11 +210,10 @@ test.describe('Test Case 4: Childcare Fees Tooltips & Translations', () => {
     await page.setViewportSize({ width: 500, height: 800 });
     await page.goto('/');
 
-    // Open Betreuungsgebühren tab (open mobile drawer if on mobile)
+    // Open Betreuungsgebühren tab (open mobile drawer on mobile viewport)
     const toggleSidebarBtn = page.getByRole('button', { name: 'Seitenleiste umschalten' });
-    if (await toggleSidebarBtn.isVisible()) {
-      await toggleSidebarBtn.click();
-    }
+    await expect(toggleSidebarBtn).toBeVisible();
+    await toggleSidebarBtn.click();
     await page.getByRole('button', { name: 'Betreuungsgebühren' }).click();
     await page.getByRole('button', { name: 'Betreuungsgebühren (alle)' }).click();
     await expect(page.getByRole('heading', { name: 'Monatliche Gebühren pro Familie' })).toBeVisible();

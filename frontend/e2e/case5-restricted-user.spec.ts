@@ -240,8 +240,8 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     await expect(miaRow).toBeVisible();
     await expect(miaRow.locator('td').first()).toHaveText('Mia');
     // Child name span is indented to the right relative to parent name span
-    const hansNamePadding = await hansRow.locator('td').first().locator('span').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
-    const miaNamePadding = await miaRow.locator('td').first().locator('span').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    const hansNamePadding = await hansRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    const miaNamePadding = await miaRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
     expect(miaNamePadding).toBeGreaterThan(hansNamePadding);
     // Child rows and parent rows of the same family have the same background color
     const miaBg = await miaRow.locator('td').first().evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -276,8 +276,8 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     await expect(miaByGroupRow).toBeVisible();
     await expect(miaByGroupRow.locator('td').nth(1)).toHaveText('');
     // Opposite indentation: child name is non-indented, parent name is indented
-    const miaGroupPadding = await miaByGroupRow.locator('td').first().locator('span').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
-    const hansGroupPadding = await hansByGroupRow.locator('td').first().locator('span').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    const miaGroupPadding = await miaByGroupRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
+    const hansGroupPadding = await hansByGroupRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
     expect(miaGroupPadding).toBe(0);
     expect(hansGroupPadding).toBeGreaterThan(miaGroupPadding);
     // Child and parent rows have no special background color in "Gruppen" mode

@@ -245,12 +245,11 @@ test.describe('Test Case 15: Members Tab and Read-Only Membership Permissions', 
     await page.setViewportSize({ width: 500, height: 800 });
     await page.goto('/');
 
-    // Switch to Vereinsmitglieder tab (open mobile drawer if on mobile viewport)
+    // Switch to Vereinsmitglieder tab (open mobile drawer on mobile viewport)
     const toggleSidebarBtn = page.getByRole('button', { name: 'Seitenleiste umschalten' });
-    if (await toggleSidebarBtn.isVisible()) {
-      await toggleSidebarBtn.click();
-      await page.getByRole('button', { name: 'MGA', exact: true }).click();
-    }
+    await expect(toggleSidebarBtn).toBeVisible();
+    await toggleSidebarBtn.click();
+    await page.getByRole('button', { name: 'MGA', exact: true }).click();
     const membersTabBtn = page.getByRole('button', { name: 'Vereinsmitglieder', exact: true });
     if (await membersTabBtn.isVisible()) {
       await membersTabBtn.click();

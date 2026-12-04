@@ -68,15 +68,25 @@ export const FirstNameEditor: React.FC<FirstNameEditorProps> = ({
   };
 
   useEffect(() => {
-    if (isEditing) {
-      const timer = setTimeout(() => {
-        if (firstNameInputRef.current) {
-          firstNameInputRef.current.focus();
-          firstNameInputRef.current.select();
-        }
-      }, 50);
-      return () => clearTimeout(timer);
-    }
+    if (!isEditing) return;
+
+    const frameId = requestAnimationFrame(() => {
+      const targetInput = firstNameInputRef.current;
+      if (!targetInput) return;
+
+      // Avoid clobbering focus/selection if the user already focused an input inside the popover
+      const active = document.activeElement;
+      const alreadyFocusedPopoverInput =
+        active === firstNameInputRef.current ||
+        active === addressListInputRef.current ||
+        active === nicknameInputRef.current;
+      if (alreadyFocusedPopoverInput) return;
+
+      targetInput.focus();
+      targetInput.select();
+    });
+
+    return () => cancelAnimationFrame(frameId);
   }, [isEditing]);
 
   const handleAddPendingNickname = () => {

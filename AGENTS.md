@@ -23,19 +23,22 @@ cd frontend && npm run build
 *Requirement*: Must exit with code 0 without type or build errors.
 
 ### 1.3 Playwright E2E Tests
-E2E test files are located in `frontend/e2e/` (e.g., `case1-*.spec.ts` through `case42-*.spec.ts`).
-You must ensure that relevant (and full) E2E test suites pass:
+E2E test files are located in `frontend/e2e/` (`case1-*.spec.ts` and onwards).
+
+- **During iterative development**, you may run specific spec files for fast feedback.
+- **Before committing/pushing (`git push`) or concluding any code change**, you **MUST** run the **complete** Playwright E2E test suite in the isolated parallel environment—do **not** rely on running only new or directly related specs, as UI/DOM and backend changes frequently affect existing tests (e.g. shared tables, popovers, or strict-mode locators):
+
 ```bash
-# Run specific E2E test file(s) against local running stack
-cd frontend && npx playwright test e2e/<test-name>.spec.ts
-
-# Run the complete test suite against local running stack
-cd frontend && npx playwright test
-
-# Or run in parallel using isolated stacks (recommended for full suite runs)
+# Run the complete test suite in parallel using isolated stacks (REQUIRED before pushing)
 ./scripts/run-e2e-isolated.sh
+
+# If default ports (8088-8091) are already allocated on the host, pick an alternate base port:
+E2E_BASE_PORT=9100 ./scripts/run-e2e-isolated.sh
+
+# Run specific E2E test file(s) during development:
+./scripts/run-e2e-isolated.sh e2e/<test-name>.spec.ts
 ```
-*Requirement*: All executed tests must pass.
+*Requirement*: The **full** E2E suite must pass with **0 failures** before pushing/uploading changes. If any test is flaky (fails and passes only on retry), investigate and fix the flakiness before pushing.
 
 ### 1.4 Backend Tests (When Backend is Modified)
 If any Go backend files (`backend/`) are touched:
@@ -43,6 +46,14 @@ If any Go backend files (`backend/`) are touched:
 cd backend && go test ./...
 ```
 *Requirement*: All unit tests must pass.
+
+### 1.5 Mandatory Pre-Push / Before Uploading Gate
+Before running `git push` (or handing off changes to be pushed/uploaded to CI):
+1. Run `cd frontend && npm run lint` (0 errors).
+2. Run `cd frontend && npm run build` (0 errors).
+3. Run `cd backend && go test ./...` (if any backend files changed).
+4. Run the **full** E2E suite via `./scripts/run-e2e-isolated.sh` (or with `E2E_BASE_PORT=<free-port>` if ports `8088-8091` are busy) and confirm **all** tests pass without failures or unresolved flakiness.
+Never push code with only a subset of E2E tests executed.
 
 ---
 

@@ -138,9 +138,8 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     await page.goto('/');
 
     const toggleSidebarBtn = page.getByRole('button', { name: 'Seitenleiste umschalten' });
-    if (await toggleSidebarBtn.isVisible()) {
-      await toggleSidebarBtn.click();
-    }
+    await expect(toggleSidebarBtn).toBeVisible();
+    await toggleSidebarBtn.click();
     const overviewTab = page.locator('.sidebar-nav-item', { hasText: 'Kontakte' });
     await expect(overviewTab).toBeVisible();
     await overviewTab.click();
