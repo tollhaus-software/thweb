@@ -24,6 +24,7 @@ export interface ChildrenTabProps {
   hasPermission: (permission: string) => boolean;
   isVaccinationUnlocked: boolean;
   highlightedRowId?: string | null;
+  jumpedRowId?: string | null;
   groupPopoverAnchor?: HTMLElement | string | null;
   targetChildGroupChanges?: Child | null;
   familiencardPopoverAnchor?: HTMLElement | string | null;
@@ -55,6 +56,7 @@ export const ChildrenTab: React.FC<ChildrenTabProps> = ({
   hasPermission,
   isVaccinationUnlocked,
   highlightedRowId,
+  jumpedRowId,
   groupPopoverAnchor,
   targetChildGroupChanges,
   familiencardPopoverAnchor,
@@ -363,6 +365,7 @@ export const ChildrenTab: React.FC<ChildrenTabProps> = ({
       jumpToFamilyTitle={t('jumpToFamilyInParents')}
       emptySubRowsText={t('noChildrenYet')}
       highlightedRowId={highlightedRowId}
+      jumpedRowId={jumpedRowId}
       stickyFirstColumn
       enableSorting={false}
       getCardHeader={(child: any) => `${child.first_name || ''} ${child.last_name || ''}`.trim() || '-'}

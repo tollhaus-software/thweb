@@ -1505,7 +1505,7 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
 
     // 1. Click "Stammdaten" -> jumps to Kinder (MGA) row for Lina with return banner
     await masterDataBtn.click();
-    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}.*fromTab=occupancyVisual`));
+    await expect(page).toHaveURL(new RegExp(`#children\\?highlight=${childId}&fromTab=occupancyVisual$`));
     const childRow = page.locator(`#row-${childId}`);
     await expect(childRow).toBeVisible();
     const returnBanner = page.locator('.context-return-banner');

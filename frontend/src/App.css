@@ -1330,9 +1330,37 @@ tr.family-group-row td {
 }
 
 .context-return-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--text-h);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.context-return-arrow,
+.jumped-row-arrow {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.jumped-row-cell-content {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.jumped-row-cell-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.jumped-row-inline-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .context-return-button {

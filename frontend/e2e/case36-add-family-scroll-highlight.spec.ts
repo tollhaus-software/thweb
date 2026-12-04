@@ -159,4 +159,122 @@ test.describe('Add family scroll and highlight in MGA tabs', () => {
     await expect(zanderRow).toHaveClass(/highlighted-row/);
     await expect(zanderRow).toBeInViewport();
   });
+
+  test('scrolls immediately (instant behavior) when navigating to a child row in Children MGA tab and returning', async ({ request, page }) => {
+    const authHeaders = { Authorization: 'Bearer developer@example.com' };
+    // Create a family at the bottom of the table ("Zydeco") with a child ("Zelda")
+    const famRes = await request.post('/api/families', {
+      headers: authHeaders,
+      data: {
+        parents: [{ first_name: 'Zara', last_name: 'Zydeco' }],
+      },
+    });
+    expect(famRes.ok()).toBeTruthy();
+    const fam = await famRes.json();
+
+    const childId = crypto.randomUUID();
+    const childRes = await request.put(`/api/children/${childId}`, {
+      headers: authHeaders,
+      data: {
+        id: childId,
+        family_id: fam.id,
+        first_name: 'Zelda',
+        last_name: 'Zydeco',
+        birth_date: '2021-05-12',
+      },
+    });
+    expect(childRes.ok()).toBeTruthy();
+
+    await page.goto('/#families');
+    const famRow = page.locator(`#row-${fam.id}`);
+    await expect(famRow).toBeVisible();
+
+    // Spy on scrollIntoView calls to verify immediate (non-smooth) scrolling
+    await page.evaluate(() => {
+      const calls: Array<{ id: string; behavior?: string }> = [];
+      (window as unknown as { __scrollCalls: typeof calls }).__scrollCalls = calls;
+      const orig = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
+        const behavior = typeof arg === 'object' && arg ? arg.behavior : undefined;
+        calls.push({ id: this.id, behavior });
+        return orig.call(this, arg);
+      };
+    });
+
+    // Jump from Families MGA to Zelda in Children MGA
+    const jumpToChildBtn = famRow.locator('button', { hasText: 'Zelda' }).first();
+    await jumpToChildBtn.click();
+
+    await expect(page).toHaveURL(
+      new RegExp(`#children\\?highlight=${childId}&fromTab=families&returnTo=${fam.id}$`)
+    );
+    const childRow = page.locator(`#row-${childId}`);
+    await expect(childRow).toBeVisible();
+    await expect(childRow).toHaveClass(/highlighted-row/);
+    await expect(childRow).toBeInViewport();
+
+    const childScrollCalls = await page.evaluate(
+      () => (window as unknown as { __scrollCalls: Array<{ id: string; behavior?: string }> }).__scrollCalls
+    );
+    const matchingChildCall = childScrollCalls.find((c) => c.id === `row-${childId}`);
+    expect(matchingChildCall).toBeDefined();
+    expect(matchingChildCall?.behavior).toBe('instant');
+
+    // Banner shows "Gesprungen zu Zelda Zydeco" (not "Kind von Familie ...") and row has matching colored arrow
+    const returnBanner = page.locator('.context-return-banner');
+    await expect(returnBanner).toBeVisible();
+    const bannerLabel = returnBanner.locator('.context-return-text');
+    await expect(bannerLabel).toContainText('Gesprungen zu Zelda Zydeco');
+    await expect(bannerLabel).not.toContainText('Kind von Familie');
+
+    const firstNameCell = childRow.locator('td[data-column-id="first_name"]');
+    const rowArrow = firstNameCell.getByTestId('jumped-row-arrow');
+    await expect(rowArrow).toBeVisible();
+    await expect(page.getByTestId('jumped-row-arrow')).toHaveCount(1);
+
+    const [bannerColor, arrowColor] = await Promise.all([
+      bannerLabel.evaluate((el) => window.getComputedStyle(el).color),
+      rowArrow.evaluate((el) => window.getComputedStyle(el).color),
+    ]);
+    expect(arrowColor).toBe(bannerColor);
+
+    // Dismissing the banner also removes the arrow from the row
+    await returnBanner.locator('.context-return-dismiss').click();
+    await expect(returnBanner).toHaveCount(0);
+    await expect(page.getByTestId('jumped-row-arrow')).toHaveCount(0);
+
+    // Navigate back to Families and jump again to test Return button
+    await page.goto('/#families');
+    await expect(famRow).toBeVisible();
+    await page.evaluate(() => {
+      const calls: Array<{ id: string; behavior?: string }> = [];
+      (window as unknown as { __scrollCalls: typeof calls }).__scrollCalls = calls;
+      const orig = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
+        const behavior = typeof arg === 'object' && arg ? arg.behavior : undefined;
+        calls.push({ id: this.id, behavior });
+        return orig.call(this, arg);
+      };
+    });
+    await famRow.locator('button', { hasText: 'Zelda' }).first().click();
+    await expect(page).toHaveURL(new RegExp(`#children\\?.*highlight=${childId}`));
+    await expect(childRow.getByTestId('jumped-row-arrow')).toBeVisible();
+
+    // Return to Families MGA via return banner -> also scrolls immediately to the family row
+    const returnBtn = page.locator('.context-return-banner .context-return-button');
+    await expect(returnBtn).toBeVisible();
+    await returnBtn.click();
+
+    await expect(page).toHaveURL(/#families$/);
+    await expect(famRow).toBeVisible();
+    await expect(famRow).toBeInViewport();
+    await expect(page.getByTestId('jumped-row-arrow')).toHaveCount(0);
+
+    const allScrollCalls = await page.evaluate(
+      () => (window as unknown as { __scrollCalls: Array<{ id: string; behavior?: string }> }).__scrollCalls
+    );
+    const matchingFamCall = allScrollCalls.find((c) => c.id === `row-${fam.id}`);
+    expect(matchingFamCall).toBeDefined();
+    expect(matchingFamCall?.behavior).toBe('instant');
+  });
 });

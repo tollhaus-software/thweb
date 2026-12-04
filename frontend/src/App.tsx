@@ -6,7 +6,7 @@ import './App.css';
 
 import { DataTable } from './components/Table/DataTable';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, X, AlertCircle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
 import { GroupOverviewPrintModal } from './components/Print/GroupOverviewPrintModal';
 import { useGoogleLogin } from '@react-oauth/google';
 import { MultiValueListEditor, type MultiValueFlagConfig, type MultiValueEntry, type MultiValueItem, getEntryValue, isFlagActive, PHONE_TYPES, getPhoneTypeSymbol, getPhoneTypeLabel } from './components/Table/MultiValueListEditor';
@@ -2381,14 +2381,16 @@ const Dashboard: React.FC = () => {
     | 'parents'
     | 'children'
     | 'members'
+    | 'jobs'
     | 'occupancyVisual';
 
   const [highlightTarget, setHighlightTarget] = React.useState<{ id: string; key: number } | null>(null);
   const highlightedRowId = highlightTarget?.id ?? null;
+  const lastScrolledHighlightRef = React.useRef<{ target: { id: string; key: number }; tab: string } | null>(null);
   const [returnNav, setReturnNav] = React.useState<{
-    familyId: string;
-    familyName: string;
-    type: 'parent' | 'child' | 'family';
+    targetId: string;
+    targetName?: string;
+    returnToId?: string;
     fromTab?: ReturnNavFromTab;
     restoreLifecycleFilter?: 'all' | 'active' | 'former';
   } | null>(null);
@@ -2438,22 +2440,27 @@ const Dashboard: React.FC = () => {
       parentId: string,
       familyId: string,
       familyName: string,
-      fromTab: 'families' | 'contacts' | 'members' = 'families'
+      fromTab: 'families' | 'contacts' | 'members' | 'jobs' = 'families'
     ) => {
       setGlobalFilter('');
       setActiveTab('parents');
       localStorage.setItem('thweb_active_tab', 'parents');
       setHighlightTarget({ id: parentId, key: Date.now() });
-      setReturnNav({ familyId, familyName, type: 'parent', fromTab });
-      const params = new URLSearchParams({
-        fromFamily: familyId,
-        familyName,
-        highlight: parentId,
-        type: 'parent',
+      setReturnNav({
+        targetId: parentId,
+        targetName: familyName || undefined,
+        returnToId: familyId || undefined,
         fromTab,
       });
+      const params = new URLSearchParams({
+        highlight: parentId,
+        fromTab,
+      });
+      if (familyId) {
+        params.set('returnTo', familyId);
+      }
       pushReturnNavHistory(`parents?${params.toString()}`, {
-        returnHighlightId: familyId,
+        ...(familyId ? { returnHighlightId: familyId } : {}),
       });
     },
     [pushReturnNavHistory]
@@ -2470,16 +2477,21 @@ const Dashboard: React.FC = () => {
       setActiveTab('children');
       localStorage.setItem('thweb_active_tab', 'children');
       setHighlightTarget({ id: childId, key: Date.now() });
-      setReturnNav({ familyId, familyName, type: 'child', fromTab });
-      const params = new URLSearchParams({
-        fromFamily: familyId,
-        familyName,
-        highlight: childId,
-        type: 'child',
+      setReturnNav({
+        targetId: childId,
+        targetName: familyName || undefined,
+        returnToId: familyId || undefined,
         fromTab,
       });
+      const params = new URLSearchParams({
+        highlight: childId,
+        fromTab,
+      });
+      if (familyId) {
+        params.set('returnTo', familyId);
+      }
       pushReturnNavHistory(`children?${params.toString()}`, {
-        returnHighlightId: familyId,
+        ...(familyId ? { returnHighlightId: familyId } : {}),
       });
     },
     [pushReturnNavHistory]
@@ -2490,10 +2502,10 @@ const Dashboard: React.FC = () => {
       const fam = families.find(
         (f) => f.id === child.family_id || (f.children || []).some((c) => c.id === child.id)
       );
-      const familyId = fam?.id || child.family_id || child.id;
       const familyName = fam
         ? getFamilyName(fam)
         : child.last_name || child.first_name || 'Familie';
+      const childDisplayName = `${child.first_name || ''} ${child.last_name || ''}`.trim() || familyName;
 
       let restoreLifecycleFilter: 'all' | 'active' | 'former' | undefined;
       if (fam) {
@@ -2512,17 +2524,13 @@ const Dashboard: React.FC = () => {
       localStorage.setItem('thweb_active_tab', 'children');
       setHighlightTarget({ id: child.id, key: Date.now() });
       setReturnNav({
-        familyId,
-        familyName,
-        type: 'child',
+        targetId: child.id,
+        targetName: childDisplayName,
         fromTab: 'occupancyVisual',
         restoreLifecycleFilter,
       });
       const params = new URLSearchParams({
-        fromFamily: familyId,
-        familyName,
         highlight: child.id,
-        type: 'child',
         fromTab: 'occupancyVisual',
       });
       pushReturnNavHistory(
@@ -2543,13 +2551,16 @@ const Dashboard: React.FC = () => {
       setActiveTab('children');
       localStorage.setItem('thweb_active_tab', 'children');
       setHighlightTarget({ id: familyId, key: Date.now() });
-      setReturnNav({ familyId, familyName, type: 'family', fromTab: 'parents' });
-      const params = new URLSearchParams({
-        fromFamily: familyId,
-        familyName,
-        highlight: familyId,
-        type: 'family',
+      setReturnNav({
+        targetId: familyId,
+        targetName: familyName || undefined,
+        returnToId: familyId,
         fromTab: 'parents',
+      });
+      const params = new URLSearchParams({
+        highlight: familyId,
+        fromTab: 'parents',
+        returnTo: familyId,
       });
       pushReturnNavHistory(`children?${params.toString()}`, {
         returnHighlightId: familyId,
@@ -2564,13 +2575,16 @@ const Dashboard: React.FC = () => {
       setActiveTab('parents');
       localStorage.setItem('thweb_active_tab', 'parents');
       setHighlightTarget({ id: familyId, key: Date.now() });
-      setReturnNav({ familyId, familyName, type: 'family', fromTab: 'children' });
-      const params = new URLSearchParams({
-        fromFamily: familyId,
-        familyName,
-        highlight: familyId,
-        type: 'family',
+      setReturnNav({
+        targetId: familyId,
+        targetName: familyName || undefined,
+        returnToId: familyId,
         fromTab: 'children',
+      });
+      const params = new URLSearchParams({
+        highlight: familyId,
+        fromTab: 'children',
+        returnTo: familyId,
       });
       pushReturnNavHistory(`parents?${params.toString()}`, {
         returnHighlightId: familyId,
@@ -2588,13 +2602,18 @@ const Dashboard: React.FC = () => {
       setActiveTab('families');
       localStorage.setItem('thweb_active_tab', 'families');
       setHighlightTarget({ id: familyId, key: Date.now() });
-      setReturnNav({ familyId, familyName: '', type: 'family', fromTab });
-      const params = new URLSearchParams({
-        fromFamily: familyId,
-        highlight: familyId,
-        type: 'family',
+      setReturnNav({
+        targetId: familyId,
+        returnToId: familyId,
         fromTab,
       });
+      const params = new URLSearchParams({
+        highlight: familyId,
+        fromTab,
+      });
+      if (fromTab !== 'families') {
+        params.set('returnTo', familyId);
+      }
       pushReturnNavHistory(`families?${params.toString()}`, {
         returnHighlightId: familyId,
       });
@@ -2611,7 +2630,7 @@ const Dashboard: React.FC = () => {
       window.history.back();
       return;
     }
-    const famId = returnNav?.familyId;
+    const returnTargetId = returnNav?.returnToId;
     const targetTab = returnNav?.fromTab || 'families';
     if (returnNav?.restoreLifecycleFilter) {
       setMgaLifecycleFilter(returnNav.restoreLifecycleFilter);
@@ -2620,13 +2639,13 @@ const Dashboard: React.FC = () => {
     localStorage.setItem('thweb_active_tab', targetTab);
     if (targetTab === 'occupancyVisual') {
       window.location.hash = 'occupancyVisual';
-    } else if (famId) {
-      setHighlightTarget({ id: famId, key: Date.now() });
+    } else if (returnTargetId) {
+      setHighlightTarget({ id: returnTargetId, key: Date.now() });
       const params = new URLSearchParams();
       if (targetTab === 'contacts') {
         params.set('view', overviewGroupBy);
       }
-      params.set('highlight', famId);
+      params.set('highlight', returnTargetId);
       window.location.hash = `${targetTab}?${params.toString()}`;
     } else {
       window.location.hash = targetTab === 'contacts' ? `contacts?view=${overviewGroupBy}` : targetTab;
@@ -3129,21 +3148,26 @@ const Dashboard: React.FC = () => {
         await fetchEmployees();
       }
 
-      // Scroll and highlight target row
+      // Scroll and highlight target row immediately
       const targetId = payload.childId || payload.parentId || payload.familyId || payload.employeeId || payload.child?.id || payload.parent?.id || payload.employee?.id;
       if (targetId) {
-        setTimeout(() => {
+        const scrollAndFlash = () => {
           const el = document.getElementById(`row-${targetId}`);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            el.style.backgroundColor = 'rgba(234, 179, 8, 0.2)'; // amber flash
-            el.style.transition = 'background-color 0.5s ease-out';
-            setTimeout(() => {
-              el.style.backgroundColor = '';
-              el.style.transition = '';
-            }, 1000);
+          if (!el) return false;
+          el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+          el.style.backgroundColor = 'rgba(234, 179, 8, 0.2)'; // amber flash
+          el.style.transition = 'background-color 0.5s ease-out';
+          setTimeout(() => {
+            el.style.backgroundColor = '';
+            el.style.transition = '';
+          }, 1000);
+          return true;
+        };
+        requestAnimationFrame(() => {
+          if (!scrollAndFlash()) {
+            setTimeout(scrollAndFlash, 60);
           }
-        }, 100);
+        });
       }
     } catch {
       alert('Failed to sync undo/redo state with backend.');
@@ -3752,37 +3776,62 @@ const Dashboard: React.FC = () => {
     overviewFamilies.length,
   ]);
 
-  // Scroll to and highlight targeted row
-  React.useEffect(() => {
-    if (!highlightTarget) return;
+  // Scroll to and highlight targeted row immediately
+  React.useLayoutEffect(() => {
+    if (!highlightTarget) {
+      lastScrolledHighlightRef.current = null;
+      return;
+    }
+    if (
+      lastScrolledHighlightRef.current &&
+      lastScrolledHighlightRef.current.target === highlightTarget &&
+      lastScrolledHighlightRef.current.tab === activeTab
+    ) {
+      return;
+    }
+
     const targetId = highlightTarget.id;
+
+    const tryScrollAndHighlight = (): boolean => {
+      const el = document.getElementById(`row-${targetId}`);
+      if (!el) return false;
+
+      lastScrolledHighlightRef.current = { target: highlightTarget, tab: activeTab };
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+
+      // Force CSS animation replay in case the class was already applied
+      el.classList.remove('highlighted-row');
+      void el.offsetWidth;
+      el.classList.add('highlighted-row');
+      return true;
+    };
+
+    if (tryScrollAndHighlight()) {
+      return;
+    }
 
     let attempts = 0;
     const interval = setInterval(() => {
       attempts++;
-      const el = document.getElementById(`row-${targetId}`);
-      if (el) {
-        clearInterval(interval);
-        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-
-        // Force CSS animation replay in case the class was already applied
-        el.classList.remove('highlighted-row');
-        void el.offsetWidth;
-        el.classList.add('highlighted-row');
-      } else if (attempts >= 75) {
+      if (tryScrollAndHighlight() || attempts >= 75) {
         clearInterval(interval);
       }
     }, 40);
 
+    return () => {
+      clearInterval(interval);
+    };
+  }, [activeTab, highlightTarget, families, overviewFamilies, members, employees, jobs]);
+
+  React.useEffect(() => {
+    if (!highlightTarget) return;
     const clearTimer = setTimeout(() => {
       setHighlightTarget(null);
     }, 3000);
-
     return () => {
-      clearInterval(interval);
       clearTimeout(clearTimer);
     };
-  }, [activeTab, highlightTarget, families, overviewFamilies, members, employees, jobs]);
+  }, [highlightTarget]);
 
   React.useEffect(() => {
     const handleHashChange = (ev?: Event) => {
@@ -3814,15 +3863,15 @@ const Dashboard: React.FC = () => {
       const [hash, queryString] = rawHash.split('?');
       const searchParams = new URLSearchParams(queryString || '');
       const highlight = searchParams.get('highlight');
-      const fromFamily = searchParams.get('fromFamily');
-      const familyName = searchParams.get('familyName');
-      const type = searchParams.get('type') as 'parent' | 'child' | 'family' | null;
+      const returnTo = searchParams.get('returnTo') || searchParams.get('fromFamily');
+      const legacyFamilyName = searchParams.get('familyName');
       const fromTab = searchParams.get('fromTab') as
         | 'families'
         | 'contacts'
         | 'parents'
         | 'children'
         | 'members'
+        | 'jobs'
         | 'occupancyVisual'
         | null;
 
@@ -3899,11 +3948,11 @@ const Dashboard: React.FC = () => {
           setHighlightTarget(null);
         }
 
-        if (fromFamily && familyName && type) {
+        if (highlight && (fromTab || returnTo)) {
           setReturnNav({
-            familyId: fromFamily,
-            familyName,
-            type,
+            targetId: highlight,
+            ...(legacyFamilyName ? { targetName: legacyFamilyName } : {}),
+            ...(returnTo ? { returnToId: returnTo } : {}),
             fromTab: fromTab || 'families',
           });
         } else {
@@ -6653,47 +6702,80 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             <>
 
         {/* Navigation Context Banner (Pattern 2) */}
-        {!isLandingActive && returnNav && (activeTab === 'parents' || activeTab === 'children') && (
-          <div className="context-return-banner">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <span className="context-return-text">
-                {returnNav.type === 'parent'
-                  ? `${t('viewingParentFromFamily')} „${returnNav.familyName}“`
-                  : returnNav.type === 'child'
-                  ? `${t('viewingChildFromFamily')} „${returnNav.familyName}“`
-                  : `${t('viewingFamily')} „${returnNav.familyName}“`}
-              </span>
+        {(() => {
+          const showReturnNavBanner =
+            !isLandingActive && Boolean(returnNav) && (activeTab === 'parents' || activeTab === 'children');
+          if (!showReturnNavBanner || !returnNav) return null;
+
+          let targetDisplayName = '';
+          for (const fam of families) {
+            const child = (fam.children || []).find((c) => c.id === returnNav.targetId);
+            if (child) {
+              targetDisplayName = `${child.first_name || ''} ${child.last_name || ''}`.trim();
+              break;
+            }
+            const parent = (fam.parents || []).find((p) => p.id === returnNav.targetId);
+            if (parent) {
+              targetDisplayName = `${parent.first_name || ''} ${parent.last_name || ''}`.trim();
+              break;
+            }
+            if (fam.id === returnNav.targetId) {
+              const resolvedFamName = getFamilyName(fam);
+              const familyLabel = t('viewingFamily');
+              targetDisplayName =
+                resolvedFamName === familyLabel || resolvedFamName.startsWith(`${familyLabel} `)
+                  ? resolvedFamName
+                  : `${familyLabel} ${resolvedFamName}`;
+              break;
+            }
+          }
+          if (!targetDisplayName) {
+            targetDisplayName = returnNav.targetName || '';
+          }
+
+          return (
+            <div className="context-return-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <span className="context-return-text">
+                  <ArrowRight size={14} strokeWidth={2.5} className="context-return-arrow" aria-hidden="true" />
+                  <span>
+                    {targetDisplayName ? `${t('jumpedTo')} ${targetDisplayName}` : t('jumpedTo')}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="context-return-button"
+                  onClick={handleReturnToFamilies}
+                >
+                  <ArrowLeft size={14} />
+                  <span>
+                    {returnNav.fromTab === 'parents'
+                      ? t('backToParents')
+                      : returnNav.fromTab === 'children'
+                      ? t('backToChildren')
+                      : returnNav.fromTab === 'contacts'
+                      ? t('backToContacts')
+                      : returnNav.fromTab === 'members'
+                      ? t('backToMembers')
+                      : returnNav.fromTab === 'jobs'
+                      ? t('backToJobs')
+                      : returnNav.fromTab === 'occupancyVisual'
+                      ? t('backToOccupancyVisual')
+                      : t('backToFamilies')}
+                  </span>
+                </button>
+              </div>
               <button
                 type="button"
-                className="context-return-button"
-                onClick={handleReturnToFamilies}
+                onClick={handleDismissReturnNav}
+                className="context-return-dismiss"
+                title={t('dismiss')}
               >
-                <ArrowLeft size={14} />
-                <span>
-                  {returnNav.fromTab === 'parents'
-                    ? t('backToParents')
-                    : returnNav.fromTab === 'children'
-                    ? t('backToChildren')
-                    : returnNav.fromTab === 'contacts'
-                    ? t('backToContacts')
-                    : returnNav.fromTab === 'members'
-                    ? t('backToMembers')
-                    : returnNav.fromTab === 'occupancyVisual'
-                    ? t('backToOccupancyVisual')
-                    : t('backToFamilies')}
-                </span>
+                <X size={15} />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={handleDismissReturnNav}
-              className="context-return-dismiss"
-              title={t('dismiss')}
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {(() => {
           const renderVaccinationButton = (extraClass?: string) => {
@@ -7829,6 +7911,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             hasPermission={hasPermission}
             isVaccinationUnlocked={isVaccinationUnlocked}
             highlightedRowId={highlightedRowId}
+            jumpedRowId={!isLandingActive && returnNav ? returnNav.targetId : null}
             membershipPopoverAnchor={membershipPopoverAnchor}
             targetParentMemberships={targetParentMemberships}
             contactConsentPopoverAnchor={contactConsentPopoverAnchor}
@@ -7869,6 +7952,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             hasPermission={hasPermission}
             isVaccinationUnlocked={isVaccinationUnlocked}
             highlightedRowId={highlightedRowId}
+            jumpedRowId={!isLandingActive && returnNav ? returnNav.targetId : null}
             groupPopoverAnchor={groupPopoverAnchor}
             targetChildGroupChanges={targetChildGroupChanges}
             familiencardPopoverAnchor={familiencardPopoverAnchor}

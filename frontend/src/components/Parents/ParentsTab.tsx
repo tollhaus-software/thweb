@@ -31,6 +31,7 @@ export interface ParentsTabProps {
   hasPermission: (permission: string) => boolean;
   isVaccinationUnlocked: boolean;
   highlightedRowId?: string | null;
+  jumpedRowId?: string | null;
   membershipPopoverAnchor?: HTMLElement | string | null;
   targetParentMemberships?: Parent | null;
   contactConsentPopoverAnchor?: HTMLElement | null;
@@ -71,6 +72,7 @@ export const ParentsTab: React.FC<ParentsTabProps> = ({
   hasPermission,
   isVaccinationUnlocked,
   highlightedRowId,
+  jumpedRowId,
   membershipPopoverAnchor,
   targetParentMemberships,
   contactConsentPopoverAnchor,
@@ -432,6 +434,7 @@ export const ParentsTab: React.FC<ParentsTabProps> = ({
       jumpToFamilyLabel={t('jumpToChildrenShort')}
       jumpToFamilyTitle={t('jumpToFamilyInChildren')}
       highlightedRowId={highlightedRowId}
+      jumpedRowId={jumpedRowId}
       stickyFirstColumn
       enableSorting={false}
       initialColumnVisibility={{ contact_consent: false }}

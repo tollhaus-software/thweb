@@ -9,7 +9,7 @@ import {
   flexRender,
 } from '@tanstack/react-table';
 import type { ColumnDef, SortingState } from '@tanstack/react-table';
-import { SlidersHorizontal, Plus, ChevronDown, ChevronRight } from 'lucide-react';
+import { SlidersHorizontal, Plus, ChevronDown, ChevronRight, ArrowRight } from 'lucide-react';
 import { t } from '../../utils/i18n';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useDelayedLoading } from '../../hooks/useDelayedLoading';
@@ -31,6 +31,7 @@ interface DataTableProps<TData> {
   emptySubRowsText?: string;
   hideHeader?: boolean;
   highlightedRowId?: string | null;
+  jumpedRowId?: string | null;
   className?: string;
   getCardHeader?: (item: any) => React.ReactNode;
   getCardActions?: (item: any) => React.ReactNode;
@@ -55,6 +56,7 @@ export function DataTable<TData>({
   emptySubRowsText,
   hideHeader,
   highlightedRowId,
+  jumpedRowId,
   className,
   getCardHeader,
   getCardActions,
@@ -163,6 +165,7 @@ export function DataTable<TData>({
     const origFamily = (row.original as any).originalFamily || row.original;
     const isFormer = origFamily ? isFamilyFormer(origFamily) : false;
     const isHighlightedGroup = Boolean(highlightedRowId && familyId === highlightedRowId);
+    const isJumpedGroup = Boolean(jumpedRowId && familyId === jumpedRowId);
     return (
       <Fragment key={row.id}>
         <tr className={`family-group-row ${isHighlightedGroup ? 'highlighted-row' : ''}`} id={`row-${familyId}`}>
@@ -181,7 +184,18 @@ export function DataTable<TData>({
                 }}
               >
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                  <span className="family-name-text">{familyName}</span>
+                  <span className={`family-name-text${isJumpedGroup ? ' jumped-row-inline-marker' : ''}`}>
+                    {isJumpedGroup && (
+                      <ArrowRight
+                        size={14}
+                        strokeWidth={2.5}
+                        className="jumped-row-arrow"
+                        data-testid="jumped-row-arrow"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {familyName}
+                  </span>
                   {contactEmail && (
                     <a
                       href={`mailto:${contactEmail}`}
@@ -337,6 +351,14 @@ export function DataTable<TData>({
       highlightedRowId &&
       (rowId === highlightedRowId || (row.original as any)?.original_id === highlightedRowId)
     );
+    const isJumpedRow = Boolean(
+      jumpedRowId &&
+      (rowId === jumpedRowId || (row.original as any)?.original_id === jumpedRowId)
+    );
+    const visibleCells = row.getVisibleCells();
+    const hasFirstNameCol = visibleCells.some((c: any) => c.column.id === 'first_name');
+    const mobileHeaderContent = isMobile && getCardHeader ? getCardHeader(row.original) : null;
+    const hasMobileCardHeader = Boolean(mobileHeaderContent);
     const rowClasses = [
       isHighlightedRow ? 'highlighted-row' : '',
       rowType === 'parent' ? 'overview-parent-row' : '',
@@ -349,14 +371,25 @@ export function DataTable<TData>({
     return (
       <tr key={row.id} id={`row-${rowId}`} className={rowClasses || undefined}>
         {(() => {
-          if (!isMobile || !getCardHeader) return null;
-          const headerContent = getCardHeader(row.original);
-          if (!headerContent) return null;
+          if (!hasMobileCardHeader) return null;
           const headerActions = getCardActions?.(row.original);
           return (
             <td className="card-person-header" data-card-header="true">
               <div className="card-person-header-content">
-                {headerContent}
+                {isJumpedRow ? (
+                  <span className="jumped-row-inline-marker">
+                    <ArrowRight
+                      size={15}
+                      strokeWidth={2.5}
+                      className="jumped-row-arrow"
+                      data-testid="jumped-row-arrow"
+                      aria-hidden="true"
+                    />
+                    <span>{mobileHeaderContent}</span>
+                  </span>
+                ) : (
+                  mobileHeaderContent
+                )}
               </div>
               {headerActions && (
                 <div className="card-person-header-actions">
@@ -366,7 +399,7 @@ export function DataTable<TData>({
             </td>
           );
         })()}
-        {row.getVisibleCells().map((cell: any) => {
+        {visibleCells.map((cell: any, cellIndex: number) => {
           const meta = cell.column.columnDef.meta as any;
           if (meta?.skipCell?.(row.original, isMobile)) {
             return null;
@@ -384,6 +417,10 @@ export function DataTable<TData>({
           const colHeader = cell.column.columnDef.header;
           const headerText = typeof colHeader === 'string' ? colHeader : '';
           const labelText = meta?.cardLabel ?? headerText;
+          const isJumpMarkerCell =
+            isJumpedRow &&
+            !hasMobileCardHeader &&
+            (cell.column.id === 'first_name' || (!hasFirstNameCol && cellIndex === 0));
           return (
             <td
               key={cell.id}
@@ -398,7 +435,22 @@ export function DataTable<TData>({
                 whiteSpace: isFixed ? 'nowrap' : undefined,
               }}
             >
-              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              {isJumpMarkerCell ? (
+                <div className="jumped-row-cell-content">
+                  <ArrowRight
+                    size={14}
+                    strokeWidth={2.5}
+                    className="jumped-row-arrow"
+                    data-testid="jumped-row-arrow"
+                    aria-hidden="true"
+                  />
+                  <div className="jumped-row-cell-value">
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </div>
+                </div>
+              ) : (
+                flexRender(cell.column.columnDef.cell, cell.getContext())
+              )}
             </td>
           );
         })}
