@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Stage, Layer, Group, Text, Line, Circle, Rect } from 'react-konva';
 import type Konva from 'konva';
 import { RotateCcw, Minus, Plus, Pencil, User } from 'lucide-react';
@@ -152,6 +152,8 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
   );
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<Konva.Layer>(null);
+  const hitGraphNeedsSyncRef = useRef<boolean>(false);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
     width: 900,
@@ -171,7 +173,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       }
   );
   const viewportRef = useRef<ViewportTransform>(viewport);
-  useEffect(() => {
+  useLayoutEffect(() => {
     viewportRef.current = viewport;
   }, [viewport]);
 
@@ -334,7 +336,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     contentViewportHeight,
     hasChartContent,
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     metricsRef.current = {
       contentBounds,
       contentViewportWidth,
@@ -755,6 +757,20 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
       }
     };
 
+    // Ensure Konva's hit canvas reflects the latest committed React viewport/layout
+    // before Konva performs hit-testing on pointerdown/mousedown/touchstart (Konva's
+    // batchDraw defers drawHit to requestAnimationFrame, leaving the hit canvas stale
+    // if an interaction arrives within the same frame as a pan/zoom/reset).
+    const syncHitGraphBeforePointerDown = () => {
+      if (hitGraphNeedsSyncRef.current && layerRef.current) {
+        hitGraphNeedsSyncRef.current = false;
+        layerRef.current.drawHit();
+      }
+    };
+
+    el.addEventListener('pointerdown', syncHitGraphBeforePointerDown, true);
+    el.addEventListener('mousedown', syncHitGraphBeforePointerDown, true);
+    el.addEventListener('touchstart', syncHitGraphBeforePointerDown, true);
     el.addEventListener('wheel', handleWheel, { passive: false });
     el.addEventListener('touchstart', handleTouchStart, { passive: false });
     el.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -762,6 +778,9 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     el.addEventListener('touchcancel', handleTouchEnd);
 
     return () => {
+      el.removeEventListener('pointerdown', syncHitGraphBeforePointerDown, true);
+      el.removeEventListener('mousedown', syncHitGraphBeforePointerDown, true);
+      el.removeEventListener('touchstart', syncHitGraphBeforePointerDown, true);
       el.removeEventListener('wheel', handleWheel);
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
@@ -1098,6 +1117,12 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
     () => computeVisibleInlineLabels(layout.flatRuns, layout.months, visibleWorldRect),
     [layout.flatRuns, layout.months, visibleWorldRect]
   );
+
+  // Mark Konva's hit canvas as needing a synchronous refresh before the next
+  // pointerdown/mousedown/touchstart whenever committed viewport or geometry changes.
+  useLayoutEffect(() => {
+    hitGraphNeedsSyncRef.current = true;
+  }, [viewport, layout, stageWidth, stageHeight, visibleInlineLabels, loading, isRangeInvalid]);
 
   const orderedInlineLabels = useMemo(() => {
     if (!hoveredChildId) return visibleInlineLabels;
@@ -1468,7 +1493,7 @@ export const OccupancyVisualTab: React.FC<OccupancyVisualTabProps> = ({
           onTap={handleStageTap}
           onMouseLeave={handleMouseLeaveStage}
         >
-          <Layer>
+          <Layer ref={layerRef}>
             {loading ? (
               <Text
                 x={16}

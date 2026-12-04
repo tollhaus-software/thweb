@@ -1294,13 +1294,21 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
 
     // 1. One-finger drag on blank space pans both X and Y and moves sticky axes
     await dispatchSingleFingerTouch(blankX, blankY, blankX - 55, blankY - 35);
-    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-55);
-    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(-35);
-    expect(Number(await canvasContainer.getAttribute('data-first-month-screen-x'))).toBe(initialMonthX - 55);
-    expect(Number(await canvasContainer.getAttribute('data-first-group-screen-y'))).toBe(initialGroupY - 35);
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '-55');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '-35');
+    await expect(canvasContainer).toHaveAttribute(
+      'data-first-month-screen-x',
+      String(initialMonthX - 55)
+    );
+    await expect(canvasContainer).toHaveAttribute(
+      'data-first-group-screen-y',
+      String(initialGroupY - 35)
+    );
 
     // 2. One-finger tap on Anna's child line (slot 0 of Group 1) pins tooltip, and one-finger drag starting on Anna's line does NOT pan
-    await zoomResetBtn.click();
+    // Regression check: pause requestAnimationFrame across Reset -> touch drag on Anna's line so
+    // Konva's batchDraw() cannot fire before touchstart, verifying that the hit canvas is still
+    // synchronized before hit-testing.
     const annaLineWorldRelX =
       CONTENT_PADDING_X +
       3 * (CORE_MONTH_AREA_WIDTH + TRANSITION_AREA_WIDTH) +
@@ -1309,10 +1317,90 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     const annaLineScreenX = canvasBox.x + AXIS_LEFT_WIDTH + annaLineWorldRelX * BASE_VISUAL_SCALE;
     const annaLineScreenY = canvasBox.y + AXIS_TOP_HEIGHT + annaLineWorldRelY * BASE_VISUAL_SCALE;
 
-    // Drag starting on Anna's line -> viewport stays at (0, 0)
-    await dispatchSingleFingerTouch(annaLineScreenX, annaLineScreenY, annaLineScreenX - 50, annaLineScreenY - 30);
-    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(0);
-    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(0);
+    const panAfterResetBeforeTouch = await konvaCanvas.evaluate(
+      async (canvas, { sx, sy, ex, ey }) => {
+        const origRAF = window.requestAnimationFrame.bind(window);
+        const queuedRAFs: FrameRequestCallback[] = [];
+        window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+          queuedRAFs.push(cb);
+          return queuedRAFs.length;
+        };
+        try {
+          const container = canvas.closest('.occupancy-canvas-container')!;
+          const resetBtn = document.querySelector<HTMLButtonElement>(
+            '[data-testid="occupancy-zoom-reset"]'
+          );
+          resetBtn?.click();
+          // Yield a macrotask (NOT rAF) so React commits pan=(0,0) and react-konva schedules
+          // layer.batchDraw(), while the deferred rAF redraw has NOT run yet.
+          await new Promise<void>((resolve) => setTimeout(resolve, 20));
+          const panXAfterReset = container.getAttribute('data-pan-x');
+          const panYAfterReset = container.getAttribute('data-pan-y');
+
+          const makeTouch = (x: number, y: number) =>
+            new Touch({
+              identifier: 11,
+              target: canvas,
+              clientX: x,
+              clientY: y,
+              pageX: x,
+              pageY: y,
+            });
+          const startTouch = makeTouch(sx, sy);
+          canvas.dispatchEvent(
+            new TouchEvent('touchstart', {
+              touches: [startTouch],
+              targetTouches: [startTouch],
+              changedTouches: [startTouch],
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          let lastTouch = startTouch;
+          for (let i = 1; i <= 3; i++) {
+            const t = i / 3;
+            lastTouch = makeTouch(sx + (ex - sx) * t, sy + (ey - sy) * t);
+            canvas.dispatchEvent(
+              new TouchEvent('touchmove', {
+                touches: [lastTouch],
+                targetTouches: [lastTouch],
+                changedTouches: [lastTouch],
+                bubbles: true,
+                cancelable: true,
+              })
+            );
+          }
+          canvas.dispatchEvent(
+            new TouchEvent('touchend', {
+              touches: [],
+              targetTouches: [],
+              changedTouches: [lastTouch],
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+          return { panXAfterReset, panYAfterReset, deferredFrameCount: queuedRAFs.length };
+        } finally {
+          window.requestAnimationFrame = origRAF;
+          for (const cb of queuedRAFs) {
+            origRAF(cb);
+          }
+        }
+      },
+      {
+        sx: annaLineScreenX,
+        sy: annaLineScreenY,
+        ex: annaLineScreenX - 50,
+        ey: annaLineScreenY - 30,
+      }
+    );
+    expect(panAfterResetBeforeTouch.panXAfterReset).toBe('0');
+    expect(panAfterResetBeforeTouch.panYAfterReset).toBe('0');
+    expect(panAfterResetBeforeTouch.deferredFrameCount).toBeGreaterThan(0);
+    // Allow any scheduled React updates to flush and assert viewport stayed at (0, 0)
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
 
     // Tap on Anna's line -> pins tooltip
     await dispatchSingleFingerTouch(annaLineScreenX, annaLineScreenY, annaLineScreenX, annaLineScreenY, 0);
@@ -1323,11 +1411,14 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     // One-finger pan on blank space dismisses pinned tooltip and pans
     await dispatchSingleFingerTouch(blankX, blankY, blankX - 30, blankY - 20);
     await expect(hoverTooltip).toHaveCount(0);
-    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-30);
-    expect(Number(await canvasContainer.getAttribute('data-pan-y'))).toBe(-20);
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '-30');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '-20');
 
     // 3. Starting one-finger pan on blank space and adding a second finger transitions cleanly to pinch-zoom
     await zoomResetBtn.click();
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
     await konvaCanvas.evaluate(
       (canvas, { axisLeft, axisTop }) => {
         const container = canvas.closest('.occupancy-canvas-container')!;
@@ -1419,10 +1510,13 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       },
       { axisLeft: AXIS_LEFT_WIDTH, axisTop: AXIS_TOP_HEIGHT }
     );
-    expect(Number(await canvasContainer.getAttribute('data-zoom'))).toBe(150);
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '150');
 
     // Verify two-finger touch pinch-out & swipe pan (content-local coordinates offset by axis sizes)
     await zoomResetBtn.click();
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '100');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '0');
+    await expect(canvasContainer).toHaveAttribute('data-pan-y', '0');
     await canvasContainer.evaluate(
       (el, { axisLeft, axisTop }) => {
         const rect = el.getBoundingClientRect();
@@ -1470,8 +1564,8 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
       },
       { axisLeft: AXIS_LEFT_WIDTH, axisTop: AXIS_TOP_HEIGHT }
     );
-    expect(Number(await canvasContainer.getAttribute('data-zoom'))).toBe(150);
-    expect(Number(await canvasContainer.getAttribute('data-pan-x'))).toBe(-65);
+    await expect(canvasContainer).toHaveAttribute('data-zoom', '150');
+    await expect(canvasContainer).toHaveAttribute('data-pan-x', '-65');
 
     // Simulate non-admin MGA role (which has families.all.read but NOT occupancy.visual.read)
     const simRes = await page.request.post('/api/simulation', {
