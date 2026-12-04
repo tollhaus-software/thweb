@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Edit3 } from 'lucide-react';
+import { Edit3, UserPlus } from 'lucide-react';
 import { DataTable } from '../Table/DataTable';
 import { MgaLinkIcon } from '../MgaLinkIcon';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../Table/MultiValueListEditor';
 import type { JobItem } from '../Table/JobsPopover';
 import { t } from '../../utils/i18n';
+import { getContactSelectionKey } from '../../utils/vcard';
 
 const formatTelHref = (phone: string): string => {
   const cleaned = phone.trim().replace(/\(0\)/g, '').replace(/[^\d+*#]/g, '');
@@ -38,6 +39,10 @@ export interface ContactsTabProps {
   onJumpToParent: (parentId: string, familyId: string, familyName: string, fromTab?: any) => void;
   onJumpToChild: (childId: string, familyId: string, familyName: string, fromTab?: any) => void;
   getChildGroupStatus: (child: any) => ChildGroupStatus;
+  selectMode?: boolean;
+  selectedContactKeys?: Set<string>;
+  onToggleSelectContact?: (contactKey: string) => void;
+  onExportSingleContact?: (contact: any) => void;
 }
 
 export type FamiliesOverviewTabProps = ContactsTabProps;
@@ -74,6 +79,10 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
   onJumpToParent,
   onJumpToChild,
   getChildGroupStatus,
+  selectMode = false,
+  selectedContactKeys,
+  onToggleSelectContact,
+  onExportSingleContact,
 }) => {
   const overviewColumns = React.useMemo<ColumnDef<any>[]>(
     () => [
@@ -129,45 +138,84 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
           }
           const fullName = `${effectiveFn} ${item.last_name || ''}`.trim() || '-';
           const isOwnFamily = Boolean(currentFamilyId && item.family_id === currentFamilyId);
+          const contactKey = getContactSelectionKey(item);
+          const isSelected = Boolean(selectMode && selectedContactKeys?.has(contactKey));
+          const canonicalId = item.original_id || item.id;
+          const showSelfServiceBtn = Boolean(canSelfService && isOwnFamily);
+          const showVcardExportBtn = Boolean(!selectMode && onExportSingleContact);
+          const showMgaLinkBtn = Boolean(canReadFamiliesAll && !item.is_caregiver);
+          const hasAnyActions = showSelfServiceBtn || showVcardExportBtn || showMgaLinkBtn;
           return (
-            <span className="overview-person-name" style={isIndented ? { paddingLeft: '1.25rem', display: 'inline-block' } : undefined}>
-              {fullName}
-              {canSelfService && isOwnFamily && (
-                <button
-                  type="button"
-                  className="family-selfservice-link overview-mga-link"
-                  data-testid={`selfservice-edit-${item.original_id || item.id}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenSelfService?.(item);
-                  }}
-                  title={t('selfServiceEditButton')}
-                  aria-label={t('selfServiceEditButton')}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--primary)',
-                    cursor: 'pointer',
-                    padding: '0.1rem 0.25rem',
-                    verticalAlign: 'middle',
-                  }}
-                >
-                  <Edit3 size={13} />
-                </button>
-              )}
-              {canReadFamiliesAll && !item.is_caregiver && (
-                <button
-                  type="button"
-                  className="family-parent-link overview-mga-link"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onJumpToParent(item.original_id || item.id, item.family_id, item.family_name || '', 'contacts');
-                  }}
-                  title={t('jumpToParent')}
-                  aria-label={t('jumpToParent')}
-                >
-                  <MgaLinkIcon />
-                </button>
+            <span className="overview-person-name" style={isIndented ? { paddingLeft: '1.25rem' } : undefined}>
+              <span className="overview-person-name-left">
+                {selectMode && (
+                  <input
+                    type="checkbox"
+                    className="overview-contact-checkbox"
+                    data-testid={`contact-select-checkbox-${canonicalId}`}
+                    checked={isSelected}
+                    onChange={() => onToggleSelectContact?.(contactKey)}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`${t('selectContactLabel')}: ${fullName}`}
+                  />
+                )}
+                <span className="overview-person-name-text">{fullName}</span>
+              </span>
+              {hasAnyActions && (
+                <span className="overview-person-actions">
+                  {showSelfServiceBtn && (
+                    <button
+                      type="button"
+                      className="family-selfservice-link overview-mga-link"
+                      data-testid={`selfservice-edit-${canonicalId}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenSelfService?.(item);
+                      }}
+                      title={t('selfServiceEditButton')}
+                      aria-label={t('selfServiceEditButton')}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--primary)',
+                        cursor: 'pointer',
+                        padding: '0.1rem 0.25rem',
+                        verticalAlign: 'middle',
+                      }}
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                  )}
+                  {showVcardExportBtn && (
+                    <button
+                      type="button"
+                      className="overview-vcard-export-btn"
+                      data-testid={`contact-vcard-export-${canonicalId}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onExportSingleContact?.(item);
+                      }}
+                      title={t('exportContactVcard')}
+                      aria-label={`${t('exportContactVcard')}: ${fullName}`}
+                    >
+                      <UserPlus size={isMobile ? 16 : 14} />
+                    </button>
+                  )}
+                  {showMgaLinkBtn && (
+                    <button
+                      type="button"
+                      className="family-parent-link overview-mga-link"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onJumpToParent(canonicalId, item.family_id, item.family_name || '', 'contacts');
+                      }}
+                      title={t('jumpToParent')}
+                      aria-label={t('jumpToParent')}
+                    >
+                      <MgaLinkIcon />
+                    </button>
+                  )}
+                </span>
               )}
             </span>
           );
@@ -226,7 +274,13 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
                           <a
                             href={formatTelHref(phoneVal)}
                             className="overview-contact-link"
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              if (selectMode) {
+                                e.preventDefault();
+                                return;
+                              }
+                              e.stopPropagation();
+                            }}
                           >
                             {phoneVal}
                           </a>
@@ -305,7 +359,13 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
                     <a
                       href={`mailto:${email}`}
                       className="overview-contact-link"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        if (selectMode) {
+                          e.preventDefault();
+                          return;
+                        }
+                        e.stopPropagation();
+                      }}
                     >
                       {email}
                     </a>
@@ -413,7 +473,45 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
         },
       },
     ],
-    [canReadFamiliesAll, currentFamilyId, canSelfService, onOpenSelfService, onJumpToChild, onJumpToParent, isMobile, getChildGroupStatus, overviewGroupBy]
+    [
+      canReadFamiliesAll,
+      currentFamilyId,
+      canSelfService,
+      onOpenSelfService,
+      onJumpToChild,
+      onJumpToParent,
+      isMobile,
+      getChildGroupStatus,
+      overviewGroupBy,
+      selectMode,
+      selectedContactKeys,
+      onToggleSelectContact,
+      onExportSingleContact,
+    ]
+  );
+
+  const getRowClassName = React.useCallback(
+    (item: any) => {
+      if (!selectMode || item?._rowType !== 'parent') return undefined;
+      const key = getContactSelectionKey(item);
+      return selectedContactKeys?.has(key)
+        ? 'overview-contact-selectable overview-contact-selected'
+        : 'overview-contact-selectable';
+    },
+    [selectMode, selectedContactKeys]
+  );
+
+  const handleRowClick = React.useCallback(
+    (item: any, event: React.MouseEvent<HTMLTableRowElement>) => {
+      if (!selectMode || item?._rowType !== 'parent') return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('button, input, label')) return;
+      if (target?.closest('a')) {
+        event.preventDefault();
+      }
+      onToggleSelectContact?.(getContactSelectionKey(item));
+    },
+    [selectMode, onToggleSelectContact]
   );
 
   return (
@@ -428,6 +526,8 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
       highlightedRowId={highlightedRowId}
       stickyFirstColumn
       familyCardMode={overviewGroupBy}
+      getRowClassName={getRowClassName}
+      onRowClick={selectMode ? handleRowClick : undefined}
     />
   );
 };

@@ -6,7 +6,13 @@ import './App.css';
 
 import { DataTable } from './components/Table/DataTable';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal, ListChecks, Download } from 'lucide-react';
+import {
+  downloadContactsVCard,
+  getContactDisplayName,
+  getContactSelectionKey,
+  type VCardContactInput,
+} from './utils/vcard';
 import { GroupOverviewPrintModal } from './components/Print/GroupOverviewPrintModal';
 import { useGoogleLogin } from '@react-oauth/google';
 import { MultiValueListEditor, type MultiValueFlagConfig, type MultiValueEntry, type MultiValueItem, getEntryValue, isFlagActive, PHONE_TYPES, getPhoneTypeSymbol, getPhoneTypeLabel } from './components/Table/MultiValueListEditor';
@@ -1196,6 +1202,7 @@ const ALL_AVAILABLE_PERMISSIONS = [
   '*',
   'contacts.all.read',
   'contacts.print.group_overview',
+  'contacts.vcfsave',
   'families.all.read',
   'families.all.restrictedread',
   'families.all.write',
@@ -1900,6 +1907,7 @@ const Dashboard: React.FC = () => {
   const canReadFamiliesAll = hasPermission('families.all.read');
   const canReadOccupancyVisual = hasPermission('occupancy.visual.read');
   const canPrintGroupOverview = hasPermission('contacts.print.group_overview');
+  const canSaveContactsVcf = hasPermission('contacts.vcfsave');
   const canReadFees = hasPermission('fees.all.read') || hasPermission('fees.self.read');
   const canReadFeesAll = hasPermission('fees.all.read');
   const canWriteParents = hasPermission('families.all.write');
@@ -1967,6 +1975,8 @@ const Dashboard: React.FC = () => {
     params.set('view', view);
     window.history.replaceState(null, '', `#contacts?${params.toString()}`);
   }, []);
+  const [contactSelectMode, setContactSelectMode] = React.useState<boolean>(false);
+  const [selectedContactKeys, setSelectedContactKeys] = React.useState<Set<string>>(() => new Set());
   const [mgaLifecycleFilter, setMgaLifecycleFilter] = React.useState<'all' | 'active' | 'former'>('active');
   const [contactConsentPopoverAnchor, setContactConsentPopoverAnchor] = React.useState<HTMLElement | null>(null);
   const [targetParentForConsent, setTargetParentForConsent] = React.useState<Parent | null>(null);
@@ -6221,6 +6231,146 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
     return mapped.filter((f) => f.nameMatch || f.hasMatchingChildren);
   }, [overviewFamilies, overviewCaregivers, globalFilter, overviewGroupBy]);
 
+  React.useEffect(() => {
+    if (activeTab !== 'contacts' || !canSaveContactsVcf) {
+      setContactSelectMode(false);
+      setSelectedContactKeys(new Set());
+    }
+  }, [activeTab, canSaveContactsVcf]);
+
+  const allOverviewContactsByKey = React.useMemo(() => {
+    const map = new Map<string, VCardContactInput>();
+    overviewFamilies.forEach((f) => {
+      (f.parents || []).forEach((p) => {
+        const contact: VCardContactInput = {
+          id: p.id,
+          original_id: p.id,
+          first_name: p.first_name,
+          first_name_for_address_list: p.first_name_for_address_list,
+          last_name: p.last_name,
+          phones: p.phones,
+          emails: p.emails,
+          address: p.address,
+          is_caregiver: false,
+        };
+        map.set(getContactSelectionKey(contact), contact);
+      });
+    });
+    overviewCaregivers.forEach((c) => {
+      const contact: VCardContactInput = {
+        id: c.id,
+        original_id: c.id,
+        first_name: c.first_name,
+        first_name_for_address_list: c.first_name_for_address_list,
+        last_name: c.last_name,
+        phones: c.phones,
+        emails: c.emails,
+        address: c.address,
+        is_caregiver: true,
+      };
+      map.set(getContactSelectionKey(contact), contact);
+    });
+    return map;
+  }, [overviewFamilies, overviewCaregivers]);
+
+  const visibleOverviewContactKeys = React.useMemo(() => {
+    const keys: string[] = [];
+    const seen = new Set<string>();
+    const addIfContact = (row: any) => {
+      if (!row || row._rowType !== 'parent') return;
+      const key = getContactSelectionKey(row);
+      if (!seen.has(key)) {
+        seen.add(key);
+        keys.push(key);
+      }
+    };
+    overviewFamiliesTabData.forEach((row: any) => {
+      if (Array.isArray(row.subRows)) {
+        row.subRows.forEach(addIfContact);
+      } else {
+        addIfContact(row);
+      }
+    });
+    return keys;
+  }, [overviewFamiliesTabData]);
+
+  const allVisibleContactsSelected =
+    visibleOverviewContactKeys.length > 0 &&
+    visibleOverviewContactKeys.every((key) => selectedContactKeys.has(key));
+
+  const selectedContactsCount = React.useMemo(() => {
+    let count = 0;
+    selectedContactKeys.forEach((key) => {
+      if (allOverviewContactsByKey.has(key)) {
+        count += 1;
+      }
+    });
+    return count;
+  }, [selectedContactKeys, allOverviewContactsByKey]);
+
+  const handleToggleContactSelectMode = React.useCallback(() => {
+    setContactSelectMode((prev) => {
+      if (prev) {
+        setSelectedContactKeys(new Set());
+      }
+      return !prev;
+    });
+  }, []);
+
+  const handleExitContactSelectMode = React.useCallback(() => {
+    setContactSelectMode(false);
+    setSelectedContactKeys(new Set());
+  }, []);
+
+  const handleToggleSelectContact = React.useCallback((contactKey: string) => {
+    setSelectedContactKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(contactKey)) {
+        next.delete(contactKey);
+      } else {
+        next.add(contactKey);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleSelectAllVisibleContacts = React.useCallback(() => {
+    setSelectedContactKeys((prev) => {
+      const next = new Set(prev);
+      const everyVisibleSelected =
+        visibleOverviewContactKeys.length > 0 &&
+        visibleOverviewContactKeys.every((key) => next.has(key));
+      if (everyVisibleSelected) {
+        visibleOverviewContactKeys.forEach((key) => next.delete(key));
+      } else {
+        visibleOverviewContactKeys.forEach((key) => next.add(key));
+      }
+      return next;
+    });
+  }, [visibleOverviewContactKeys]);
+
+  const handleClearSelectedContacts = React.useCallback(() => {
+    setSelectedContactKeys(new Set());
+  }, []);
+
+  const handleExportSingleContact = React.useCallback((contact: any) => {
+    downloadContactsVCard([contact]);
+  }, []);
+
+  const handleExportSelectedContacts = React.useCallback(() => {
+    const contactsToExport: VCardContactInput[] = [];
+    selectedContactKeys.forEach((key) => {
+      const contact = allOverviewContactsByKey.get(key);
+      if (contact) {
+        contactsToExport.push(contact);
+      }
+    });
+    contactsToExport.sort((a, b) =>
+      getContactDisplayName(a).localeCompare(getContactDisplayName(b), CURRENT_LOCALE)
+    );
+    downloadContactsVCard(contactsToExport);
+  }, [selectedContactKeys, allOverviewContactsByKey]);
+
   const hygieneColumns = React.useMemo<ColumnDef<any>[]>(() => {
     return [
       {
@@ -7691,71 +7841,90 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
                     </div>
                   )}
 
-                  {activeTab === 'contacts' && canPrintGroupOverview && (
-                    <div style={{ position: 'relative', display: 'inline-flex' }}>
-                      <button
-                        ref={printButtonRef}
-                        type="button"
-                        onClick={() => setPrintMenuOpen((prev) => !prev)}
-                        className={`secondary-button print-toolbar-button ${printMenuOpen ? 'active' : ''}`}
-                        data-testid="print-toolbar-button"
-                        title={t('print') || 'Drucken'}
-                        aria-label={t('print') || 'Drucken'}
-                        aria-haspopup="menu"
-                        aria-expanded={printMenuOpen}
-                      >
-                        <Printer size={16} />
-                      </button>
+                  {activeTab === 'contacts' && (canSaveContactsVcf || canPrintGroupOverview) && (
+                    <div className="overview-toolbar-actions">
+                      {canSaveContactsVcf && (
+                        <button
+                          type="button"
+                          onClick={handleToggleContactSelectMode}
+                          className={`secondary-button contacts-select-toolbar-button ${contactSelectMode ? 'active' : ''}`}
+                          data-testid="contacts-select-mode-btn"
+                          aria-pressed={contactSelectMode}
+                          title={t('selectContactsForExport')}
+                          aria-label={t('selectContactsForExport')}
+                        >
+                          <ListChecks size={16} />
+                          {!isMobile && <span>{t('selectContacts')}</span>}
+                        </button>
+                      )}
 
-                      <CellPopover
-                        isOpen={printMenuOpen}
-                        onClose={() => setPrintMenuOpen(false)}
-                        anchorEl={printButtonRef}
-                        width={200}
-                        minWidth={180}
-                        disableMobileBottomSheet
-                        align={isMobile ? 'right' : 'left'}
-                      >
-                        <div role="menu" style={{ padding: '0.25rem 0' }}>
+                      {canPrintGroupOverview && (
+                        <div style={{ position: 'relative', display: 'inline-flex' }}>
                           <button
+                            ref={printButtonRef}
                             type="button"
-                            role="menuitem"
-                            data-testid="print-menu-item-group-overview"
-                            onClick={() => {
-                              setPrintMenuOpen(false);
-                              if (canReadFamiliesAll && families.length === 0) {
-                                fetchFamilies();
-                              } else if (overviewFamilies.length === 0 && canReadOverview) {
-                                fetchOverviewFamilies();
-                              }
-                              setGroupPrintModalOpen(true);
-                            }}
-                            style={{
-                              width: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '0.5rem',
-                              padding: '0.5rem 0.75rem',
-                              fontSize: '0.875rem',
-                              border: 'none',
-                              background: 'transparent',
-                              color: 'var(--text)',
-                              cursor: 'pointer',
-                              textAlign: 'left',
-                              borderRadius: '4px',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.backgroundColor = 'transparent';
-                            }}
+                            onClick={() => setPrintMenuOpen((prev) => !prev)}
+                            className={`secondary-button print-toolbar-button ${printMenuOpen ? 'active' : ''}`}
+                            data-testid="print-toolbar-button"
+                            title={t('print') || 'Drucken'}
+                            aria-label={t('print') || 'Drucken'}
+                            aria-haspopup="menu"
+                            aria-expanded={printMenuOpen}
                           >
-                            <Users size={16} />
-                            <span>{t('groupOverview') || 'Gruppenübersicht'}</span>
+                            <Printer size={16} />
                           </button>
+
+                          <CellPopover
+                            isOpen={printMenuOpen}
+                            onClose={() => setPrintMenuOpen(false)}
+                            anchorEl={printButtonRef}
+                            width={200}
+                            minWidth={180}
+                            disableMobileBottomSheet
+                            align={isMobile ? 'right' : 'left'}
+                          >
+                            <div role="menu" style={{ padding: '0.25rem 0' }}>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                data-testid="print-menu-item-group-overview"
+                                onClick={() => {
+                                  setPrintMenuOpen(false);
+                                  if (canReadFamiliesAll && families.length === 0) {
+                                    fetchFamilies();
+                                  } else if (overviewFamilies.length === 0 && canReadOverview) {
+                                    fetchOverviewFamilies();
+                                  }
+                                  setGroupPrintModalOpen(true);
+                                }}
+                                style={{
+                                  width: '100%',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.5rem',
+                                  padding: '0.5rem 0.75rem',
+                                  fontSize: '0.875rem',
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: 'var(--text)',
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                  borderRadius: '4px',
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'transparent';
+                                }}
+                              >
+                                <Users size={16} />
+                                <span>{t('groupOverview') || 'Gruppenübersicht'}</span>
+                              </button>
+                            </div>
+                          </CellPopover>
                         </div>
-                      </CellPopover>
+                      )}
                     </div>
                   )}
 
@@ -7886,20 +8055,87 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             />
           </div>
         ) : activeTab === 'contacts' ? (
-          <ContactsTab
-            data={overviewFamiliesTabData}
-            loading={overviewLoading && overviewFamilies.length === 0}
-            isMobile={isMobile}
-            canReadFamiliesAll={canReadFamiliesAll}
-            overviewGroupBy={overviewGroupBy}
-            highlightedRowId={highlightedRowId}
-            currentFamilyId={user?.family_id}
-            canSelfService={canSelfService}
-            onOpenSelfService={openSelfService}
-            onJumpToParent={handleJumpToParent}
-            onJumpToChild={handleJumpToChild}
-            getChildGroupStatus={getOverviewChildGroupStatus}
-          />
+          <>
+            {canSaveContactsVcf && contactSelectMode && (
+              <div
+                className="contacts-selection-bar"
+                data-testid="contacts-selection-bar"
+                role="region"
+                aria-label={t('selectContactsForExport')}
+              >
+                <div className="contacts-selection-bar-left">
+                  <span className="contacts-selection-count" data-testid="contacts-selection-count">
+                    {selectedContactsCount > 0
+                      ? t('contactsSelectedCount').replace('{count}', String(selectedContactsCount))
+                      : t('selectContactsHint')}
+                  </span>
+                  <button
+                    type="button"
+                    className="contacts-selection-text-btn"
+                    data-testid="contacts-select-all-visible-btn"
+                    disabled={visibleOverviewContactKeys.length === 0}
+                    onClick={handleToggleSelectAllVisibleContacts}
+                  >
+                    {allVisibleContactsSelected ? t('deselectVisibleContacts') : t('selectAllVisibleContacts')}
+                  </button>
+                  {selectedContactsCount > 0 && !allVisibleContactsSelected && (
+                    <button
+                      type="button"
+                      className="contacts-selection-text-btn"
+                      data-testid="contacts-clear-selection-btn"
+                      onClick={handleClearSelectedContacts}
+                    >
+                      {t('clearSelection')}
+                    </button>
+                  )}
+                </div>
+                <div className="contacts-selection-bar-right">
+                  <button
+                    type="button"
+                    className="primary-button contacts-selection-export-btn"
+                    data-testid="contacts-export-selected-btn"
+                    disabled={selectedContactsCount === 0}
+                    onClick={handleExportSelectedContacts}
+                  >
+                    <Download size={15} />
+                    <span>
+                      {selectedContactsCount > 0
+                        ? t('exportSelectedContactsCount').replace('{count}', String(selectedContactsCount))
+                        : t('exportSelectedContacts')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button contacts-selection-cancel-btn"
+                    data-testid="contacts-select-cancel-btn"
+                    onClick={handleExitContactSelectMode}
+                    title={t('cancel')}
+                    aria-label={t('cancel')}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
+            <ContactsTab
+              data={overviewFamiliesTabData}
+              loading={overviewLoading && overviewFamilies.length === 0}
+              isMobile={isMobile}
+              canReadFamiliesAll={canReadFamiliesAll}
+              overviewGroupBy={overviewGroupBy}
+              highlightedRowId={highlightedRowId}
+              currentFamilyId={user?.family_id}
+              canSelfService={canSelfService}
+              onOpenSelfService={openSelfService}
+              onJumpToParent={handleJumpToParent}
+              onJumpToChild={handleJumpToChild}
+              getChildGroupStatus={getOverviewChildGroupStatus}
+              selectMode={canSaveContactsVcf && contactSelectMode}
+              selectedContactKeys={canSaveContactsVcf ? selectedContactKeys : undefined}
+              onToggleSelectContact={canSaveContactsVcf ? handleToggleSelectContact : undefined}
+              onExportSingleContact={canSaveContactsVcf ? handleExportSingleContact : undefined}
+            />
+          </>
         ) : activeTab === 'parents' ? (
           <ParentsTab
             data={parentsFamilyData}

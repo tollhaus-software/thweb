@@ -720,6 +720,218 @@ tr.overview-parents-toggle-row td {
   background-color: var(--primary-subtle, rgba(37, 99, 235, 0.1));
 }
 
+.overview-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.contacts-select-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 0.65rem;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.contacts-select-toolbar-button:hover,
+.contacts-select-toolbar-button:focus-visible {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong, var(--border));
+  color: var(--text-h);
+}
+
+.contacts-select-toolbar-button.active {
+  border-color: var(--primary);
+  color: var(--primary);
+  background-color: var(--primary-subtle, rgba(37, 99, 235, 0.1));
+}
+
+.contacts-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.contacts-selection-bar-left,
+.contacts-selection-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.contacts-selection-count {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.contacts-selection-text-btn {
+  background: transparent;
+  border: none;
+  color: var(--primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+  transition: background-color 0.15s ease;
+}
+
+.contacts-selection-text-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.contacts-selection-text-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.contacts-selection-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 32px;
+  padding: 0 0.75rem;
+  border-radius: 5px;
+  border: none;
+  background: var(--primary);
+  color: var(--primary-contrast, #ffffff);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.contacts-selection-export-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.contacts-selection-export-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.contacts-selection-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  width: 32px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.contacts-selection-cancel-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-h);
+}
+
+.overview-person-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.overview-person-name-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.overview-person-name-text {
+  min-width: 0;
+}
+
+.overview-person-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.overview-person-actions .overview-mga-link {
+  margin-left: 0;
+}
+
+.overview-vcard-export-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.2rem;
+  line-height: 1;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.overview-vcard-export-btn:hover,
+.overview-vcard-export-btn:focus-visible {
+  color: var(--primary);
+  background-color: var(--bg-hover);
+}
+
+.overview-contact-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.data-table.overview-table tr.overview-contact-selectable {
+  cursor: pointer;
+}
+
+@media (min-width: calc(__MOBILE_BREAKPOINT__ + 1px)) {
+  .data-table.overview-table tbody.family-card tr.overview-contact-selected,
+  .data-table.overview-table tbody.family-card tr.overview-contact-selected td,
+  .data-table.overview-table tbody.family-card tr.overview-contact-selected td.sticky-col {
+    background-color: rgba(37, 99, 235, 0.08) !important;
+  }
+
+  [data-theme="dark"] .data-table.overview-table tbody.family-card tr.overview-contact-selected,
+  [data-theme="dark"] .data-table.overview-table tbody.family-card tr.overview-contact-selected td,
+  [data-theme="dark"] .data-table.overview-table tbody.family-card tr.overview-contact-selected td.sticky-col {
+    background-color: rgba(59, 130, 246, 0.16) !important;
+  }
+}
+
 /* EasyEdit elements styling */
 .easy-edit-inline-wrapper {
   display: flex;
@@ -1638,6 +1850,32 @@ tr.family-group-row td {
     min-width: 0 !important;
     margin-left: 0 !important;
     gap: 0.15rem !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+
+  .overview-grouping-toggle::-webkit-scrollbar {
+    display: none;
+  }
+
+  .overview-toolbar-actions {
+    gap: 0.25rem !important;
+  }
+
+  .contacts-select-toolbar-button {
+    width: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
+  }
+
+  .contacts-selection-bar {
+    padding: 0.5rem 0.65rem !important;
+    gap: 0.45rem !important;
+    margin-bottom: 0.65rem !important;
+  }
+
+  .contacts-selection-bar-right {
+    margin-left: auto !important;
   }
 
   .overview-grouping-btn {
@@ -1842,12 +2080,44 @@ tr.family-group-row td {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
+    gap: 0.5rem !important;
     width: 100% !important;
+  }
+
+  .data-table.overview-table tr.overview-parent-row .overview-person-name-left {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.5rem !important;
+    min-width: 0 !important;
+  }
+
+  .data-table.overview-table tr.overview-parent-row .overview-person-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.35rem !important;
+    margin-left: auto !important;
+    flex-shrink: 0 !important;
   }
 
   .data-table.overview-table tr.overview-parent-row .overview-mga-link {
     margin-left: auto !important;
     flex-shrink: 0 !important;
+  }
+
+  .data-table.overview-table tr.overview-parent-row .overview-person-actions .overview-mga-link {
+    margin-left: 0 !important;
+  }
+
+  .data-table.overview-table tr.overview-parent-row .overview-vcard-export-btn {
+    color: var(--primary) !important;
+    padding: 0.25rem !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
+
+  .data-table.overview-table tr.overview-parent-row .overview-contact-checkbox {
+    width: 18px !important;
+    height: 18px !important;
   }
 
   .data-table.overview-table tr.overview-parent-row .overview-parent-entries {
@@ -2026,6 +2296,21 @@ tr.family-group-row td {
   .data-table.overview-table tr.family-group-row.highlighted-row td {
     border-color: var(--primary) !important;
     outline: 2px solid var(--primary) !important;
+  }
+
+  /* Selected contact row in multi-select export mode */
+  .data-table.overview-table tbody.family-card.family-card-even tr.overview-parent-row.overview-contact-selected,
+  .data-table.overview-table tbody.family-card.family-card-odd tr.overview-parent-row.overview-contact-selected,
+  .data-table.overview-table tbody.family-card tr.overview-parent-row.overview-contact-selected {
+    background-color: rgba(37, 99, 235, 0.09) !important;
+    box-shadow: inset 3px 0 0 var(--primary) !important;
+  }
+
+  [data-theme="dark"] .data-table.overview-table tbody.family-card.family-card-even tr.overview-parent-row.overview-contact-selected,
+  [data-theme="dark"] .data-table.overview-table tbody.family-card.family-card-odd tr.overview-parent-row.overview-contact-selected,
+  [data-theme="dark"] .data-table.overview-table tbody.family-card tr.overview-parent-row.overview-contact-selected {
+    background-color: rgba(59, 130, 246, 0.18) !important;
+    box-shadow: inset 3px 0 0 var(--primary) !important;
   }
 
   /* Card Layout for parents, children, and families tabs on smaller screens (<= 768px) */

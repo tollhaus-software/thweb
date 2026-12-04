@@ -257,6 +257,7 @@ var AllKnownPermissions = []string{
 	"*",
 	"contacts.all.read",
 	"contacts.print.group_overview",
+	"contacts.vcfsave",
 	"families.all.read",
 	"families.all.restrictedread",
 	"families.all.write",

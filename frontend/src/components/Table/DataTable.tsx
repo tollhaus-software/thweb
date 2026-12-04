@@ -40,6 +40,8 @@ interface DataTableProps<TData> {
   familyCardMode?: 'family' | 'group' | 'job' | 'caregiver';
   initialColumnVisibility?: Record<string, boolean>;
   columnVisibilityStorageKey?: string;
+  getRowClassName?: (item: any) => string | undefined;
+  onRowClick?: (item: any, event: React.MouseEvent<HTMLTableRowElement>) => void;
 }
 
 export function DataTable<TData>({
@@ -65,6 +67,8 @@ export function DataTable<TData>({
   familyCardMode,
   initialColumnVisibility,
   columnVisibilityStorageKey,
+  getRowClassName,
+  onRowClick,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const resolvedStorageKey = useMemo(() => {
@@ -359,17 +363,24 @@ export function DataTable<TData>({
     const hasFirstNameCol = visibleCells.some((c: any) => c.column.id === 'first_name');
     const mobileHeaderContent = isMobile && getCardHeader ? getCardHeader(row.original) : null;
     const hasMobileCardHeader = Boolean(mobileHeaderContent);
+    const extraRowClass = getRowClassName ? getRowClassName(row.original) : undefined;
     const rowClasses = [
       isHighlightedRow ? 'highlighted-row' : '',
       rowType === 'parent' ? 'overview-parent-row' : '',
       rowType === 'child' ? 'overview-child-row' : '',
       noSpecialBg ? 'no-special-bg' : '',
       isGroupModeParent ? 'overview-group-parent-row' : '',
+      extraRowClass || '',
     ]
       .filter(Boolean)
       .join(' ');
     return (
-      <tr key={row.id} id={`row-${rowId}`} className={rowClasses || undefined}>
+      <tr
+        key={row.id}
+        id={`row-${rowId}`}
+        className={rowClasses || undefined}
+        onClick={onRowClick ? (e) => onRowClick(row.original, e) : undefined}
+      >
         {(() => {
           if (!hasMobileCardHeader) return null;
           const headerActions = getCardActions?.(row.original);
