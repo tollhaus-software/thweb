@@ -30,7 +30,7 @@ export const CHART_START_Y =
   HEADER_TOP_PADDING + YEAR_ROW_HEIGHT + MONTH_ROW_HEIGHT + HEADER_BOTTOM_GAP;
 export const CHART_PADDING_BOTTOM = 20;
 export const START_END_INDICATOR_RADIUS = 3;
-export const INLINE_LABEL_FONT_SIZE = 7.5;
+export const INLINE_LABEL_FONT_SIZE = 6.4;
 export const INLINE_LABEL_PADDING_X = 3;
 
 export const CHILD_LINE_COLORS = [
@@ -1211,12 +1211,12 @@ export function computeOccupancyChartLayout(
   };
 }
 
-const INLINE_LABEL_STAGGER_RATIOS = [0.22, 0.5, 0.78] as const;
-
 /**
  * Computes at most ONE in-line label per child within the currently visible world viewport,
- * placed cleanly inside a visible flat horizontal run (never overlapping sloped transitions
- * or start/end indicators).
+ * vertically aligned around the horizontal center of the visible chart area.
+ * Only when a child's line has a transition (or starts/ends) blocking the centered position
+ * does that child's label shift left or right onto the nearest visible flat horizontal run
+ * (never overlapping sloped transitions or start/end indicators).
  */
 export function computeVisibleInlineLabels(
   flatRuns: ChildLineFlatRun[],
@@ -1227,17 +1227,25 @@ export function computeVisibleInlineLabels(
     return [];
   }
 
+  const chartMinX = months[0].coreStartX;
+  const chartMaxX = months[months.length - 1].coreEndX;
   const hasFiniteX = Number.isFinite(visibleRect.minX) && Number.isFinite(visibleRect.maxX);
   const edgeMargin = hasFiniteX
     ? Math.min(4, Math.max(0, (visibleRect.maxX - visibleRect.minX) * 0.05))
     : 0;
-  const viewportCenterX = hasFiniteX ? (visibleRect.minX + visibleRect.maxX) / 2 : null;
+  const visibleChartMinX = hasFiniteX
+    ? Math.max(chartMinX, visibleRect.minX + edgeMargin)
+    : chartMinX;
+  const visibleChartMaxX = hasFiniteX
+    ? Math.min(chartMaxX, visibleRect.maxX - edgeMargin)
+    : chartMaxX;
+  const targetCenterX = (visibleChartMinX + visibleChartMaxX) / 2;
   const minMargin = 2;
 
   interface CandidateRun {
     run: ChildLineFlatRun;
-    visLeft: number;
-    visRight: number;
+    cx: number;
+    distToCenter: number;
     visWidth: number;
   }
 
@@ -1256,32 +1264,27 @@ export function computeVisibleInlineLabels(
       continue;
     }
 
+    const minCx = visLeft + run.labelWidth / 2 + minMargin;
+    const maxCx = visRight - run.labelWidth / 2 - minMargin;
+    const cx = Math.max(minCx, Math.min(maxCx, targetCenterX));
+    const distToCenter = Math.abs(cx - targetCenterX);
+
     const existing = bestByChild.get(run.childId);
     if (!existing) {
-      bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
+      bestByChild.set(run.childId, { run, cx, distToCenter, visWidth });
       continue;
     }
 
-    const widthDiff = visWidth - existing.visWidth;
-    if (widthDiff > 1e-3) {
-      bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
-    } else if (Math.abs(widthDiff) <= 1e-3 && viewportCenterX !== null) {
-      const currDist = Math.abs((visLeft + visRight) / 2 - viewportCenterX);
-      const prevDist = Math.abs((existing.visLeft + existing.visRight) / 2 - viewportCenterX);
-      if (currDist < prevDist - 1e-3) {
-        bestByChild.set(run.childId, { run, visLeft, visRight, visWidth });
-      }
+    const distDiff = distToCenter - existing.distToCenter;
+    if (distDiff < -1e-3) {
+      bestByChild.set(run.childId, { run, cx, distToCenter, visWidth });
+    } else if (Math.abs(distDiff) <= 1e-3 && visWidth > existing.visWidth + 1e-3) {
+      bestByChild.set(run.childId, { run, cx, distToCenter, visWidth });
     }
   }
 
   const labels: ChildLineInlineLabel[] = [];
-  for (const { run, visLeft, visRight } of bestByChild.values()) {
-    const minCx = visLeft + run.labelWidth / 2 + minMargin;
-    const maxCx = visRight - run.labelWidth / 2 - minMargin;
-    const staggerRatio =
-      INLINE_LABEL_STAGGER_RATIOS[run.slotIndex % INLINE_LABEL_STAGGER_RATIOS.length];
-    const cx = minCx + (maxCx - minCx) * staggerRatio;
-
+  for (const { run, cx } of bestByChild.values()) {
     let closestIdx = run.startMonthIndex;
     let bestDist = Infinity;
     for (let i = run.startMonthIndex; i <= run.endMonthIndex; i++) {

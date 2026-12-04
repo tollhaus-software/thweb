@@ -7,6 +7,7 @@ import {
   CORE_MONTH_AREA_WIDTH,
   TRANSITION_AREA_WIDTH,
   CHILD_LINE_DISTANCE,
+  INLINE_LABEL_FONT_SIZE,
   GROUP_PADDING_Y,
   GROUP_VERTICAL_GAP,
   MIN_GROUP_SLOTS,
@@ -367,6 +368,106 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     expect(group2OnlyLabels).toHaveLength(1);
     expect(group2OnlyLabels[0].childId).toBe('anna');
     expect(group2OnlyLabels[0].groupId).toBe(2);
+  });
+
+  test('aligns child inline labels vertically centered and only shifts a child left/right around its transition', () => {
+    expect(INLINE_LABEL_FONT_SIZE).toBe(6.4);
+
+    // 12-month chart: 2026-09 .. 2027-08; center is between month 5 (2027-02) and month 6 (2027-03)
+    const families: Family[] = [
+      {
+        id: 'fam-align',
+        created_at: '',
+        parents: [],
+        children: [
+          // Straight flat lines across all 12 months in Hort (Group 3)
+          {
+            id: 'flat-1',
+            family_id: 'fam-align',
+            first_name: 'Lina',
+            last_name: 'One',
+            birth_date: '2018-01-01',
+            group_changes: [{ id: 'gc1', child_id: 'flat-1', change_date: '2026-01-01T00:00:00Z', target_group: 3 }],
+          },
+          {
+            id: 'flat-2',
+            family_id: 'fam-align',
+            first_name: 'Maximilian',
+            last_name: 'Two',
+            birth_date: '2018-06-01',
+            group_changes: [{ id: 'gc2', child_id: 'flat-2', change_date: '2026-01-01T00:00:00Z', target_group: 3 }],
+          },
+          {
+            id: 'flat-3',
+            family_id: 'fam-align',
+            first_name: 'Emil',
+            last_name: 'Three',
+            birth_date: '2019-01-01',
+            group_changes: [{ id: 'gc3', child_id: 'flat-3', change_date: '2026-01-01T00:00:00Z', target_group: 3 }],
+          },
+          // Child transitioning from Group 1 to Group 2 right at the chart midpoint (2027-03-01)
+          {
+            id: 'trans-mid',
+            family_id: 'fam-align',
+            first_name: 'Sophie',
+            last_name: 'Four',
+            birth_date: '2023-01-01',
+            group_changes: [
+              { id: 'gc4a', child_id: 'trans-mid', change_date: '2026-01-01T00:00:00Z', target_group: 1 },
+              { id: 'gc4b', child_id: 'trans-mid', change_date: '2027-03-01T00:00:00Z', target_group: 2 },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const layout = computeOccupancyChartLayout(families, '2026-09', '2027-08');
+    const chartMinX = layout.months[0].coreStartX;
+    const chartMaxX = layout.months[layout.months.length - 1].coreEndX;
+    const chartCenterX = (chartMinX + chartMaxX) / 2;
+
+    // Even when viewport is much wider than the chart, labels center on the chart (not blank space)
+    const labelsWideViewport = computeVisibleInlineLabels(layout.flatRuns, layout.months, {
+      minX: chartMinX - 50,
+      maxX: chartMaxX + 500,
+      minY: -Infinity,
+      maxY: Infinity,
+    });
+
+    const flat1 = labelsWideViewport.find((l) => l.childId === 'flat-1')!;
+    const flat2 = labelsWideViewport.find((l) => l.childId === 'flat-2')!;
+    const flat3 = labelsWideViewport.find((l) => l.childId === 'flat-3')!;
+    const transMid = labelsWideViewport.find((l) => l.childId === 'trans-mid')!;
+
+    expect(flat1.x).toBeCloseTo(chartCenterX, 5);
+    expect(flat2.x).toBeCloseTo(chartCenterX, 5);
+    expect(flat3.x).toBeCloseTo(chartCenterX, 5);
+
+    // Transitioning child shifts off-center and does not overlap its sloped transition
+    expect(Math.abs(transMid.x - chartCenterX)).toBeGreaterThan(5);
+    const sophieTrans = layout.transitionSegments.find(
+      (t) => t.childId === 'trans-mid' && t.y1 !== t.y2
+    )!;
+    expect(transMid.x + transMid.width / 2 <= sophieTrans.x1 || transMid.x - transMid.width / 2 >= sophieTrans.x2).toBe(true);
+
+    // When viewport center is slightly left of the transition, Sophie shifts left; when slightly right, Sophie shifts right
+    const leftShiftedLabels = computeVisibleInlineLabels(layout.flatRuns, layout.months, {
+      minX: layout.months[2].coreStartX,
+      maxX: layout.months[8].coreEndX,
+      minY: -Infinity,
+      maxY: Infinity,
+    });
+    const sophieLeft = leftShiftedLabels.find((l) => l.childId === 'trans-mid')!;
+    expect(sophieLeft.x + sophieLeft.width / 2).toBeLessThanOrEqual(sophieTrans.x1);
+
+    const rightShiftedLabels = computeVisibleInlineLabels(layout.flatRuns, layout.months, {
+      minX: layout.months[3].coreStartX,
+      maxX: layout.months[9].coreEndX,
+      minY: -Infinity,
+      maxY: Infinity,
+    });
+    const sophieRight = rightShiftedLabels.find((l) => l.childId === 'trans-mid')!;
+    expect(sophieRight.x - sophieRight.width / 2).toBeGreaterThanOrEqual(sophieTrans.x2);
   });
 
   test('disambiguates duplicate first names, formats age rounded down to full months, and interrupts lines cleanly', () => {
