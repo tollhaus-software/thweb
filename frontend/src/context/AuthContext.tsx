@@ -29,9 +29,13 @@ function tryAutoRedirectToOAuth(): boolean {
   return true;
 }
 
+export type SimulationIdentityMode = 'target' | 'self' | 'none';
+
 export interface SimulationInfo {
   active: boolean;
   mode: 'user' | 'custom';
+  identity_mode?: SimulationIdentityMode;
+  read_only?: boolean;
   simulated_user?: string;
   simulated_roles?: string[];
   simulated_permissions?: string[];
@@ -163,7 +167,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const data = await res.json();
         const simScope = data?.simulation?.active
-          ? `${data.simulation.mode}:${data.simulation.simulated_user || ''}:${(data.simulation.simulated_roles || []).join(',')}:${(data.simulation.simulated_permissions || []).join(',')}`
+          ? `${data.simulation.mode}:${data.simulation.identity_mode || ''}:${data.simulation.simulated_user || ''}:${(data.simulation.simulated_roles || []).join(',')}:${(data.simulation.simulated_permissions || []).join(',')}`
           : 'none';
         setDataCacheScope(`${data?.email || ''}|${simScope}|${token || ''}`);
         setUser(data);

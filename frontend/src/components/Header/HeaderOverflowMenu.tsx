@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MoreVertical, LogOut, Eye, ExternalLink, LayoutDashboard, History, Shield, Key, User, MessageSquare, Activity, UserCheck, Smartphone } from 'lucide-react';
+import { MoreVertical, LogOut, Eye, ExternalLink, LayoutDashboard, History, Shield, Key, User, MessageSquare, Activity, UserCheck, Smartphone, AlertTriangle } from 'lucide-react';
 import { t } from '../../utils/i18n';
 import type { TabId } from '../../utils/navigation';
+import type { SimulationInfo } from '../../context/AuthContext';
 
 export interface HeaderOverflowMenuProps {
   onLogout: () => void;
@@ -21,6 +22,8 @@ export interface HeaderOverflowMenuProps {
   canProvisionKiosk?: boolean;
   canUseDashboard?: boolean;
   activeTab?: string;
+  simulation?: SimulationInfo;
+  onOpenSimulationStatus?: () => void;
 }
 
 export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
@@ -41,6 +44,8 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   canProvisionKiosk = false,
   canUseDashboard = false,
   activeTab = '',
+  simulation,
+  onOpenSimulationStatus,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -105,9 +110,26 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
             <>
               <div className="header-overflow-user-info" data-testid="overflow-user-info">
                 <User size={16} className="overflow-user-icon" />
-                <span className="overflow-user-email" title={userEmail}>
-                  {userEmail}
-                </span>
+                <div className="overflow-user-text">
+                  <span className="overflow-user-email" title={userEmail}>
+                    {userEmail}
+                  </span>
+                  {simulation?.active && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="overflow-simulation-status-btn"
+                      data-testid="overflow-simulation-status"
+                      onClick={() => {
+                        setIsOpen(false);
+                        onOpenSimulationStatus?.();
+                      }}
+                    >
+                      <AlertTriangle size={12} className="simulation-user-alert-icon" />
+                      <span>{t('simulationActiveShort')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="header-overflow-divider" />
             </>

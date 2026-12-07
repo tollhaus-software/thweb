@@ -325,6 +325,13 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			user.RemovePermissions(denied)
 		}
 
+		// Populate FirstName for the authenticated user before applying any simulation override
+		if user != nil && user.FirstName == "" && a.Store != nil {
+			if fn, err := a.Store.GetFirstNameByIdentifierEmail(r.Context(), user.Email); err == nil && fn != "" {
+				user.FirstName = fn
+			}
+		}
+
 		// Record authenticated user activity using verbatim headers (before simulation override)
 		if a.ActivityRecorder != nil {
 			a.ActivityRecorder.RecordHTTPRequest(r, authMethod, user.Email)
@@ -334,19 +341,39 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		simCfg := ExtractSimulationConfig(r)
 		if simCfg != nil && simCfg.Active {
 			if user.HasPermission("permissions.simulate") {
-				simUser, err := a.ResolveSimulatedUser(r.Context(), *simCfg)
-				if err == nil && simUser != nil {
+				identityMode, idErr := models.NormalizeSimulationIdentityMode(simCfg.Mode, simCfg.IdentityMode)
+				if idErr != nil {
+					log.Printf("[AUTH WARNING] Invalid simulation identity mode: %v", idErr)
+				} else if simUser, err := a.ResolveSimulatedUser(r.Context(), *simCfg); err == nil && simUser != nil {
 					intersected := models.IntersectPermissions(user.EffectivePermissions, simUser.EffectivePermissions)
+					var firstName string
+					var familyID, parentID, employeeID *uuid.UUID
+					switch identityMode {
+					case models.SimulationIdentityTarget:
+						firstName = simUser.FirstName
+						familyID = simUser.FamilyID
+						parentID = simUser.ParentID
+						employeeID = simUser.EmployeeID
+					case models.SimulationIdentitySelf:
+						firstName = user.FirstName
+						familyID = user.FamilyID
+						parentID = user.ParentID
+						employeeID = user.EmployeeID
+					case models.SimulationIdentityNone:
+						// Anonymous simulation: no linked person, family, or employee identity
+					}
+					readOnly := identityMode == models.SimulationIdentityTarget
 					activeUser := &models.UserWithPermissions{
 						ID:                   user.ID,
 						Email:                user.Email,
-						FirstName:            simUser.FirstName,
+						CanonicalEmail:       user.CanonicalEmail,
+						FirstName:            firstName,
 						Roles:                simUser.Roles,
 						Permissions:          simUser.Permissions,
 						EffectivePermissions: intersected,
-						FamilyID:             simUser.FamilyID,
-						ParentID:             simUser.ParentID,
-						EmployeeID:           simUser.EmployeeID,
+						FamilyID:             familyID,
+						ParentID:             parentID,
+						EmployeeID:           employeeID,
 						LastLogin:            user.LastLogin,
 						CreatedAt:            user.CreatedAt,
 						UpdatedAt:            user.UpdatedAt,
@@ -354,6 +381,8 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 						Simulation: &models.SimulationInfo{
 							Active:                       true,
 							Mode:                         simCfg.Mode,
+							IdentityMode:                 identityMode,
+							ReadOnly:                     readOnly,
 							SimulatedUser:                simCfg.UserEmail,
 							SimulatedRoles:               simUser.Roles,
 							SimulatedPermissions:         simUser.Permissions,
@@ -371,17 +400,57 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			}
 		}
 
-		if user != nil && user.FirstName == "" && a.Store != nil {
-			if fn, err := a.Store.GetFirstNameByIdentifierEmail(r.Context(), user.Email); err == nil && fn != "" {
-				user.FirstName = fn
-			}
+		// 5. Enforce read-only guard when simulating another user's identity
+		if user != nil && user.IsReadOnlySimulation() && !IsAllowedReadOnlySimulationRequest(r) {
+			WriteSimulationReadOnlyError(w)
+			return
 		}
 
 		ctx := context.WithValue(r.Context(), UserContextKey, user)
 		ctx = context.WithValue(ctx, AccessTokenContextKey, rawAccessToken)
+		if user != nil && user.IsReadOnlySimulation() {
+			ctx = store.WithReadOnlyContext(ctx)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 		return
 	})
+}
+
+// WriteSimulationReadOnlyError writes a consistent 403 JSON response when a mutation is blocked
+// during read-only user simulation.
+func WriteSimulationReadOnlyError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	json.NewEncoder(w).Encode(map[string]string{
+		"error": "Read-only mode: modifying actions are disabled while simulating another user",
+		"code":  "simulation_read_only",
+	})
+}
+
+// IsAllowedReadOnlySimulationRequest reports whether r is allowed while a read-only simulation
+// is active. All GET/HEAD/OPTIONS requests are permitted (subject to Store read-only DB guards),
+// plus a small explicit allowlist of simulation-control and non-mutating POST endpoints.
+func IsAllowedReadOnlySimulationRequest(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+
+	cleanPath := strings.TrimSuffix(r.URL.Path, "/")
+	switch {
+	case cleanPath == "/api/simulation" && (r.Method == http.MethodPost || r.Method == http.MethodDelete):
+		return true
+	case cleanPath == "/api/simulation/leave" && r.Method == http.MethodPost:
+		return true
+	case cleanPath == "/api/fees/calculate" && r.Method == http.MethodPost:
+		return true
+	case cleanPath == "/api/mealplan/weekly.pdf" && r.Method == http.MethodPost:
+		return true
+	case cleanPath == "/api/activity" && r.Method == http.MethodPost:
+		return true
+	default:
+		return false
+	}
 }
 
 // ExtractSimulationConfig extracts simulation parameters from cookie or request headers.
@@ -409,9 +478,10 @@ func ExtractSimulationConfig(r *http.Request) *models.SimulationConfig {
 	// 3. Try individual headers
 	if mode := strings.TrimSpace(r.Header.Get("X-Simulation-Mode")); mode != "" {
 		cfg := &models.SimulationConfig{
-			Active:    true,
-			Mode:      mode,
-			UserEmail: strings.TrimSpace(r.Header.Get("X-Simulation-User")),
+			Active:       true,
+			Mode:         mode,
+			IdentityMode: strings.TrimSpace(r.Header.Get("X-Simulation-Identity")),
+			UserEmail:    strings.TrimSpace(r.Header.Get("X-Simulation-User")),
 		}
 		if rolesH := strings.TrimSpace(r.Header.Get("X-Simulation-Roles")); rolesH != "" {
 			for _, r := range strings.Split(rolesH, ",") {
@@ -753,7 +823,7 @@ func (a *Authenticator) ResolveSimulatedUser(ctx context.Context, cfg models.Sim
 		return simUser, nil
 	}
 
-	// Mode: custom (anonymous roles / direct permissions)
+	// Mode: custom (simulated roles / direct permissions, keeping caller's identity)
 	permSet := make(map[string]bool)
 	for _, p := range cfg.Permissions {
 		if strings.TrimSpace(p) != "" {

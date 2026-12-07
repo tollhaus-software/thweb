@@ -23,7 +23,7 @@ func resolveSyncUserEmail(u *models.UserWithPermissions) string {
 	if u == nil {
 		return ""
 	}
-	if u.Simulation != nil && u.Simulation.Active && u.Simulation.Mode == "user" && u.Simulation.SimulatedUser != "" {
+	if u.IsSimulatingTargetIdentity() && u.Simulation.SimulatedUser != "" {
 		return models.CanonicalEmail(u.Simulation.SimulatedUser)
 	}
 	return models.CanonicalEmail(u.Email)
@@ -83,10 +83,10 @@ func (s *Server) HandleGetSyncToken(w http.ResponseWriter, r *http.Request) {
 		httpErrorLog(w, r, "Failed to query sync token info", http.StatusInternalServerError, err)
 		return
 	}
-	if info.HasToken && info.Token == "" {
+	if info.HasToken && info.Token == "" && !user.IsReadOnlySimulation() {
 		// Upgrade any legacy row created before token_nonce was introduced so URLs are always available.
 		var uidPtr *uuid.UUID
-		if (user.Simulation == nil || !user.Simulation.Active) && user.ID != uuid.Nil {
+		if !user.IsSimulatingTargetIdentity() && user.ID != uuid.Nil {
 			idCopy := user.ID
 			uidPtr = &idCopy
 		}
@@ -119,7 +119,7 @@ func (s *Server) HandleIssueSyncToken(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var uidPtr *uuid.UUID
-	if (user.Simulation == nil || !user.Simulation.Active) && user.ID != uuid.Nil {
+	if !user.IsSimulatingTargetIdentity() && user.ID != uuid.Nil {
 		idCopy := user.ID
 		uidPtr = &idCopy
 	}
@@ -251,8 +251,12 @@ func (s *Server) HandleDownloadSyncMobileConfig(w http.ResponseWriter, r *http.R
 		}
 	}
 	if !reuseValid {
+		if user.IsReadOnlySimulation() {
+			auth.WriteSimulationReadOnlyError(w)
+			return
+		}
 		var uidPtr *uuid.UUID
-		if (user.Simulation == nil || !user.Simulation.Active) && user.ID != uuid.Nil {
+		if !user.IsSimulatingTargetIdentity() && user.ID != uuid.Nil {
 			idCopy := user.ID
 			uidPtr = &idCopy
 		}

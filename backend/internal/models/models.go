@@ -221,10 +221,71 @@ func CanonicalEmail(email string) string {
 	return norm
 }
 
+const (
+	SimulationIdentityTarget = "target"
+	SimulationIdentitySelf   = "self"
+	SimulationIdentityNone   = "none"
+)
+
+// NormalizeSimulationIdentityMode validates and normalizes the requested simulation identity mode.
+func NormalizeSimulationIdentityMode(mode, identityMode string) (string, error) {
+	norm := strings.ToLower(strings.TrimSpace(identityMode))
+	if norm == "" {
+		if mode == "user" {
+			return SimulationIdentityTarget, nil
+		}
+		return SimulationIdentitySelf, nil
+	}
+	switch norm {
+	case SimulationIdentityTarget:
+		if mode != "user" {
+			return "", fmt.Errorf("identity_mode 'target' is only valid when mode is 'user'")
+		}
+		return SimulationIdentityTarget, nil
+	case SimulationIdentitySelf, SimulationIdentityNone:
+		return norm, nil
+	default:
+		return "", fmt.Errorf("invalid identity_mode %q (must be 'target', 'self', or 'none')", identityMode)
+	}
+}
+
+// EffectiveSimulationIdentityMode returns the active simulation's identity mode,
+// or "" if simulation is not active.
+func (u *UserWithPermissions) EffectiveSimulationIdentityMode() string {
+	if u == nil || u.Simulation == nil || !u.Simulation.Active {
+		return ""
+	}
+	if u.Simulation.IdentityMode != "" {
+		return u.Simulation.IdentityMode
+	}
+	if u.Simulation.Mode == "user" {
+		return SimulationIdentityTarget
+	}
+	return SimulationIdentitySelf
+}
+
+// IsSimulatingTargetIdentity returns true when simulating another user's identity.
+func (u *UserWithPermissions) IsSimulatingTargetIdentity() bool {
+	return u.EffectiveSimulationIdentityMode() == SimulationIdentityTarget
+}
+
+// IsSimulatingAnonymousIdentity returns true when simulating without any linked person/family/employee identity.
+func (u *UserWithPermissions) IsSimulatingAnonymousIdentity() bool {
+	return u.EffectiveSimulationIdentityMode() == SimulationIdentityNone
+}
+
+// IsReadOnlySimulation returns true when the active simulation enforces read-only access.
+func (u *UserWithPermissions) IsReadOnlySimulation() bool {
+	return u != nil && u.Simulation != nil && u.Simulation.Active &&
+		(u.Simulation.ReadOnly || u.IsSimulatingTargetIdentity())
+}
+
 // SimulationInfo holds state and metadata about an active permissions simulation.
 type SimulationInfo struct {
 	Active                       bool     `json:"active"`
-	Mode                         string   `json:"mode"` // "user" or "custom"
+	Mode                         string   `json:"mode"`                    // "user" or "custom"
+	IdentityMode                 string   `json:"identity_mode,omitempty"` // "target", "self", or "none"
+	ReadOnly                     bool     `json:"read_only"`
 	SimulatedUser                string   `json:"simulated_user,omitempty"`
 	SimulatedRoles               []string `json:"simulated_roles,omitempty"`
 	SimulatedPermissions         []string `json:"simulated_permissions,omitempty"`
@@ -235,11 +296,12 @@ type SimulationInfo struct {
 
 // SimulationConfig represents the request/cookie payload configuring a simulation session.
 type SimulationConfig struct {
-	Active      bool     `json:"active"`
-	Mode        string   `json:"mode"` // "user" or "custom"
-	UserEmail   string   `json:"user_email,omitempty"`
-	Roles       []string `json:"roles,omitempty"`
-	Permissions []string `json:"permissions,omitempty"`
+	Active       bool     `json:"active"`
+	Mode         string   `json:"mode"`                    // "user" or "custom"
+	IdentityMode string   `json:"identity_mode,omitempty"` // "target", "self", or "none"
+	UserEmail    string   `json:"user_email,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	Permissions  []string `json:"permissions,omitempty"`
 }
 
 // SimulationCandidate represents an option in the user simulation dropdown.

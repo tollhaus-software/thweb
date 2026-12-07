@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -4278,26 +4279,512 @@ func TestHandleGetMyUpcomingEvents(t *testing.T) {
 		t.Fatalf("expected 1 cooking_duty event on %s, got %+v", testDate, resp.Events)
 	}
 
-	// 4. Custom role simulation returns empty events
-	customSimUser := &models.UserWithPermissions{
-		Email: "developer@example.com",
+	// 4. Custom role simulation keeps user identity and respects simulated permissions
+	// Seed a calendar event on 2098-06-05 so we can verify both personal cooking duties and calendar events
+	calEv, err := appStore.CreateCalendarEvent(ctx, uuid.Nil, models.CalendarEvent{
+		EventType: "sommerfest",
+		Title:     "Sommerfest Custom Sim",
+		StartDate: "2098-06-05",
+		EndDate:   "2098-06-05",
+	}, "developer@example.com")
+	if err != nil {
+		t.Fatalf("failed to seed calendar event: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteCalendarEvent(ctx, uuid.Nil, calEv.ID, "developer@example.com")
+	}()
+
+	customSimWithEvents := &models.UserWithPermissions{
+		Email:                "cookparent@example.com",
+		ParentID:             &parentID,
+		EffectivePermissions: []string{"events.all.read"},
+		Simulation: &models.SimulationInfo{
+			Active:         true,
+			Mode:           "custom",
+			SimulatedRoles: []string{"parent_default"},
+		},
+	}
+	reqSimWithEvents := httptest.NewRequest("GET", "/api/me/upcoming-events?date=2098-06-01", nil)
+	recSimWithEvents := httptest.NewRecorder()
+	s.HandleGetMyUpcomingEvents(recSimWithEvents, reqSimWithEvents.WithContext(context.WithValue(ctx, auth.UserContextKey, customSimWithEvents)))
+	if recSimWithEvents.Code != http.StatusOK {
+		t.Fatalf("expected 200 for custom simulation with events.all.read, got %d", recSimWithEvents.Code)
+	}
+	var simRespWithEvents models.MyUpcomingEventsResponse
+	if err := json.Unmarshal(recSimWithEvents.Body.Bytes(), &simRespWithEvents); err != nil {
+		t.Fatalf("failed to unmarshal sim response: %v", err)
+	}
+	var sawCookingDuty, sawCalendarEvent bool
+	for _, ev := range simRespWithEvents.Events {
+		if ev.Type == "cooking_duty" && ev.Date == testDate {
+			sawCookingDuty = true
+		}
+		if ev.Type == "calendar_event" && ev.ID == calEv.ID.String() {
+			sawCalendarEvent = true
+		}
+	}
+	if !sawCookingDuty {
+		t.Fatalf("expected custom simulation to preserve identity and include cooking_duty on %s, got %+v", testDate, simRespWithEvents.Events)
+	}
+	if !sawCalendarEvent {
+		t.Fatalf("expected custom simulation with events.all.read to include calendar event %s, got %+v", calEv.ID, simRespWithEvents.Events)
+	}
+
+	// Custom role simulation WITHOUT events.all.read keeps personal cooking duty but omits calendar events
+	customSimNoEventsPerm := &models.UserWithPermissions{
+		Email:                "cookparent@example.com",
+		ParentID:             &parentID,
+		EffectivePermissions: []string{"contacts.all.read"},
 		Simulation: &models.SimulationInfo{
 			Active: true,
 			Mode:   "custom",
 		},
 	}
-	reqSim := httptest.NewRequest("GET", "/api/me/upcoming-events?date=2098-06-01", nil)
-	recSim := httptest.NewRecorder()
-	s.HandleGetMyUpcomingEvents(recSim, reqSim.WithContext(context.WithValue(ctx, auth.UserContextKey, customSimUser)))
-	if recSim.Code != http.StatusOK {
-		t.Fatalf("expected 200 for custom simulation, got %d", recSim.Code)
+	reqSimNoPerm := httptest.NewRequest("GET", "/api/me/upcoming-events?date=2098-06-01", nil)
+	recSimNoPerm := httptest.NewRecorder()
+	s.HandleGetMyUpcomingEvents(recSimNoPerm, reqSimNoPerm.WithContext(context.WithValue(ctx, auth.UserContextKey, customSimNoEventsPerm)))
+	if recSimNoPerm.Code != http.StatusOK {
+		t.Fatalf("expected 200 for custom simulation without events.all.read, got %d", recSimNoPerm.Code)
 	}
-	var simResp models.MyUpcomingEventsResponse
-	if err := json.Unmarshal(recSim.Body.Bytes(), &simResp); err != nil {
-		t.Fatalf("failed to unmarshal sim response: %v", err)
+	var simRespNoPerm models.MyUpcomingEventsResponse
+	if err := json.Unmarshal(recSimNoPerm.Body.Bytes(), &simRespNoPerm); err != nil {
+		t.Fatalf("failed to unmarshal sim no-perm response: %v", err)
 	}
-	if len(simResp.Events) != 0 {
-		t.Fatalf("expected 0 events in custom simulation, got %+v", simResp.Events)
+	if len(simRespNoPerm.Events) != 1 || simRespNoPerm.Events[0].Type != "cooking_duty" || simRespNoPerm.Events[0].Date != testDate {
+		t.Fatalf("expected only cooking_duty (no calendar events) without events.all.read, got %+v", simRespNoPerm.Events)
+	}
+}
+
+func TestCustomSimulation_PreservesIdentityForFeesAndUpcomingEvents(t *testing.T) {
+	ctx := context.Background()
+	pool := getTestDBPool(t)
+	if pool == nil {
+		t.Skip("PostgreSQL not available for integration tests")
+	}
+	defer pool.Close()
+
+	appStore := store.NewStore(pool)
+	authn := auth.NewAuthenticator("mock", true, appStore)
+	hub := NewHub()
+	router := SetupRouter(appStore, authn, hub, nil)
+
+	adminEmail := "admin.parent.sim.fees@example.com"
+	adminUser, err := appStore.CreateUser(ctx, adminEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create admin user: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteUser(ctx, adminUser.ID)
+	}()
+
+	// Create admin's own family with a child, plus another unrelated family
+	ownFamilyID := uuid.New()
+	ownParentID := uuid.New()
+	ownParent := models.Parent{
+		ID:        ownParentID,
+		FamilyID:  ownFamilyID,
+		FirstName: "Katrin",
+		LastName:  "AdminParent",
+		Emails: models.MultiValueList{
+			{Value: adminEmail, IdentifierEmail: true, AddressList: true},
+		},
+		Phones: models.MultiValueList{},
+	}
+	if err := appStore.UpdateFamilyParents(ctx, adminUser.ID, ownFamilyID, []models.Parent{ownParent}); err != nil {
+		t.Fatalf("failed to seed own family: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteFamily(ctx, adminUser.ID, ownFamilyID)
+	}()
+
+	otherFamilyID := uuid.New()
+	otherParent := models.Parent{
+		ID:        uuid.New(),
+		FamilyID:  otherFamilyID,
+		FirstName: "Other",
+		LastName:  "Family",
+		Emails:    models.MultiValueList{},
+		Phones:    models.MultiValueList{},
+	}
+	if err := appStore.UpdateFamilyParents(ctx, adminUser.ID, otherFamilyID, []models.Parent{otherParent}); err != nil {
+		t.Fatalf("failed to seed other family: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteFamily(ctx, adminUser.ID, otherFamilyID)
+	}()
+
+	// Seed a cooking duty for ownParent and a calendar event
+	const dutyDate = "2098-07-03"
+	defer func() {
+		_, _ = pool.Exec(ctx, "DELETE FROM meal_plan_from_sheets WHERE date = $1", dutyDate)
+	}()
+	if err := appStore.SeedTestMealPlanWithCooks(
+		ctx,
+		dutyDate,
+		"Katrin AdminParent",
+		models.MealAllergenCookList{{ID: ownParentID, Type: "parent", FirstName: "Katrin", LastName: "AdminParent"}},
+		"resolved",
+		"Pasta", "", "",
+	); err != nil {
+		t.Fatalf("failed to seed meal plan: %v", err)
+	}
+
+	calEv, err := appStore.CreateCalendarEvent(ctx, adminUser.ID, models.CalendarEvent{
+		EventType: "sommerfest",
+		Title:     "Herbstfest Custom Sim",
+		StartDate: "2098-07-05",
+		EndDate:   "2098-07-05",
+	}, adminEmail)
+	if err != nil {
+		t.Fatalf("failed to seed calendar event: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteCalendarEvent(ctx, adminUser.ID, calEv.ID, adminEmail)
+	}()
+
+	// Start custom simulation of parent_default
+	startReq := httptest.NewRequest("POST", "/api/simulation", bytes.NewBufferString(`{"mode":"custom","roles":["parent_default"]}`))
+	startReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	startRec := httptest.NewRecorder()
+	router.ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 starting parent_default simulation, got %d: %s", startRec.Code, startRec.Body.String())
+	}
+	var simCookie *http.Cookie
+	for _, c := range startRec.Result().Cookies() {
+		if c.Name == "thweb_sim" {
+			simCookie = c
+			break
+		}
+	}
+	if simCookie == nil {
+		t.Fatal("expected thweb_sim cookie")
+	}
+
+	// 1. /api/me preserves family_id, parent_id, first_name while restricting permissions to parent_default
+	meReq := httptest.NewRequest("GET", "/api/me", nil)
+	meReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	meReq.AddCookie(simCookie)
+	meRec := httptest.NewRecorder()
+	router.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/me, got %d: %s", meRec.Code, meRec.Body.String())
+	}
+	var meResp struct {
+		FamilyID             string   `json:"family_id"`
+		ParentID             string   `json:"parent_id"`
+		FirstName            string   `json:"first_name"`
+		EffectivePermissions []string `json:"effective_permissions"`
+	}
+	if err := json.Unmarshal(meRec.Body.Bytes(), &meResp); err != nil {
+		t.Fatalf("failed to decode /api/me: %v", err)
+	}
+	if meResp.FamilyID != ownFamilyID.String() {
+		t.Errorf("expected family_id %s, got %q", ownFamilyID, meResp.FamilyID)
+	}
+	if meResp.ParentID != ownParentID.String() {
+		t.Errorf("expected parent_id %s, got %q", ownParentID, meResp.ParentID)
+	}
+	if meResp.FirstName != "Katrin" {
+		t.Errorf("expected first_name Katrin, got %q", meResp.FirstName)
+	}
+
+	// 2. /api/fees/calculate returns own family's fees and NOT other families
+	feesReq := httptest.NewRequest("POST", "/api/fees/calculate", bytes.NewBufferString(`{"start_month":"2026-01","end_month":"2026-02"}`))
+	feesReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	feesReq.AddCookie(simCookie)
+	feesRec := httptest.NewRecorder()
+	router.ServeHTTP(feesRec, feesReq)
+	if feesRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/fees/calculate, got %d: %s", feesRec.Code, feesRec.Body.String())
+	}
+	var feesResp struct {
+		FamilyFees []struct {
+			FamilyID string `json:"family_id"`
+		} `json:"family_fees"`
+	}
+	if err := json.Unmarshal(feesRec.Body.Bytes(), &feesResp); err != nil {
+		t.Fatalf("failed to decode fees response: %v", err)
+	}
+	if len(feesResp.FamilyFees) != 1 || feesResp.FamilyFees[0].FamilyID != ownFamilyID.String() {
+		t.Fatalf("expected fees for only own family %s, got %+v", ownFamilyID, feesResp.FamilyFees)
+	}
+
+	// 3. /api/me/upcoming-events returns own cooking duty AND calendar event
+	evReq := httptest.NewRequest("GET", "/api/me/upcoming-events?date=2098-07-01", nil)
+	evReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	evReq.AddCookie(simCookie)
+	evRec := httptest.NewRecorder()
+	router.ServeHTTP(evRec, evReq)
+	if evRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/me/upcoming-events, got %d: %s", evRec.Code, evRec.Body.String())
+	}
+	var evResp models.MyUpcomingEventsResponse
+	if err := json.Unmarshal(evRec.Body.Bytes(), &evResp); err != nil {
+		t.Fatalf("failed to decode upcoming events: %v", err)
+	}
+	var sawDuty, sawCal bool
+	for _, ev := range evResp.Events {
+		if ev.Type == "cooking_duty" && ev.Date == dutyDate {
+			sawDuty = true
+		}
+		if ev.Type == "calendar_event" && ev.ID == calEv.ID.String() {
+			sawCal = true
+		}
+	}
+	if !sawDuty || !sawCal {
+		t.Fatalf("expected both cooking_duty and calendar_event in upcoming events, got %+v", evResp.Events)
+	}
+}
+
+func TestReadOnlyUserSimulation_ChiWalkBlocksAllMutatingRoutes(t *testing.T) {
+	ctx := context.Background()
+	pool := getTestDBPool(t)
+	if pool == nil {
+		t.Skip("PostgreSQL not available for integration tests")
+	}
+	defer pool.Close()
+
+	appStore := store.NewStore(pool)
+	authn := auth.NewAuthenticator("mock", true, appStore)
+	hub := NewHub()
+	router := SetupRouter(appStore, authn, hub, nil)
+
+	// Create a second admin user to simulate with target identity (so permissions would otherwise allow all mutations!)
+	targetAdminEmail := "target.admin.chiwalk@example.com"
+	targetAdmin, err := appStore.CreateUser(ctx, targetAdminEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create target admin: %v", err)
+	}
+	defer func() { _ = appStore.DeleteUser(ctx, targetAdmin.ID) }()
+
+	simCfg := models.SimulationConfig{
+		Active:       true,
+		Mode:         "user",
+		IdentityMode: models.SimulationIdentityTarget,
+		UserEmail:    targetAdminEmail,
+	}
+	simBytes, _ := json.Marshal(simCfg)
+	simCookie := &http.Cookie{
+		Name:  "thweb_sim",
+		Value: url.QueryEscape(string(simBytes)),
+	}
+
+	// Explicit allowlist of non-GET/HEAD/OPTIONS routes that are intentionally allowed in read-only mode
+	// (plus mock-only /api/test/* routes mounted outside auth middleware).
+	allowlisted := map[string]bool{
+		"POST /api/simulation":          true,
+		"DELETE /api/simulation":        true,
+		"POST /api/simulation/leave":    true,
+		"POST /api/fees/calculate":      true,
+		"POST /api/mealplan/weekly.pdf": true,
+		"POST /api/activity":            true,
+		"POST /api/test/reset":          true,
+		"POST /api/test/meal-plan":      true,
+		"POST /api/test/yellow-bag":     true,
+	}
+
+	checkedCount := 0
+	walkErr := chi.Walk(router, func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {
+		if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
+			return nil
+		}
+		// Skip public token-gated /sync/* and WebSocket routes
+		if strings.HasPrefix(route, "/sync") || route == "/ws" || route == "/api/ws" {
+			return nil
+		}
+		key := method + " " + route
+		if allowlisted[key] {
+			return nil
+		}
+
+		// Replace chi route params like {id}, {date}, {taskTypeId} with concrete values
+		concretePath := route
+		concretePath = strings.ReplaceAll(concretePath, "{id}", uuid.New().String())
+		concretePath = strings.ReplaceAll(concretePath, "{date}", "2026-06-01")
+		concretePath = strings.ReplaceAll(concretePath, "{taskTypeId}", "clean_coffee_machine")
+
+		req := httptest.NewRequest(method, concretePath, bytes.NewBufferString(`{}`))
+		req.Header.Set("Authorization", "Bearer developer@example.com")
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(simCookie)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("mutating route %s (%s) returned status %d instead of 403 in read-only user simulation (body: %s)", key, concretePath, rec.Code, rec.Body.String())
+		} else if !strings.Contains(rec.Body.String(), "simulation_read_only") {
+			t.Errorf("mutating route %s returned 403 without simulation_read_only code (body: %s)", key, rec.Body.String())
+		}
+		checkedCount++
+		return nil
+	})
+	if walkErr != nil {
+		t.Fatalf("chi.Walk failed: %v", walkErr)
+	}
+	if checkedCount < 40 {
+		t.Fatalf("expected chi.Walk to verify at least 40 mutating routes, only checked %d", checkedCount)
+	}
+}
+
+func TestSimulation_IdentityModes_ValidationAndEndpoints(t *testing.T) {
+	ctx := context.Background()
+	pool := getTestDBPool(t)
+	if pool == nil {
+		t.Skip("PostgreSQL not available for integration tests")
+	}
+	defer pool.Close()
+
+	appStore := store.NewStore(pool)
+	authn := auth.NewAuthenticator("mock", true, appStore)
+	hub := NewHub()
+	router := SetupRouter(appStore, authn, hub, nil)
+
+	// Create admin who is also a parent
+	adminEmail := "admin.idmodes.api@example.com"
+	adminUser, err := appStore.CreateUser(ctx, adminEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create admin: %v", err)
+	}
+	defer func() { _ = appStore.DeleteUser(ctx, adminUser.ID) }()
+
+	adminFamID := uuid.New()
+	adminParentID := uuid.New()
+	if err := appStore.UpdateFamilyParents(ctx, adminUser.ID, adminFamID, []models.Parent{{
+		ID:        adminParentID,
+		FamilyID:  adminFamID,
+		FirstName: "AdminParent",
+		LastName:  "OwnFam",
+		Emails:    models.MultiValueList{{Value: adminEmail, IdentifierEmail: true}},
+		Phones:    models.MultiValueList{},
+	}}); err != nil {
+		t.Fatalf("failed to seed admin family: %v", err)
+	}
+	defer func() { _ = appStore.DeleteFamily(ctx, adminUser.ID, adminFamID) }()
+
+	// Create target parent user
+	targetEmail := "target.parent.idmodes.api@example.com"
+	targetFamID := uuid.New()
+	targetParentID := uuid.New()
+	if err := appStore.UpdateFamilyParents(ctx, adminUser.ID, targetFamID, []models.Parent{{
+		ID:        targetParentID,
+		FamilyID:  targetFamID,
+		FirstName: "TargetParent",
+		LastName:  "OtherFam",
+		Emails:    models.MultiValueList{{Value: targetEmail, IdentifierEmail: true}},
+		Phones:    models.MultiValueList{},
+	}}); err != nil {
+		t.Fatalf("failed to seed target family: %v", err)
+	}
+	defer func() { _ = appStore.DeleteFamily(ctx, adminUser.ID, targetFamID) }()
+
+	// 1. Validation: custom mode with identity_mode=target must fail with 400
+	badReq := httptest.NewRequest("POST", "/api/simulation", bytes.NewBufferString(`{"mode":"custom","roles":["parent_default"],"identity_mode":"target"}`))
+	badReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	badRec := httptest.NewRecorder()
+	router.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for custom+target, got %d (%s)", badRec.Code, badRec.Body.String())
+	}
+
+	// Validation: unknown identity_mode must fail with 400
+	badReq2 := httptest.NewRequest("POST", "/api/simulation", bytes.NewBufferString(`{"mode":"user","user_email":"`+targetEmail+`","identity_mode":"invalid"}`))
+	badReq2.Header.Set("Authorization", "Bearer "+adminEmail)
+	badRec2 := httptest.NewRecorder()
+	router.ServeHTTP(badRec2, badReq2)
+	if badRec2.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid identity_mode, got %d (%s)", badRec2.Code, badRec2.Body.String())
+	}
+
+	startSim := func(payload string) *http.Cookie {
+		req := httptest.NewRequest("POST", "/api/simulation", bytes.NewBufferString(payload))
+		req.Header.Set("Authorization", "Bearer "+adminEmail)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("failed to start simulation %s: %d %s", payload, rec.Code, rec.Body.String())
+		}
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == "thweb_sim" {
+				return c
+			}
+		}
+		t.Fatalf("no thweb_sim cookie returned for %s", payload)
+		return nil
+	}
+
+	// 2. mode=user, identity_mode=self -> fees return admin's own family (not target's)
+	selfCookie := startSim(fmt.Sprintf(`{"mode":"user","user_email":"%s","identity_mode":"self"}`, targetEmail))
+	feesReqSelf := httptest.NewRequest("POST", "/api/fees/calculate", bytes.NewBufferString(`{"start_month":"2026-01","end_month":"2026-01"}`))
+	feesReqSelf.Header.Set("Authorization", "Bearer "+adminEmail)
+	feesReqSelf.AddCookie(selfCookie)
+	feesRecSelf := httptest.NewRecorder()
+	router.ServeHTTP(feesRecSelf, feesReqSelf)
+	if feesRecSelf.Code != http.StatusOK {
+		t.Fatalf("expected 200 fees in user+self mode, got %d", feesRecSelf.Code)
+	}
+	if !strings.Contains(feesRecSelf.Body.String(), adminFamID.String()) || strings.Contains(feesRecSelf.Body.String(), targetFamID.String()) {
+		t.Errorf("expected only admin family %s in user+self fees, got: %s", adminFamID, feesRecSelf.Body.String())
+	}
+
+	// 3. mode=user, identity_mode=none -> fees return empty list, hygiene status reports is_parent=false
+	noneCookie := startSim(fmt.Sprintf(`{"mode":"user","user_email":"%s","identity_mode":"none"}`, targetEmail))
+	feesReqNone := httptest.NewRequest("POST", "/api/fees/calculate", bytes.NewBufferString(`{"start_month":"2026-01","end_month":"2026-01"}`))
+	feesReqNone.Header.Set("Authorization", "Bearer "+adminEmail)
+	feesReqNone.AddCookie(noneCookie)
+	feesRecNone := httptest.NewRecorder()
+	router.ServeHTTP(feesRecNone, feesReqNone)
+	if feesRecNone.Code != http.StatusOK {
+		t.Fatalf("expected 200 fees in user+none mode, got %d", feesRecNone.Code)
+	}
+	if strings.Contains(feesRecNone.Body.String(), adminFamID.String()) || strings.Contains(feesRecNone.Body.String(), targetFamID.String()) {
+		t.Errorf("expected no family fees in anonymous mode, got: %s", feesRecNone.Body.String())
+	}
+
+	// Also verify /api/hygiene/my-status under custom+none reports is_parent=false
+	hygNoneCookie := startSim(`{"mode":"custom","permissions":["hygiene.infektionsschutz.self"],"identity_mode":"none"}`)
+	hygReq := httptest.NewRequest("GET", "/api/hygiene/my-status", nil)
+	hygReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	hygReq.AddCookie(hygNoneCookie)
+	hygRec := httptest.NewRecorder()
+	router.ServeHTTP(hygRec, hygReq)
+	if hygRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for hygiene my-status in anonymous mode, got %d (%s)", hygRec.Code, hygRec.Body.String())
+	}
+	var hygResp models.HygieneUserStatusResponse
+	if err := json.Unmarshal(hygRec.Body.Bytes(), &hygResp); err != nil {
+		t.Fatalf("failed to decode hygiene response: %v", err)
+	}
+	if hygResp.IsParent {
+		t.Errorf("expected IsParent=false in anonymous simulation mode, got true")
+	}
+
+	// 4. GET /api/sync/mobileconfig under read-only target simulation must NOT create a new sync token
+	targetIcsEmail := "target.ics.readonly@example.com"
+	targetIcsUser, err := appStore.CreateUser(ctx, targetIcsEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create target ics user: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteUserSyncToken(ctx, targetIcsEmail)
+		_ = appStore.DeleteUser(ctx, targetIcsUser.ID)
+	}()
+
+	targetCookie := startSim(fmt.Sprintf(`{"mode":"user","user_email":"%s","identity_mode":"target"}`, targetIcsEmail))
+	mcReq := httptest.NewRequest("GET", "/api/sync/mobileconfig", nil)
+	mcReq.Header.Set("Authorization", "Bearer "+adminEmail)
+	mcReq.AddCookie(targetCookie)
+	mcRec := httptest.NewRecorder()
+	router.ServeHTTP(mcRec, mcReq)
+	if mcRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on GET /api/sync/mobileconfig when target has no token in read-only simulation, got %d (%s)", mcRec.Code, mcRec.Body.String())
+	}
+	tokenInfo, err := appStore.GetUserSyncTokenInfo(ctx, targetIcsEmail)
+	if err != nil {
+		t.Fatalf("failed to check sync token info: %v", err)
+	}
+	if tokenInfo.HasToken {
+		t.Fatal("GET /api/sync/mobileconfig must NOT have created a sync token during read-only simulation")
 	}
 }
 

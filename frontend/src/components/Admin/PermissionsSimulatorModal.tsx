@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { X, Search, Shield, User as UserIcon, AlertTriangle, Sliders } from 'lucide-react';
 import { t } from '../../utils/i18n';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, type SimulationIdentityMode } from '../../context/AuthContext';
 
 export interface SimulationCandidate {
   email: string;
@@ -31,6 +31,12 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
   const { user, token, refreshUser } = useAuth();
   const [mode, setMode] = useState<'user' | 'custom'>(() => {
     return user?.simulation?.mode || 'user';
+  });
+  const [identityMode, setIdentityMode] = useState<SimulationIdentityMode>(() => {
+    if (user?.simulation?.identity_mode) {
+      return user.simulation.identity_mode;
+    }
+    return user?.simulation?.mode === 'custom' ? 'self' : 'target';
   });
 
   const [candidates, setCandidates] = useState<SimulationCandidate[]>([]);
@@ -82,11 +88,21 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
     }
   }, [token, selectedEmail]);
 
+  const wasOpenRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (isOpen) {
       fetchOptions();
-      if (user?.simulation) {
+    }
+  }, [isOpen, fetchOptions]);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      if (user?.simulation?.active) {
         setMode(user.simulation.mode);
+        setIdentityMode(
+          user.simulation.identity_mode || (user.simulation.mode === 'custom' ? 'self' : 'target')
+        );
         if (user.simulation.simulated_user) {
           setSelectedEmail(user.simulation.simulated_user);
         }
@@ -96,9 +112,12 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
         if (user.simulation.simulated_permissions) {
           setSelectedPermissions(user.simulation.simulated_permissions);
         }
+      } else {
+        setIdentityMode((prev) => (mode === 'custom' ? (prev === 'target' ? 'self' : prev) : 'target'));
       }
     }
-  }, [isOpen, fetchOptions, user]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, user, mode]);
 
   const filteredCandidates = useMemo(() => {
     if (!userSearch.trim()) return candidates;
@@ -127,10 +146,18 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
     setSubmitting(true);
     setError(null);
 
+    const effectiveIdentityMode: SimulationIdentityMode =
+      mode === 'custom' && identityMode === 'target' ? 'self' : identityMode;
+
     const payload =
       mode === 'user'
-        ? { mode: 'user', user_email: selectedEmail }
-        : { mode: 'custom', roles: selectedRoles, permissions: selectedPermissions };
+        ? { mode: 'user', user_email: selectedEmail, identity_mode: effectiveIdentityMode }
+        : {
+            mode: 'custom',
+            roles: selectedRoles,
+            permissions: selectedPermissions,
+            identity_mode: effectiveIdentityMode,
+          };
 
     try {
       const headers: Record<string, string> = {
@@ -160,6 +187,19 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
     }
   };
 
+  const effectiveIdentityMode: SimulationIdentityMode =
+    mode === 'custom' && identityMode === 'target' ? 'self' : identityMode;
+  const willBeReadOnly = mode === 'user' && effectiveIdentityMode === 'target';
+
+  const handleSwitchMode = (nextMode: 'user' | 'custom') => {
+    setMode(nextMode);
+    if (nextMode === 'custom' && identityMode === 'target') {
+      setIdentityMode('self');
+    } else if (nextMode === 'user' && mode === 'custom') {
+      setIdentityMode('target');
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -180,9 +220,12 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
           </button>
         </div>
 
-        <div className="simulator-notice">
+        <div
+          className={`simulator-notice ${willBeReadOnly ? 'simulator-notice-readonly' : ''}`}
+          data-testid="simulator-notice"
+        >
           <AlertTriangle size={16} className="simulator-notice-icon" />
-          <span>{t('simulationNotice')}</span>
+          <span>{willBeReadOnly ? t('simulationNoticeReadOnly') : t('simulationNotice')}</span>
         </div>
 
         {error && <div className="simulator-error-banner">{error}</div>}
@@ -194,7 +237,7 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
             aria-selected={mode === 'user'}
             className={`simulator-tab ${mode === 'user' ? 'active' : ''}`}
             data-testid="simulator-tab-user"
-            onClick={() => setMode('user')}
+            onClick={() => handleSwitchMode('user')}
           >
             <UserIcon size={16} />
             <span>{t('simulationModeUser')}</span>
@@ -205,7 +248,7 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
             aria-selected={mode === 'custom'}
             className={`simulator-tab ${mode === 'custom' ? 'active' : ''}`}
             data-testid="simulator-tab-custom"
-            onClick={() => setMode('custom')}
+            onClick={() => handleSwitchMode('custom')}
           >
             <Shield size={16} />
             <span>{t('simulationModeCustom')}</span>
@@ -285,6 +328,60 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
                   )}
                 </div>
 
+                <div className="simulator-field-group">
+                  <label>{t('simulationIdentityLabel')}</label>
+                  <div className="simulator-identity-options" role="radiogroup" aria-label={t('simulationIdentityLabel')}>
+                    <label
+                      className={`simulator-identity-option ${effectiveIdentityMode === 'target' ? 'checked' : ''}`}
+                      data-testid="simulator-identity-target"
+                    >
+                      <input
+                        type="radio"
+                        name="simulationIdentityMode"
+                        value="target"
+                        checked={effectiveIdentityMode === 'target'}
+                        onChange={() => setIdentityMode('target')}
+                      />
+                      <div className="simulator-identity-option-content">
+                        <span className="simulator-identity-option-title">{t('simulationIdentityTargetTitle')}</span>
+                        <span className="simulator-identity-option-desc">{t('simulationIdentityTargetDesc')}</span>
+                      </div>
+                    </label>
+                    <label
+                      className={`simulator-identity-option ${effectiveIdentityMode === 'self' ? 'checked' : ''}`}
+                      data-testid="simulator-identity-self"
+                    >
+                      <input
+                        type="radio"
+                        name="simulationIdentityMode"
+                        value="self"
+                        checked={effectiveIdentityMode === 'self'}
+                        onChange={() => setIdentityMode('self')}
+                      />
+                      <div className="simulator-identity-option-content">
+                        <span className="simulator-identity-option-title">{t('simulationIdentitySelfTitle')}</span>
+                        <span className="simulator-identity-option-desc">{t('simulationIdentitySelfDesc')}</span>
+                      </div>
+                    </label>
+                    <label
+                      className={`simulator-identity-option ${effectiveIdentityMode === 'none' ? 'checked' : ''}`}
+                      data-testid="simulator-identity-none"
+                    >
+                      <input
+                        type="radio"
+                        name="simulationIdentityMode"
+                        value="none"
+                        checked={effectiveIdentityMode === 'none'}
+                        onChange={() => setIdentityMode('none')}
+                      />
+                      <div className="simulator-identity-option-content">
+                        <span className="simulator-identity-option-title">{t('simulationIdentityNoneTitle')}</span>
+                        <span className="simulator-identity-option-desc">{t('simulationIdentityNoneDesc')}</span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
                 {selectedCandidate && (
                   <div className="simulator-preview-box">
                     <div className="simulator-preview-title">Effektive Berechtigungen des ausgewählten Benutzers:</div>
@@ -300,6 +397,44 @@ export const PermissionsSimulatorModal: React.FC<PermissionsSimulatorModalProps>
               </div>
             ) : (
               <div className="simulator-custom-mode">
+                <div className="simulator-field-group">
+                  <label>{t('simulationIdentityLabel')}</label>
+                  <div className="simulator-identity-options" role="radiogroup" aria-label={t('simulationIdentityLabel')}>
+                    <label
+                      className={`simulator-identity-option ${effectiveIdentityMode === 'self' ? 'checked' : ''}`}
+                      data-testid="simulator-identity-self"
+                    >
+                      <input
+                        type="radio"
+                        name="simulationCustomIdentityMode"
+                        value="self"
+                        checked={effectiveIdentityMode === 'self'}
+                        onChange={() => setIdentityMode('self')}
+                      />
+                      <div className="simulator-identity-option-content">
+                        <span className="simulator-identity-option-title">{t('simulationIdentitySelfTitle')}</span>
+                        <span className="simulator-identity-option-desc">{t('simulationIdentitySelfDesc')}</span>
+                      </div>
+                    </label>
+                    <label
+                      className={`simulator-identity-option ${effectiveIdentityMode === 'none' ? 'checked' : ''}`}
+                      data-testid="simulator-identity-none"
+                    >
+                      <input
+                        type="radio"
+                        name="simulationCustomIdentityMode"
+                        value="none"
+                        checked={effectiveIdentityMode === 'none'}
+                        onChange={() => setIdentityMode('none')}
+                      />
+                      <div className="simulator-identity-option-content">
+                        <span className="simulator-identity-option-title">{t('simulationIdentityNoneTitle')}</span>
+                        <span className="simulator-identity-option-desc">{t('simulationIdentityNoneDesc')}</span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
                 <div className="simulator-field-group">
                   <label>{t('selectRolesToSimulate')}</label>
                   <div className="simulator-roles-grid">

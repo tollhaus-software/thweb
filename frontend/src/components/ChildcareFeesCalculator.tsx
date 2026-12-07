@@ -386,12 +386,15 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
   const hasInitializedRef = useRef(Boolean(families && families.length > 0));
 
   useEffect(() => {
-    if (families && families.length > 0 && !hasInitializedRef.current) {
-      if (isPersonalMode) {
-        setSelectedFamilyIds(user?.family_id ? [user.family_id] : []);
-      } else {
-        setSelectedFamilyIds(families.map((f) => f.id));
+    if (isPersonalMode) {
+      setSelectedFamilyIds(user?.family_id ? [user.family_id] : []);
+      if (families && families.length > 0) {
+        hasInitializedRef.current = true;
       }
+      return;
+    }
+    if (families && families.length > 0 && !hasInitializedRef.current) {
+      setSelectedFamilyIds(families.map((f) => f.id));
       hasInitializedRef.current = true;
     }
   }, [families, isPersonalMode, user?.family_id]);
@@ -493,6 +496,7 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
   const prevSelectedFamilyIdsRef = useRef<string[] | null>(null);
   const prevRangeRef = useRef<string | null>(null);
   const prevTokenRef = useRef<string | null>(null);
+  const prevPersonalFamilyIdRef = useRef<string | undefined>(undefined);
 
   // Derived validation error
   const validationError = useMemo(() => {
@@ -615,6 +619,7 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
 
   useEffect(() => {
     if (isPersonalMode && !user?.family_id) {
+      prevPersonalFamilyIdRef.current = undefined;
       setResults(null);
       setLoading(false);
       return;
@@ -632,6 +637,7 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
     const isFirstRun = prevSelectedFamilyIdsRef.current === null;
     const tokenChanged = prevTokenRef.current !== token;
     const rangeChanged = prevRangeRef.current !== currentRange;
+    const personalFamilyChanged = isPersonalMode && prevPersonalFamilyIdRef.current !== user?.family_id;
     const prevSelected = prevSelectedFamilyIdsRef.current || [];
     const hasAddedFamilies = canSelectFamilies ? effectiveSelectedFamilyIds.some((id) => !prevSelected.includes(id)) : false;
 
@@ -639,7 +645,7 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
     prevRangeRef.current = currentRange;
     prevTokenRef.current = token;
 
-    if (!isFirstRun && !tokenChanged && !rangeChanged && !hasAddedFamilies && resultsRef.current !== null) {
+    if (!isFirstRun && !tokenChanged && !rangeChanged && !hasAddedFamilies && !personalFamilyChanged && resultsRef.current !== null) {
       return;
     }
 
@@ -679,6 +685,7 @@ export const ChildcareFeesCalculator: React.FC<ChildcareFeesCalculatorProps> = (
         }
         const data: CalculationResponse = await response.json();
         if (isSubscribed && requestId === activeRequestIdRef.current) {
+          prevPersonalFamilyIdRef.current = user?.family_id;
           setResults(data);
         }
       })

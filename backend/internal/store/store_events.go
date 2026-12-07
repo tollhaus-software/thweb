@@ -463,32 +463,35 @@ type UserEventScope struct {
 }
 
 func (s *Store) ResolveUserEventScope(ctx context.Context, user *models.UserWithPermissions) UserEventScope {
-	if user == nil || user.IsKiosk || s == nil || (user.Simulation != nil && user.Simulation.Active && user.Simulation.Mode == "custom") {
+	if user == nil || user.IsKiosk || s == nil {
 		return UserEventScope{}
 	}
-	parentID := user.ParentID
-	employeeID := user.EmployeeID
-	familyID := user.FamilyID
-	if parentID == nil && employeeID == nil {
-		lookupEmail := user.Email
-		if user.Simulation != nil && user.Simulation.Active && user.Simulation.Mode == "user" && user.Simulation.SimulatedUser != "" {
-			lookupEmail = user.Simulation.SimulatedUser
-		}
-		if lookupEmail != "" {
-			if pID, fID, err := s.GetParentInfoByIdentifierEmail(ctx, lookupEmail); err == nil && pID != nil {
-				parentID = pID
-				if familyID == nil {
-					familyID = fID
+	var parentID, employeeID, familyID *uuid.UUID
+	if !user.IsSimulatingAnonymousIdentity() {
+		parentID = user.ParentID
+		employeeID = user.EmployeeID
+		familyID = user.FamilyID
+		if parentID == nil && employeeID == nil {
+			lookupEmail := user.Email
+			if user.IsSimulatingTargetIdentity() && user.Simulation.SimulatedUser != "" {
+				lookupEmail = user.Simulation.SimulatedUser
+			}
+			if lookupEmail != "" {
+				if pID, fID, err := s.GetParentInfoByIdentifierEmail(ctx, lookupEmail); err == nil && pID != nil {
+					parentID = pID
+					if familyID == nil {
+						familyID = fID
+					}
+				}
+				if eID, _, err := s.GetEmployeeInfoByIdentifierEmail(ctx, lookupEmail); err == nil && eID != nil {
+					employeeID = eID
 				}
 			}
-			if eID, _, err := s.GetEmployeeInfoByIdentifierEmail(ctx, lookupEmail); err == nil && eID != nil {
-				employeeID = eID
-			}
 		}
-	}
-	if familyID == nil && parentID != nil && *parentID != uuid.Nil {
-		if fID, err := s.GetFamilyIDByParentID(ctx, *parentID); err == nil && fID != nil {
-			familyID = fID
+		if familyID == nil && parentID != nil && *parentID != uuid.Nil {
+			if fID, err := s.GetFamilyIDByParentID(ctx, *parentID); err == nil && fID != nil {
+				familyID = fID
+			}
 		}
 	}
 

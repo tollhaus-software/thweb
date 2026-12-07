@@ -20,11 +20,14 @@ import (
 )
 
 type Store struct {
-	db *pgxpool.Pool
+	db *readOnlyPool
 }
 
 func NewStore(db *pgxpool.Pool) *Store {
-	return &Store{db: db}
+	if db == nil {
+		return &Store{}
+	}
+	return &Store{db: &readOnlyPool{pool: db}}
 }
 
 func sanitizeSlice(s models.MultiValueList) models.MultiValueList {

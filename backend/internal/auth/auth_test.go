@@ -1239,6 +1239,259 @@ func TestAuthenticator_Simulation_CustomMode(t *testing.T) {
 	}
 }
 
+func TestAuthenticator_Simulation_CustomModePreservesIdentity(t *testing.T) {
+	pool := getTestPool(t)
+	defer pool.Close()
+	appStore := store.NewStore(pool)
+	ctx := context.Background()
+
+	adminEmail := "admin.parent.customsim@example.com"
+	createdAdmin, err := appStore.CreateUser(ctx, adminEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create admin user: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteUser(ctx, createdAdmin.ID)
+	}()
+
+	familyID := uuid.New()
+	parentID := uuid.New()
+	parent := models.Parent{
+		ID:        parentID,
+		FamilyID:  familyID,
+		FirstName: "Sabine",
+		LastName:  "AdminParent",
+		Emails: models.MultiValueList{
+			{Value: adminEmail, IdentifierEmail: true, AddressList: true},
+		},
+		Phones: models.MultiValueList{},
+	}
+	if err := appStore.UpdateFamilyParents(ctx, createdAdmin.ID, familyID, []models.Parent{parent}); err != nil {
+		t.Fatalf("failed to seed parent for admin user: %v", err)
+	}
+	defer func() {
+		_ = appStore.DeleteFamily(ctx, createdAdmin.ID, familyID)
+	}()
+
+	rolesCfg := roles.LoadDefault()
+	authenticator := NewAuthenticator("mock", true, appStore, rolesCfg)
+
+	var recordedUser *models.UserWithPermissions
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		recordedUser = GetUser(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := authenticator.Middleware(next)
+
+	simCfg := models.SimulationConfig{
+		Active: true,
+		Mode:   "custom",
+		Roles:  []string{"parent_default"},
+	}
+	simBytes, _ := json.Marshal(simCfg)
+
+	req := httptest.NewRequest("GET", "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+adminEmail)
+	req.AddCookie(&http.Cookie{
+		Name:  "thweb_sim",
+		Value: url.QueryEscape(string(simBytes)),
+	})
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if recordedUser == nil {
+		t.Fatal("expected recorded user")
+	}
+
+	// Identity must be preserved from the actual user
+	if recordedUser.Email != adminEmail {
+		t.Errorf("expected Email %q, got %q", adminEmail, recordedUser.Email)
+	}
+	if recordedUser.FirstName != "Sabine" {
+		t.Errorf("expected FirstName %q, got %q", "Sabine", recordedUser.FirstName)
+	}
+	if recordedUser.FamilyID == nil || *recordedUser.FamilyID != familyID {
+		t.Errorf("expected FamilyID %s to be preserved, got %v", familyID, recordedUser.FamilyID)
+	}
+	if recordedUser.ParentID == nil || *recordedUser.ParentID != parentID {
+		t.Errorf("expected ParentID %s to be preserved, got %v", parentID, recordedUser.ParentID)
+	}
+
+	// Effective permissions must reflect parent_default only (not admin *)
+	if !recordedUser.HasPermission("fees.self.read") {
+		t.Error("expected parent_default permission fees.self.read")
+	}
+	if !recordedUser.HasPermission("events.all.read") {
+		t.Error("expected parent_default permission events.all.read")
+	}
+	if !recordedUser.HasPermission("families.self.selfservice") {
+		t.Error("expected parent_default permission families.self.selfservice")
+	}
+	if recordedUser.HasPermission("fees.all.read") {
+		t.Error("fees.all.read should NOT be permitted under parent_default simulation")
+	}
+	if recordedUser.HasPermission("families.all.write") {
+		t.Error("families.all.write should NOT be permitted under parent_default simulation")
+	}
+}
+
+func TestAuthenticator_Simulation_IdentityModesAndReadOnlyGuard(t *testing.T) {
+	pool := getTestPool(t)
+	defer pool.Close()
+	appStore := store.NewStore(pool)
+	ctx := context.Background()
+
+	// Admin who is also a parent
+	adminEmail := "admin.idmodes@example.com"
+	createdAdmin, err := appStore.CreateUser(ctx, adminEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create admin user: %v", err)
+	}
+	defer func() { _ = appStore.DeleteUser(ctx, createdAdmin.ID) }()
+
+	adminFamilyID := uuid.New()
+	adminParentID := uuid.New()
+	if err := appStore.UpdateFamilyParents(ctx, createdAdmin.ID, adminFamilyID, []models.Parent{{
+		ID:        adminParentID,
+		FamilyID:  adminFamilyID,
+		FirstName: "AdminFirst",
+		LastName:  "AdminLast",
+		Emails:    models.MultiValueList{{Value: adminEmail, IdentifierEmail: true}},
+		Phones:    models.MultiValueList{},
+	}}); err != nil {
+		t.Fatalf("failed to seed admin parent: %v", err)
+	}
+	defer func() { _ = appStore.DeleteFamily(ctx, createdAdmin.ID, adminFamilyID) }()
+
+	// Target user who is also an admin AND a parent (so writes would be permitted if not for read-only guard!)
+	targetEmail := "target.idmodes@example.com"
+	createdTarget, err := appStore.CreateUser(ctx, targetEmail, []string{"admin"}, nil)
+	if err != nil {
+		t.Fatalf("failed to create target user: %v", err)
+	}
+	defer func() { _ = appStore.DeleteUser(ctx, createdTarget.ID) }()
+
+	targetFamilyID := uuid.New()
+	targetParentID := uuid.New()
+	if err := appStore.UpdateFamilyParents(ctx, createdAdmin.ID, targetFamilyID, []models.Parent{{
+		ID:        targetParentID,
+		FamilyID:  targetFamilyID,
+		FirstName: "TargetFirst",
+		LastName:  "TargetLast",
+		Emails:    models.MultiValueList{{Value: targetEmail, IdentifierEmail: true}},
+		Phones:    models.MultiValueList{},
+	}}); err != nil {
+		t.Fatalf("failed to seed target parent: %v", err)
+	}
+	defer func() { _ = appStore.DeleteFamily(ctx, createdAdmin.ID, targetFamilyID) }()
+
+	authenticator := NewAuthenticator("mock", true, appStore, roles.LoadDefault())
+
+	runReq := func(method, path string, simCfg models.SimulationConfig) (*httptest.ResponseRecorder, *models.UserWithPermissions, bool) {
+		var recUser *models.UserWithPermissions
+		var isROCtx bool
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			recUser = GetUser(r.Context())
+			isROCtx = store.IsReadOnlyContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		})
+		simBytes, _ := json.Marshal(simCfg)
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+adminEmail)
+		req.AddCookie(&http.Cookie{Name: "thweb_sim", Value: url.QueryEscape(string(simBytes))})
+		rec := httptest.NewRecorder()
+		authenticator.Middleware(next).ServeHTTP(rec, req)
+		return rec, recUser, isROCtx
+	}
+
+	// 1. mode="user", identity_mode="target" (and default "") -> adopts target identity + read-only guard active
+	targetSim := models.SimulationConfig{Active: true, Mode: "user", UserEmail: targetEmail, IdentityMode: models.SimulationIdentityTarget}
+	rec, u, isROCtx := runReq("GET", "/api/me", targetSim)
+	if rec.Code != http.StatusOK || u == nil {
+		t.Fatalf("expected 200 GET /api/me, got %d", rec.Code)
+	}
+	if u.FamilyID == nil || *u.FamilyID != targetFamilyID || u.ParentID == nil || *u.ParentID != targetParentID || u.FirstName != "TargetFirst" {
+		t.Errorf("expected target identity, got family=%v parent=%v firstName=%q", u.FamilyID, u.ParentID, u.FirstName)
+	}
+	if !u.IsReadOnlySimulation() || !isROCtx {
+		t.Errorf("expected read-only simulation & read-only store context, got readOnly=%v roCtx=%v", u.IsReadOnlySimulation(), isROCtx)
+	}
+
+	// Mutating requests MUST be blocked with 403 + simulation_read_only even though target has admin perms!
+	for _, tc := range []struct{ method, path string }{
+		{"PUT", "/api/self-service/parents"},
+		{"POST", "/api/hygiene/certify"},
+		{"POST", "/api/sync/token"},
+		{"DELETE", "/api/families/" + targetFamilyID.String()},
+		{"POST", "/api/families"},
+	} {
+		recMut, _, _ := runReq(tc.method, tc.path, targetSim)
+		if recMut.Code != http.StatusForbidden {
+			t.Errorf("%s %s: expected 403 in read-only target simulation, got %d", tc.method, tc.path, recMut.Code)
+		}
+		if !strings.Contains(recMut.Body.String(), "simulation_read_only") {
+			t.Errorf("%s %s: expected simulation_read_only code in body, got %s", tc.method, tc.path, recMut.Body.String())
+		}
+	}
+
+	// Allowlisted read-only POST & simulation-control endpoints MUST pass
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/api/fees/calculate"},
+		{"POST", "/api/mealplan/weekly.pdf"},
+		{"POST", "/api/activity"},
+		{"POST", "/api/simulation"},
+		{"DELETE", "/api/simulation"},
+		{"POST", "/api/simulation/leave"},
+	} {
+		recAllow, _, _ := runReq(tc.method, tc.path, targetSim)
+		if recAllow.Code != http.StatusOK {
+			t.Errorf("%s %s: expected allowlisted endpoint to pass in read-only simulation, got %d (%s)", tc.method, tc.path, recAllow.Code, recAllow.Body.String())
+		}
+	}
+
+	// 2. mode="user", identity_mode="self" -> keeps caller identity, read-only is FALSE, writes pass
+	selfSim := models.SimulationConfig{Active: true, Mode: "user", UserEmail: targetEmail, IdentityMode: models.SimulationIdentitySelf}
+	recSelf, uSelf, roCtxSelf := runReq("PUT", "/api/self-service/parents", selfSim)
+	if recSelf.Code != http.StatusOK || uSelf == nil {
+		t.Fatalf("expected 200 for mode=user identity_mode=self write, got %d (%s)", recSelf.Code, recSelf.Body.String())
+	}
+	if uSelf.FamilyID == nil || *uSelf.FamilyID != adminFamilyID || uSelf.ParentID == nil || *uSelf.ParentID != adminParentID || uSelf.FirstName != "AdminFirst" {
+		t.Errorf("expected caller identity preserved, got family=%v parent=%v firstName=%q", uSelf.FamilyID, uSelf.ParentID, uSelf.FirstName)
+	}
+	if uSelf.IsReadOnlySimulation() || roCtxSelf {
+		t.Errorf("expected writable mode for identity_mode=self, got readOnly=%v roCtx=%v", uSelf.IsReadOnlySimulation(), roCtxSelf)
+	}
+
+	// 3. mode="user", identity_mode="none" -> clears linked person identity, read-only is FALSE
+	noneUserSim := models.SimulationConfig{Active: true, Mode: "user", UserEmail: targetEmail, IdentityMode: models.SimulationIdentityNone}
+	recNoneU, uNoneU, roCtxNoneU := runReq("GET", "/api/me", noneUserSim)
+	if recNoneU.Code != http.StatusOK || uNoneU == nil {
+		t.Fatalf("expected 200 for mode=user identity_mode=none, got %d", recNoneU.Code)
+	}
+	if uNoneU.FamilyID != nil || uNoneU.ParentID != nil || uNoneU.EmployeeID != nil || uNoneU.FirstName != "" {
+		t.Errorf("expected anonymous identity (all nil/empty), got family=%v parent=%v emp=%v firstName=%q", uNoneU.FamilyID, uNoneU.ParentID, uNoneU.EmployeeID, uNoneU.FirstName)
+	}
+	if uNoneU.IsReadOnlySimulation() || roCtxNoneU {
+		t.Errorf("expected writable mode for identity_mode=none, got readOnly=%v roCtx=%v", uNoneU.IsReadOnlySimulation(), roCtxNoneU)
+	}
+
+	// 4. mode="custom", identity_mode="none" -> clears linked person identity, read-only is FALSE
+	noneCustomSim := models.SimulationConfig{Active: true, Mode: "custom", Roles: []string{"parent_default"}, IdentityMode: models.SimulationIdentityNone}
+	recNoneC, uNoneC, roCtxNoneC := runReq("GET", "/api/me", noneCustomSim)
+	if recNoneC.Code != http.StatusOK || uNoneC == nil {
+		t.Fatalf("expected 200 for mode=custom identity_mode=none, got %d", recNoneC.Code)
+	}
+	if uNoneC.FamilyID != nil || uNoneC.ParentID != nil || uNoneC.EmployeeID != nil || uNoneC.FirstName != "" {
+		t.Errorf("expected anonymous identity in custom none mode, got family=%v parent=%v emp=%v firstName=%q", uNoneC.FamilyID, uNoneC.ParentID, uNoneC.EmployeeID, uNoneC.FirstName)
+	}
+	if uNoneC.IsReadOnlySimulation() || roCtxNoneC {
+		t.Errorf("expected writable mode for custom identity_mode=none, got readOnly=%v roCtx=%v", uNoneC.IsReadOnlySimulation(), roCtxNoneC)
+	}
+}
+
 func TestAuthenticator_Simulation_DeniedForNonAdmin(t *testing.T) {
 	pool := getTestPool(t)
 	defer pool.Close()

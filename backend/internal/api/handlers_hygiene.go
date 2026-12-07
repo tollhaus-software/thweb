@@ -18,13 +18,17 @@ import (
 
 // resolveParentIDForUser returns the parent ID for the given user, looking it up if needed.
 func (s *Server) resolveParentIDForUser(ctx context.Context, user *models.UserWithPermissions) (*uuid.UUID, error) {
-	if user == nil {
+	if user == nil || user.IsSimulatingAnonymousIdentity() {
 		return nil, nil
 	}
 	if user.ParentID != nil && *user.ParentID != uuid.Nil {
 		return user.ParentID, nil
 	}
-	parentID, _, err := s.Store.GetParentInfoByIdentifierEmail(ctx, user.Email)
+	lookupEmail := user.Email
+	if user.IsSimulatingTargetIdentity() && user.Simulation.SimulatedUser != "" {
+		lookupEmail = user.Simulation.SimulatedUser
+	}
+	parentID, _, err := s.Store.GetParentInfoByIdentifierEmail(ctx, lookupEmail)
 	if err != nil {
 		return nil, err
 	}

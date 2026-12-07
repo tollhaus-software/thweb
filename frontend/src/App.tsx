@@ -6,7 +6,7 @@ import './App.css';
 
 import { DataTable } from './components/Table/DataTable';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal, ListChecks, Download } from 'lucide-react';
+import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, AlertTriangle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal, ListChecks, Download } from 'lucide-react';
 import {
   downloadContactsVCard,
   getContactDisplayName,
@@ -6756,48 +6756,24 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             </div>
           </div>
 
-          {user?.simulation?.active && (
-            <div className="simulation-header-banner" data-testid="simulation-banner">
-              <div className="simulation-banner-info">
-                <Eye size={16} className="simulation-icon" />
-                <span className="simulation-label">{t('simulationActive')}:</span>
-                {user.simulation.mode === 'user' && user.simulation.simulated_user && (
-                  <span
-                    className="simulation-target"
-                    data-testid="simulation-target"
-                    title={user.simulation.simulated_user}
-                  >
-                    {user.simulation.simulated_user}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="simulation-roles-btn"
-                  data-testid="view-simulated-roles-btn"
-                  onClick={() => setViewRolesModalOpen(true)}
-                  title={t('simulatedRolesAndPermissionsTitle')}
-                >
-                  {t('viewSimulatedRolesAndPermissions')}
-                </button>
-              </div>
-              <div className="simulation-banner-actions">
-                <button
-                  type="button"
-                  className="simulation-leave-button"
-                  data-testid="leave-simulation-button"
-                  onClick={leaveSimulation}
-                  title={t('leaveSimulation')}
-                >
-                  {t('leaveSimulation')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div className="user-info" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {user?.simulation?.active && (
+              <button
+                type="button"
+                className="simulation-alert-btn"
+                data-testid="simulation-status-indicator"
+                onClick={() => setViewRolesModalOpen(true)}
+                title={t('simulationActive')}
+                aria-label={t('simulationActive')}
+              >
+                <AlertTriangle size={18} className="simulation-user-alert-icon" />
+              </button>
+            )}
             <span className="header-user-email desktop-only" title={user?.email}>{user?.email}</span>
             <HeaderOverflowMenu
               userEmail={user?.email}
+              simulation={user?.simulation}
+              onOpenSimulationStatus={() => setViewRolesModalOpen(true)}
               canSelfService={canSelfService}
               onOpenSelfService={() => openSelfService()}
               canSimulate={canSimulate}
@@ -9033,6 +9009,10 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           onClose={() => setViewRolesModalOpen(false)}
           simulation={user?.simulation}
           effectivePermissions={user?.effective_permissions}
+          onLeaveSimulation={async () => {
+            await leaveSimulation();
+            setViewRolesModalOpen(false);
+          }}
         />
 
         {/* Feedback Modal from Header Overflow Menu or Diagnostic Prompts */}

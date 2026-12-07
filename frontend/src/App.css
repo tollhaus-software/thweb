@@ -2924,6 +2924,100 @@ tr.family-group-row td {
    Permissions Simulator Styles
    ========================================================================== */
 
+.simulation-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem;
+  border-radius: 6px;
+  border: 1px solid #f59e0b;
+  background-color: #fffbeb;
+  cursor: pointer;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.simulation-alert-btn:hover,
+.simulation-alert-btn:focus-visible {
+  background-color: #fef3c7;
+  border-color: #d97706;
+}
+
+.simulation-user-alert-icon {
+  color: #b45309;
+  fill: #facc15;
+  flex-shrink: 0;
+}
+
+.overflow-user-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.overflow-simulation-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.35rem;
+  margin-left: -0.35rem;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #b45309;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.overflow-simulation-status-btn:hover,
+.overflow-simulation-status-btn:focus-visible {
+  background-color: rgba(245, 158, 11, 0.18);
+  text-decoration: underline;
+}
+
+.simulated-mode-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.simulation-modal-leave-btn {
+  margin-right: auto;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .overflow-simulation-status-btn {
+    color: #fbbf24;
+  }
+  :root:not([data-theme="light"]) .simulation-alert-btn {
+    background-color: rgba(245, 158, 11, 0.18);
+    border-color: #d97706;
+  }
+  :root:not([data-theme="light"]) .simulation-alert-btn:hover,
+  :root:not([data-theme="light"]) .simulation-alert-btn:focus-visible {
+    background-color: rgba(245, 158, 11, 0.3);
+  }
+}
+:root[data-theme="dark"] .overflow-simulation-status-btn {
+  color: #fbbf24;
+}
+:root[data-theme="dark"] .simulation-alert-btn {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: #d97706;
+}
+:root[data-theme="dark"] .simulation-alert-btn:hover,
+:root[data-theme="dark"] .simulation-alert-btn:focus-visible {
+  background-color: rgba(245, 158, 11, 0.3);
+}
+
 .simulation-header-banner {
   display: flex;
   align-items: center;
@@ -2971,6 +3065,28 @@ tr.family-group-row td {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.simulation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.simulation-badge-readonly {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.simulation-badge-identity {
+  background-color: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
 }
 
 .simulation-roles-btn {
@@ -3196,6 +3312,74 @@ tr.family-group-row td {
   flex-shrink: 0;
   margin-top: 2px;
   color: #3b82f6;
+}
+
+.simulator-notice-readonly {
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.simulator-notice-readonly .simulator-notice-icon {
+  color: #d97706;
+}
+
+.simulator-identity-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.simulator-identity-option {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--bg-surface);
+  cursor: pointer;
+  margin-bottom: 0 !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.simulator-identity-option:hover {
+  background-color: var(--bg-subtle);
+}
+
+.simulator-identity-option.checked {
+  border-color: var(--primary);
+  background-color: rgba(59, 130, 246, 0.08);
+}
+
+.simulator-identity-option input[type='radio'] {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+}
+
+.simulator-identity-option-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.simulator-identity-option-title {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--text-h);
+}
+
+.simulator-identity-option-desc {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.simulated-access-readonly {
+  border-color: #fca5a5;
+  background-color: #fef2f2;
+  color: #991b1b;
 }
 
 .simulator-error-banner {

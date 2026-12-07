@@ -144,7 +144,7 @@ func (s *Server) HandleGetMyUpcomingEvents(w http.ResponseWriter, r *http.Reques
 		targetDate = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
 	}
 
-	if user.IsKiosk || s.Store == nil || (user.Simulation != nil && user.Simulation.Active && user.Simulation.Mode == "custom") {
+	if user.IsKiosk || s.Store == nil {
 		jsonResponse(w, models.MyUpcomingEventsResponse{Events: []models.UpcomingEvent{}})
 		return
 	}
@@ -391,6 +391,13 @@ func (s *Server) HandleStartSimulation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	identityMode, idErr := models.NormalizeSimulationIdentityMode(req.Mode, req.IdentityMode)
+	if idErr != nil {
+		http.Error(w, idErr.Error(), http.StatusBadRequest)
+		return
+	}
+	req.IdentityMode = identityMode
+
 	if req.Mode == "user" {
 		req.UserEmail = models.CanonicalEmail(req.UserEmail)
 		if req.UserEmail == "" {
@@ -424,11 +431,13 @@ func (s *Server) HandleStartSimulation(w http.ResponseWriter, r *http.Request) {
 	intersected := models.IntersectPermissions(actualUser.EffectivePermissions, simUser.EffectivePermissions)
 
 	jsonResponse(w, map[string]interface{}{
-		"status":                 "ok",
-		"simulation":             req,
-		"simulated_roles":        simUser.Roles,
-		"simulated_permissions":  simUser.EffectivePermissions,
-		"effective_permissions":  intersected,
+		"status":                "ok",
+		"simulation":            req,
+		"identity_mode":         identityMode,
+		"read_only":             identityMode == models.SimulationIdentityTarget,
+		"simulated_roles":       simUser.Roles,
+		"simulated_permissions": simUser.EffectivePermissions,
+		"effective_permissions": intersected,
 	})
 }
 
