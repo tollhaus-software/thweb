@@ -5886,27 +5886,18 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         label: string;
         contactEmail?: string;
         matchesParent: (p: OverviewParent) => boolean;
-      }[] = [
-        ...sortedJobs.map((job) => ({
-          id: `overview-job-${job.id}`,
-          key: job.id,
-          label: job.name,
-          contactEmail: job.contact_email || undefined,
-          matchesParent: (p: OverviewParent) =>
-            (p.jobs || []).some(
-              (j: any) =>
-                (j.id && j.id === job.id) ||
-                (j.name || '').trim().toLowerCase() === job.name.toLowerCase()
-            ),
-        })),
-        {
-          id: 'overview-job-none',
-          key: 'none',
-          label: t('overviewJobNone') || 'Aktuell kein Tollhaus Job',
-          matchesParent: (p: OverviewParent) =>
-            !(p.jobs || []).some((j: any) => (j.name || '').trim().length > 0),
-        },
-      ];
+      }[] = sortedJobs.map((job) => ({
+        id: `overview-job-${job.id}`,
+        key: job.id,
+        label: job.name,
+        contactEmail: job.contact_email || undefined,
+        matchesParent: (p: OverviewParent) =>
+          (p.jobs || []).some(
+            (j: any) =>
+              (j.id && j.id === job.id) ||
+              (j.name || '').trim().toLowerCase() === job.name.toLowerCase()
+          ),
+      }));
 
       const sectionsData = sections.map((section) => {
         const bucketLabelMatches = query

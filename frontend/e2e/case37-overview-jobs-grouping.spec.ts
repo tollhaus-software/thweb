@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming', () => {
-  test('verifies "Familien", "Gruppen", "Jobs" buttons, jobs grouping, multi-job assignment, and "Aktuell kein Tollhaus Job" section', async ({
+  test('verifies "Familien", "Gruppen", "Jobs" buttons, jobs grouping, multi-job assignment, and omitting parents without jobs', async ({
     request,
     page,
   }) => {
@@ -182,7 +182,7 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     // =========================================================================
     // Group header blocks in overview
     const groupHeaderRows = page.locator('tr.family-group-row');
-    await expect(groupHeaderRows).toHaveCount(3);
+    await expect(groupHeaderRows).toHaveCount(2);
 
     // Section 1: "Garten" (alphabetical order) - has no contact_email
     await expect(groupHeaderRows.nth(0)).toContainText('Garten');
@@ -193,9 +193,8 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(hygieneEmailLink).toBeVisible();
     await expect(hygieneEmailLink).toHaveText('hygiene@tollhaus.de');
     await expect(hygieneEmailLink).toHaveAttribute('href', 'mailto:hygiene@tollhaus.de');
-    // Section 3: "Aktuell kein Tollhaus Job" (MUST be placed after the job sections!)
-    await expect(groupHeaderRows.nth(2)).toContainText('Aktuell kein Tollhaus Job');
-    await expect(groupHeaderRows.nth(2).locator('.job-header-email')).toHaveCount(0);
+    // "Aktuell kein Tollhaus Job" section must NOT be rendered
+    await expect(page.locator('tr.family-group-row', { hasText: 'Aktuell kein Tollhaus Job' })).toHaveCount(0);
 
     // =========================================================================
     // Part 4: Verify Content in Each Section (Only Parents, No Children)
@@ -218,11 +217,11 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     // Hans only has Garten, so he appears once (count = 1)
     await expect(hansGartenRow).toHaveCount(1);
 
-    // Parents without jobs (Bernd and Clara Becker) appear only in "Aktuell kein Tollhaus Job"
+    // Parents without jobs (Bernd and Clara Becker) are omitted completely
     const berndRow = page.locator('tr.overview-parent-row', { hasText: 'Bernd Becker' });
     const claraRow = page.locator('tr.overview-parent-row', { hasText: 'Clara Becker' });
-    await expect(berndRow).toHaveCount(1);
-    await expect(claraRow).toHaveCount(1);
+    await expect(berndRow).toHaveCount(0);
+    await expect(claraRow).toHaveCount(0);
 
     // =========================================================================
     // Part 5: Search and Filtering
@@ -238,17 +237,15 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(page.locator('tr.overview-parent-row', { hasText: 'Anna Schmidt' })).toHaveCount(1);
     await expect(page.locator('tr.overview-parent-row', { hasText: 'Hans Schmidt' })).toHaveCount(0);
 
-    // Search for a person in "Aktuell kein Tollhaus Job"
+    // Search for a parent without a job yields no sections and no rows
     await searchInput.fill('Bernd');
-    await expect(page.locator('tr.family-group-row', { hasText: 'Aktuell kein Tollhaus Job' })).toBeVisible();
-    await expect(page.locator('tr.family-group-row', { hasText: 'Garten' })).toHaveCount(0);
-    await expect(page.locator('tr.family-group-row', { hasText: 'Hygiene' })).toHaveCount(0);
-    await expect(page.locator('tr.overview-parent-row', { hasText: 'Bernd Becker' })).toHaveCount(1);
+    await expect(page.locator('tr.family-group-row')).toHaveCount(0);
+    await expect(page.locator('tr.overview-parent-row', { hasText: 'Bernd Becker' })).toHaveCount(0);
     await expect(page.locator('tr.overview-parent-row', { hasText: 'Anna Schmidt' })).toHaveCount(0);
 
     // Clear search
     await searchInput.fill('');
-    await expect(page.locator('tr.family-group-row')).toHaveCount(3);
+    await expect(page.locator('tr.family-group-row')).toHaveCount(2);
 
     // =========================================================================
     // Part 6: Responsive Mobile Card Layout
@@ -259,10 +256,12 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(jobsBtn).toBeVisible();
     await expect(jobsBtn).toHaveAttribute('aria-pressed', 'true');
 
-    // All 3 section headers are visible on mobile
+    // Only job section headers are visible on mobile (parents without jobs remain omitted)
     await expect(page.locator('tr.family-group-row', { hasText: 'Garten' })).toBeVisible();
     await expect(page.locator('tr.family-group-row', { hasText: 'Hygiene' })).toBeVisible();
-    await expect(page.locator('tr.family-group-row', { hasText: 'Aktuell kein Tollhaus Job' })).toBeVisible();
+    await expect(page.locator('tr.family-group-row', { hasText: 'Aktuell kein Tollhaus Job' })).toHaveCount(0);
+    await expect(page.locator('tr.overview-parent-row', { hasText: 'Bernd Becker' })).toHaveCount(0);
+    await expect(page.locator('tr.overview-parent-row', { hasText: 'Clara Becker' })).toHaveCount(0);
 
     // Verify parents are rendered as cards
     const mobileAnnaCard = page.locator('tr.overview-parent-row', { hasText: 'Anna Schmidt' }).first();

@@ -442,18 +442,21 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     // 5. Resize to desktop viewport (> 768px)
     await page.setViewportSize({ width: 1200, height: 800 });
 
-    // On desktop in "Nach Gruppe": parent rows are visible as table rows, and child names are bold
+    // Wait for both CSS media query and React's useIsMobile() state to finish switching to desktop layout
     const desktopMiaGroupRow = page.locator('tr.overview-child-row', { hasText: 'Mia Schmidt' });
     await expect(desktopMiaGroupRow).toBeVisible();
-    const miaGroupWeight = await desktopMiaGroupRow.locator('.overview-person-name').evaluate((el) => parseInt(getComputedStyle(el).fontWeight, 10));
-    expect(miaGroupWeight).toBeGreaterThanOrEqual(700);
+    await expect(desktopMiaGroupRow.locator('.overview-child-group-badge')).toHaveCount(0);
 
     const desktopHansRow = page.locator('tr.overview-parent-row', { hasText: 'Hans Schmidt' });
     await expect(desktopHansRow).toBeVisible();
+    await expect(desktopHansRow).toHaveCSS('display', 'table-row');
+
+    // On desktop in "Nach Gruppe": parent rows are visible as table rows, and child names are bold
+    const miaGroupWeight = await desktopMiaGroupRow.locator('.overview-person-name').evaluate((el) => parseInt(getComputedStyle(el).fontWeight, 10));
+    expect(miaGroupWeight).toBeGreaterThanOrEqual(700);
+
     const hansGroupWeight = await desktopHansRow.locator('.overview-person-name').evaluate((el) => parseInt(getComputedStyle(el).fontWeight, 10));
     expect(miaGroupWeight).toBeGreaterThan(hansGroupWeight);
-    const desktopHansDisplay = await desktopHansRow.evaluate((el) => getComputedStyle(el).display);
-    expect(desktopHansDisplay).toBe('table-row');
 
     const dtNameBox = await desktopHansRow.locator('td').nth(0).boundingBox();
     const dtPhoneBox = await desktopHansRow.locator('td').nth(1).boundingBox();

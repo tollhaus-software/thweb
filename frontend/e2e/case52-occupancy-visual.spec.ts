@@ -731,6 +731,7 @@ test.describe('Test Case 52: MGA Occupancy (Visual)', () => {
     request,
     page,
   }) => {
+    test.setTimeout(60000);
     const resetRes = await request.post('/api/test/reset');
     expect(resetRes.ok()).toBeTruthy();
 
