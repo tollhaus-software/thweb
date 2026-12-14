@@ -215,33 +215,33 @@ test.describe('Test Case 40: Allergies & Dietary Preferences (Vegetarisch / Vega
     await expect(embeddedPage).toBeVisible();
 
     // Verify bottom navigation bar buttons:
-    // - Home button is icon-only and active initially
+    // - Heute button has icon + "Heute" label and is active initially
     const homeBtn = embeddedPage.locator('.kiosk-nav-home-btn');
     await expect(homeBtn).toBeVisible();
     await expect(homeBtn).toHaveClass(/active/);
-    await expect(homeBtn.locator('span')).toHaveCount(0);
+    await expect(homeBtn.locator('.kiosk-nav-label')).toHaveText('Heute');
 
     // - TODOs button displays TODOs (done/total)
     const todosBtn = embeddedPage.locator('[data-testid="kiosk-todos-btn"]');
     await expect(todosBtn).toBeVisible();
-    await expect(todosBtn.locator('span')).toHaveText(/TODOs \(\d+\/\d+\)/);
+    await expect(todosBtn.locator('.kiosk-nav-label')).toHaveText(/TODOs \(\d+\/\d+\)/);
 
-    // - Anleitungen button is icon-only
+    // - Anleitungen button has icon + "Anleitungen" label
     const infoPagesBtn = embeddedPage.locator('[data-testid="kiosk-info-pages-btn"]');
     await expect(infoPagesBtn).toBeVisible();
-    await expect(infoPagesBtn.locator('span')).toHaveCount(0);
+    await expect(infoPagesBtn.locator('.kiosk-nav-label')).toHaveText('Anleitungen');
 
     // - Feedback button in top bar displays icon + "Feedback" text
     const feedbackBtn = embeddedPage.locator('[data-testid="kiosk-feedback-btn"]');
     await expect(feedbackBtn).toBeVisible();
     await expect(feedbackBtn.locator('span')).toHaveText('Feedback');
 
-    // - Allergien/Ernährung button has icon AND text
-    const allergiesBtn = embeddedPage.locator('.kiosk-nav-btn', { hasText: 'Allergien/Ernährung' });
+    // - Allergien button has icon AND text "Allergien"
+    const allergiesBtn = embeddedPage.locator('.kiosk-nav-btn', { hasText: 'Allergien' });
     await expect(allergiesBtn).toBeVisible();
-    await expect(allergiesBtn.locator('span')).toHaveText('Allergien/Ernährung');
+    await expect(allergiesBtn.locator('.kiosk-nav-label')).toHaveText('Allergien');
 
-    // 10. Switch to Allergien/Ernährung tab in bottom nav
+    // 10. Switch to Allergien tab in bottom nav -> Gruppen-Übersicht sub-tab
     await allergiesBtn.click();
     await expect(allergiesBtn).toHaveClass(/active/);
     await expect(homeBtn).not.toHaveClass(/active/);
@@ -249,6 +249,8 @@ test.describe('Test Case 40: Allergies & Dietary Preferences (Vegetarisch / Vega
     const allergiesSection = embeddedPage.locator('[data-testid="kiosk-allergies-section"]');
     await expect(allergiesSection).toBeVisible();
     await expect(embeddedPage.locator('.kiosk-header-date')).toBeVisible();
+
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
 
     // 11. Verify Group 1 (Kleine Gruppe) shows Vegan (2) and Milch/Laktose (1)
     const allergiesView = allergiesSection.locator('.kiosk-allergies-view');

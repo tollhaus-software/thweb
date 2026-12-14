@@ -310,42 +310,71 @@ test.describe('Test Case 27: Allergen & Allergy Matching (MealAllergens Tab & Al
 
     await navigateDashboardByOffset(diffFromRealToday);
 
-    // Toggle to Allergies view
+    // Toggle to Allergies view -> Gruppen-Übersicht sub-tab
     const toggleAllergiesBtn = embeddedPage.locator('.kiosk-nav-btn', { hasText: 'Allergien' });
     await expect(toggleAllergiesBtn).toBeVisible();
     await toggleAllergiesBtn.click();
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
 
     const allergiesView = embeddedPage.locator('.kiosk-allergies-view');
     await expect(allergiesView).toBeVisible();
 
-    // 7. Verify Group 1 (Kleine Gruppe) shows the meal component warnings:
-    // - Card header warning is NOT shown (warning is only shown once on the connected allergy pill)
-    await expect(page.getByTestId('group-card-warning-1')).toHaveCount(0);
+    // 7. Verify Group 1 (Kleine Gruppe) shows red header + exclamation icon & orange warning banner;
+    // Group 2 (no matching allergen) has neutral header without exclamation icon
+    const expectedPrefix = diffFromRealToday === 0 ? 'Heute:' : 'An diesem Tag:';
+    const group1Header = page.getByTestId('group-card-header-1');
+    await expect(group1Header).toHaveAttribute('data-has-match', 'true');
+    await expect(group1Header.locator('.kiosk-card-header-icon')).toBeVisible();
+    await expect(group1Header).toHaveCSS('color', 'rgb(225, 29, 72)');
 
-    // - Next to "Milch/Laktose" badge, warning shows "Suppe" connected to the badge
-    const laktoseWrapper = page.locator('.kiosk-allergy-item-wrapper.has-warning').first();
-    await expect(laktoseWrapper).toBeVisible();
+    const group2Header = page.getByTestId('group-card-header-2');
+    await expect(group2Header).toHaveAttribute('data-has-match', 'false');
+    await expect(group2Header.locator('.kiosk-card-header-icon')).toHaveCount(0);
 
-    const group1LaktoseWarning = page.getByTestId('group-allergy-warning-1-0');
-    await expect(group1LaktoseWarning).toBeVisible();
-    await expect(group1LaktoseWarning).toContainText('Suppe');
-    // Dark font color in light mode:
-    await expect(group1LaktoseWarning).toHaveCSS('color', 'rgb(69, 26, 3)');
+    const group1Warning = page.getByTestId('group-card-warning-1');
+    await expect(group1Warning).toBeVisible();
+    await expect(group1Warning).toContainText(`${expectedPrefix} Milch/Laktose, Tomaten in Suppe`);
+    await expect(page.locator('.kiosk-allergy-match-warning')).toHaveCount(0);
 
-    // - Next to "Tomaten" badge, warning shows "Suppe"
-    const group1TomatenWarning = page.getByTestId('group-allergy-warning-1-1');
-    await expect(group1TomatenWarning).toBeVisible();
-    await expect(group1TomatenWarning).toContainText('Suppe');
+    // 8. Verify Mitarbeitende shows red header + exclamation icon & orange warning banner under its header
+    const empHeader = page.getByTestId('employee-card-header');
+    await expect(empHeader).toHaveAttribute('data-has-match', 'true');
+    await expect(empHeader.locator('.kiosk-card-header-icon')).toBeVisible();
+    const empWarning = page.getByTestId('employee-card-warning');
+    await expect(empWarning).toBeVisible();
+    await expect(empWarning).toContainText(`${expectedPrefix} Erdnüsse in Dessert`);
 
-    // 8. Verify Mitarbeitende shows the meal component warning:
-    // - Card header warning is NOT shown
-    await expect(page.getByTestId('employee-card-warning')).toHaveCount(0);
+    // Also verify Allergene / Komponenten tab shows allergen-only pills + affected groups below
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-components').click();
+    const affectedSection = embeddedPage.getByTestId('kiosk-affected-groups-section');
+    await expect(affectedSection).toBeVisible();
+    await expect(affectedSection.getByTestId('affected-group-row-group-1')).toContainText('Kleine Gruppe');
+    await expect(affectedSection.getByTestId('affected-group-allergen-group-1-laktose')).toContainText('Milch/Laktose');
+    await expect(affectedSection.getByTestId('affected-group-row-employees')).toContainText('Mitarbeitende');
+    await expect(affectedSection.getByTestId('affected-group-allergen-employees-erdnuesse')).toContainText('Erdnüsse');
+    await expect(embeddedPage.locator('[data-testid^="allergen-match-warning-"]')).toHaveCount(0);
 
-    // - Next to "Erdnüsse" badge, warning shows "Dessert"
-    const empErdnuesseWarning = page.getByTestId('employee-allergy-warning-0');
-    await expect(empErdnuesseWarning).toBeVisible();
-    await expect(empErdnuesseWarning).toContainText('Dessert');
-    await expect(empErdnuesseWarning).toHaveCSS('color', 'rgb(69, 26, 3)');
+    // Test multi-component warning formatting on Gruppen-Übersicht (add a 2nd component with Laktose for Group 1 via API)
+    const addSecondRes = await request.put(`/api/meal-allergens/${todayStr}`, {
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      data: {
+        meal_components: [
+          { name: 'Suppe', allergens: ['laktose', 'Tomaten'] },
+          { name: 'Dessert', allergens: ['erdnuesse'] },
+          { name: 'Pudding', allergens: ['laktose'] },
+        ],
+      },
+    });
+    expect(addSecondRes.ok()).toBeTruthy();
+
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
+    const group1MultiWarning = page.getByTestId('group-card-warning-1');
+    await expect(group1MultiWarning).toBeVisible();
+    await expect(group1MultiWarning).toContainText(expectedPrefix);
+    const multiItems = group1MultiWarning.locator('ul.kiosk-group-match-banner-list li');
+    await expect(multiItems).toHaveCount(2);
+    await expect(multiItems.nth(0)).toHaveText('Milch/Laktose, Tomaten in Suppe');
+    await expect(multiItems.nth(1)).toHaveText('Milch/Laktose in Pudding');
 
     // Switch back to Home view via the bottom navigation bar
     const homeBtn = embeddedPage.getByTestId('kiosk-home-btn');
@@ -409,13 +438,13 @@ test.describe('Test Case 27: Allergen & Allergy Matching (MealAllergens Tab & Al
     await navigateDashboardByOffset(diffFromRealToday - 1);
     await toggleAllergiesBtn.click();
     await expect(toggleAllergiesBtn).toHaveClass(/active/);
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
     await expect(allergiesView).toBeVisible();
 
-    // Verify employee allergy warning abbreviates >16 chars component name
-    const empWarningYesterday = page.getByTestId('employee-allergy-warning-0');
+    // Verify employee allergy warning banner shows full component name under header
+    const empWarningYesterday = page.getByTestId('employee-card-warning');
     await expect(empWarningYesterday).toBeVisible();
-    await expect(empWarningYesterday).toContainText('Käsebrot mit Spe...');
-    await expect(empWarningYesterday).toHaveAttribute('title', 'Käsebrot mit Spezialbelag');
+    await expect(empWarningYesterday).toContainText('Erdnüsse in Käsebrot mit Spezialbelag');
 
     // Switch back to Home tab via bottom navigation bar
     await embeddedPage.getByTestId('kiosk-home-btn').click();

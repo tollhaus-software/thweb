@@ -215,10 +215,11 @@ test.describe('Test Case 26: Allergies Selection, Lebensmittel vs Andere, Icons 
     const embeddedPage = page.locator('.kiosk-tablet-page.embedded');
     await expect(embeddedPage).toBeVisible();
 
-    // Toggle to Allergies view on the dashboard
+    // Toggle to Allergies view on the dashboard -> Gruppen-Übersicht sub-tab
     const toggleAllergiesBtn = embeddedPage.locator('.kiosk-nav-btn', { hasText: 'Allergien' });
     await expect(toggleAllergiesBtn).toBeVisible();
     await toggleAllergiesBtn.click();
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
 
     const allergiesView = embeddedPage.locator('.kiosk-allergies-view');
     await expect(allergiesView).toBeVisible();
@@ -315,6 +316,7 @@ test.describe('Test Case 26: Allergies Selection, Lebensmittel vs Andere, Icons 
     const dbToggleBtn = page.locator('.kiosk-tablet-page.embedded .kiosk-nav-btn', { hasText: 'Allergien' });
     await expect(dbToggleBtn).toBeVisible();
     await dbToggleBtn.click();
+    await page.getByTestId('kiosk-allergies-subtab-groups').click();
 
     const empSection = page.locator('.kiosk-card-allergies-employees');
     await expect(empSection).toBeVisible();

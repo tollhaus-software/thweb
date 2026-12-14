@@ -1121,6 +1121,120 @@ export function findMatchingComponentsForAllergy(
 }
 
 /**
+ * Given a list of meal components and an allergies context (groups & employees),
+ * returns each affected group (and/or 'Mitarbeitende') along with the deduplicated
+ * matching meal allergens for that group.
+ */
+export interface AffectedGroupAllergens {
+  groupKey: string;
+  groupName: string;
+  allergens: string[];
+}
+
+export function findAffectedGroupsForMealComponents(
+  mealComponents: MealAllergenComponent[] = [],
+  context?: AllergiesMatchContext | null,
+  employeeLabel: string = 'Mitarbeitende'
+): AffectedGroupAllergens[] {
+  if (!context || !mealComponents || mealComponents.length === 0) return [];
+
+  const distinctMealAllergens: string[] = [];
+  const seenAllergens = new Set<string>();
+  for (const comp of mealComponents) {
+    for (const raw of comp.allergens || []) {
+      const trimmed = (raw || '').trim();
+      if (trimmed && !seenAllergens.has(trimmed.toLowerCase())) {
+        seenAllergens.add(trimmed.toLowerCase());
+        distinctMealAllergens.push(trimmed);
+      }
+    }
+  }
+  if (distinctMealAllergens.length === 0) return [];
+
+  const result: AffectedGroupAllergens[] = [];
+
+  for (const grp of context.groups || []) {
+    const groupAllergies = (grp.allergies || []).filter((a) => !isDietPreference(a));
+    if (groupAllergies.length === 0) continue;
+    const matched = distinctMealAllergens.filter((mealAllergen) =>
+      groupAllergies.some((a) => allergensMatch(a, mealAllergen))
+    );
+    if (matched.length > 0) {
+      result.push({
+        groupKey: `group-${grp.group_id}`,
+        groupName: grp.group_name || `Gruppe ${grp.group_id}`,
+        allergens: matched,
+      });
+    }
+  }
+
+  const empAllergies = (context.employees || []).filter((a) => !isDietPreference(a));
+  if (empAllergies.length > 0) {
+    const matched = distinctMealAllergens.filter((mealAllergen) =>
+      empAllergies.some((a) => allergensMatch(a, mealAllergen))
+    );
+    if (matched.length > 0) {
+      result.push({
+        groupKey: 'employees',
+        groupName: employeeLabel,
+        allergens: matched,
+      });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Given a group's known food allergies and the day's meal components,
+ * returns each affected meal component along with the deduplicated display labels
+ * of matching allergens in that component.
+ */
+export interface GroupComponentAllergenMatch {
+  componentName: string;
+  allergens: string[];
+}
+
+export function findComponentMatchesForAllergies(
+  foodAllergies: string[] = [],
+  mealComponents?: MealAllergenComponent[] | null
+): GroupComponentAllergenMatch[] {
+  if (!mealComponents || mealComponents.length === 0 || !foodAllergies || foodAllergies.length === 0) {
+    return [];
+  }
+
+  const matches: GroupComponentAllergenMatch[] = [];
+
+  for (const comp of mealComponents) {
+    const compAllergens = comp.allergens || [];
+    if (compAllergens.length === 0) continue;
+
+    const matchedLabels: string[] = [];
+    const seenLabels = new Set<string>();
+    for (const compAllergen of compAllergens) {
+      const matchedAllergy = foodAllergies.find((allergy) => allergensMatch(allergy, compAllergen));
+      if (matchedAllergy) {
+        const label = getAllergenDisplayLabel(matchedAllergy);
+        const normLabel = label.toLowerCase();
+        if (!seenLabels.has(normLabel)) {
+          seenLabels.add(normLabel);
+          matchedLabels.push(label);
+        }
+      }
+    }
+
+    if (matchedLabels.length > 0) {
+      matches.push({
+        componentName: comp.name?.trim() || 'Komponente',
+        allergens: matchedLabels,
+      });
+    }
+  }
+
+  return matches;
+}
+
+/**
  * Abbreviates a meal component name to maxLetters (default 16) if it's longer than that.
  */
 export function abbreviateComponentName(name: string, maxLetters = 16): string {

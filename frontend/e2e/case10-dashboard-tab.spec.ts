@@ -223,53 +223,86 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.reload();
     await page.waitForLoadState('networkidle');
 
-    // 6. Verify that the official meal plan card contains the meal allergens section under it
+    // 6. Verify that the official meal plan card contains the yellowish "Allergene heute" summary box with only unique allergens & "Details >" button
     const mealCard = embeddedPage.locator('.kiosk-card-meal');
     await expect(mealCard).toBeVisible();
     await expect(mealCard.locator('.kiosk-meal-lines')).toBeVisible();
 
-    const allergensSection = mealCard.locator('[data-testid="kiosk-meal-allergens-section"]');
+    const summaryBox = mealCard.getByTestId('kiosk-allergens-summary-box');
+    await expect(summaryBox).toBeVisible();
+    await expect(summaryBox.getByTestId('kiosk-allergens-summary-title')).toHaveText('Allergene heute');
+    // Unique allergens for the day appear as badges without component names
+    await expect(summaryBox.getByTestId('kiosk-summary-allergen-pill-0-sellerie')).toContainText('Sellerie');
+    await expect(summaryBox.getByTestId('kiosk-summary-allergen-pill-0-laktose')).toContainText('Milch/Laktose');
+    await expect(summaryBox.getByTestId('kiosk-summary-allergen-pill-0-gluten')).toContainText('Glutenhaltiges Getreide');
+    await expect(summaryBox.locator('[data-testid="kiosk-allergen-comp-0"]')).toHaveCount(0);
+
+    // Click anywhere on the yellowish summary box (not just "Details >") to open Allergien -> Allergene / Komponenten
+    const detailsBtn = summaryBox.getByTestId('kiosk-allergens-details-btn');
+    await expect(detailsBtn).toBeVisible();
+    await expect(detailsBtn).toContainText('Details');
+    const detailsBorderStyle = await detailsBtn.evaluate((el) => window.getComputedStyle(el).borderStyle);
+    expect(detailsBorderStyle).toBe('none');
+    await summaryBox.getByTestId('kiosk-allergens-summary-title').click();
+
+    // Verify we landed on Allergien page, first tab "Allergene / Komponenten"
+    await expect(embeddedPage.getByTestId('kiosk-allergies-subtab-components')).toHaveClass(/active/);
+    await expect(embeddedPage.getByTestId('kiosk-allergies-subtab-components')).toHaveText('Allergene / Komponenten');
+    await expect(embeddedPage.getByTestId('kiosk-allergies-subtab-groups')).toHaveText('Gruppen-Übersicht');
+
+    const allergensSection = embeddedPage.locator('[data-testid="kiosk-meal-allergens-section"]');
     await expect(allergensSection).toBeVisible();
+    const inlineEditor = allergensSection.getByTestId('meal-allergens-editor');
+    await expect(inlineEditor).toHaveAttribute('data-loaded', 'true');
+    await expect(inlineEditor).toHaveAttribute('data-editing', 'false');
+    await expect(allergensSection.locator('.meal-allergens-dashboard-header')).toContainText('Komponenten und Allergene:');
 
-    // Verify allergens header
-    const allergensHeader = allergensSection.locator('.kiosk-meal-allergens-header');
-    await expect(allergensHeader).toContainText('Komponenten und Allergene:');
-
-    // Verify edit icon is visible on today
-    const editBtn = allergensHeader.locator('[data-testid="kiosk-edit-meal-allergens-btn"]');
+    // In read-only view mode: Bearbeiten button & subtle Status at bottom are visible, edit buttons & cooks are hidden
+    const editBtn = allergensSection.locator('[data-testid="kiosk-edit-meal-allergens-btn"]');
     await expect(editBtn).toBeVisible();
+    await expect(allergensSection.getByTestId('allergens-editor-status')).toBeVisible();
+    await expect(allergensSection.getByTestId('add-meal-component-btn')).toHaveCount(0);
+    await expect(allergensSection.getByTestId('edit-meal-component-name-btn-0')).toHaveCount(0);
+    await expect(allergensSection.getByTestId('meal-allergens-cooks-section')).toHaveCount(0);
+    await expect(allergensSection.getByTestId('finalize-allergens-btn')).toHaveCount(0);
 
-    // Verify component 0: Kürbissuppe with Sellerie and Milch/Laktose, with allergens directly behind component name (flex-direction: row)
-    const comp0 = allergensSection.locator('[data-testid="kiosk-allergen-comp-0"]');
+    // Verify component 0: Kürbissuppe with Sellerie and Milch/Laktose
+    const comp0 = allergensSection.locator('[data-testid="meal-component-card-0"]');
     await expect(comp0).toBeVisible();
-    const comp0FlexDir = await comp0.evaluate((el) => window.getComputedStyle(el).flexDirection);
-    expect(comp0FlexDir).toBe('row');
-    await expect(comp0.locator('.kiosk-allergen-comp-name')).toHaveText('Kürbissuppe');
-    await expect(comp0.locator('[data-testid="kiosk-allergen-pill-0-sellerie"]')).toContainText('Sellerie');
-    await expect(comp0.locator('[data-testid="kiosk-allergen-pill-0-laktose"]')).toContainText('Milch/Laktose');
+    await expect(comp0.getByTestId('meal-component-name-text-0')).toHaveText('Kürbissuppe');
+    await expect(comp0.locator('[data-testid="allergen-pill-0-sellerie"]')).toContainText('Sellerie');
+    await expect(comp0.locator('[data-testid="allergen-pill-0-laktose"]')).toContainText('Milch/Laktose');
 
     // Verify component 1: Vollkornbrot with Glutenhaltiges Getreide
-    const comp1 = allergensSection.locator('[data-testid="kiosk-allergen-comp-1"]');
+    const comp1 = allergensSection.locator('[data-testid="meal-component-card-1"]');
     await expect(comp1).toBeVisible();
-    await expect(comp1.locator('.kiosk-allergen-comp-name')).toHaveText('Vollkornbrot');
-    await expect(comp1.locator('[data-testid="kiosk-allergen-pill-1-gluten"]')).toContainText('Glutenhaltiges Getreide');
+    await expect(comp1.getByTestId('meal-component-name-text-1')).toHaveText('Vollkornbrot');
+    await expect(comp1.locator('[data-testid="allergen-pill-1-gluten"]')).toContainText('Glutenhaltiges Getreide');
 
-    // Verify component 2: Apfelschnitze with Keine
-    const comp2 = allergensSection.locator('[data-testid="kiosk-allergen-comp-2"]');
+    // Verify component 2: Apfelschnitze with Keine Allergien
+    const comp2 = allergensSection.locator('[data-testid="meal-component-card-2"]');
     await expect(comp2).toBeVisible();
-    await expect(comp2.locator('.kiosk-allergen-comp-name')).toHaveText('Apfelschnitze');
-    await expect(comp2.locator('.kiosk-allergen-pill-none')).toHaveText('Keine Allergien');
+    await expect(comp2.getByTestId('meal-component-name-text-2')).toHaveText('Apfelschnitze');
+    await expect(comp2.locator('.meal-allergen-none-text')).toHaveText('Keine Allergien');
 
-    // 7. Verify next day allows editing allergens from dashboard (edit icon visible, but no allergens listed yet)
+    // 7. Return to Home and navigate to next day: summary box title changes to "Allergene" (not "Allergene heute"), and Details -> Allergene / Komponenten allows editing
+    await embeddedPage.getByTestId('kiosk-home-btn').click();
     const nextDayBtn = embeddedPage.locator('.kiosk-header-nav-btn.right');
     await nextDayBtn.click();
     await page.waitForTimeout(400);
 
-    // On the next day (which has no allergens added yet), the edit button is visible so allergens can be edited
-    const nextDayAllergensSection = mealCard.locator('[data-testid="kiosk-meal-allergens-section"]');
+    const nextDaySummaryBox = mealCard.getByTestId('kiosk-allergens-summary-box');
+    await expect(nextDaySummaryBox).toBeVisible();
+    await expect(nextDaySummaryBox.getByTestId('kiosk-allergens-summary-title')).toHaveText('Allergene');
+    await expect(nextDaySummaryBox.getByTestId('kiosk-allergens-summary-empty')).toBeVisible();
+
+    await nextDaySummaryBox.getByTestId('kiosk-allergens-details-btn').click();
+    const nextDayAllergensSection = embeddedPage.locator('[data-testid="kiosk-meal-allergens-section"]');
     await expect(nextDayAllergensSection).toBeVisible();
+    await expect(nextDayAllergensSection.getByTestId('meal-allergens-editor')).toHaveAttribute('data-loaded', 'true');
     await expect(nextDayAllergensSection.locator('[data-testid="kiosk-edit-meal-allergens-btn"]')).toBeVisible();
-    await expect(nextDayAllergensSection.locator('[data-testid="kiosk-meal-allergens-list"]')).toHaveCount(0);
+    await expect(nextDayAllergensSection.locator('[data-testid="meal-component-card-0"]')).toHaveCount(0);
+    await expect(nextDayAllergensSection.getByTestId('kiosk-meal-allergens-empty')).toBeVisible();
   });
 
   test('displays allergy matching warnings on dashboard and allows editing today meal components & allergens with history tracking', async ({
@@ -340,34 +373,48 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(embeddedPage).toBeVisible();
 
     const mealCard = embeddedPage.locator('.kiosk-card-meal');
-    const allergensSection = mealCard.locator('[data-testid="kiosk-meal-allergens-section"]');
+    const summaryBox = mealCard.getByTestId('kiosk-allergens-summary-box');
+    await expect(summaryBox).toBeVisible();
+    await summaryBox.getByTestId('kiosk-allergens-details-btn').click();
+
+    const allergensSection = embeddedPage.locator('[data-testid="kiosk-meal-allergens-section"]');
     await expect(allergensSection).toBeVisible();
-    await expect(allergensSection.locator('.kiosk-meal-allergens-header')).toContainText(
+    const editor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveAttribute('data-loaded', 'true');
+    await expect(editor).toHaveAttribute('data-editing', 'false');
+    await expect(allergensSection.locator('.meal-allergens-dashboard-header')).toContainText(
       'Komponenten und Allergene:'
     );
 
     const editBtn = allergensSection.locator('[data-testid="kiosk-edit-meal-allergens-btn"]');
     await expect(editBtn).toBeVisible();
 
-    // 4. Click edit icon to open MealAllergensEditor inside dashboard
-    const mainHeaderDateBox = await page.locator('.kiosk-header-date').boundingBox();
+    // 4. Click Bearbeiten to enter inline edit mode inside Allergene / Komponenten
     await editBtn.click();
-    const editor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
-    await expect(editor).toBeVisible();
-    await expect(editor).toHaveAttribute('data-loaded', 'true');
+    await expect(editor).toHaveAttribute('data-editing', 'true');
+    await expect(editor.getByTestId('kiosk-finish-edit-meal-allergens-btn')).toBeVisible();
 
-    // Header center date does not jump between main dashboard view and allergens editor view
-    const editorHeaderDateBox = await page.locator('.kiosk-header-date').boundingBox();
-    await expect(page.locator('.kiosk-header-date')).toContainText('Allergene für');
-    if (mainHeaderDateBox && editorHeaderDateBox) {
-      const mainCenter = mainHeaderDateBox.x + mainHeaderDateBox.width / 2;
-      const editorCenter = editorHeaderDateBox.x + editorHeaderDateBox.width / 2;
-      expect(Math.abs(mainCenter - editorCenter)).toBeLessThanOrEqual(2);
-    }
-
-    // Verify "Laut Speiseplan:" is NOT shown when editing from dashboard, and cook label is "Es kocht"
+    // Sub-tabs stay visible during inline edit mode; "Laut Speiseplan:" is NOT shown; cook label is "Es kocht" at the bottom
+    await expect(embeddedPage.getByTestId('kiosk-allergies-subtabs')).toBeVisible();
     await expect(editor.locator('[data-testid="meal-plan-reference-box"]')).toHaveCount(0);
     await expect(editor.locator('.meal-allergens-field-label')).toHaveText('Es kocht');
+
+    // Verify layout order: components list is above "Es kocht", which is above Status, anchored at the bottom of the page
+    const editorBox = await editor.boundingBox();
+    const compListBox = await editor.getByTestId('meal-components-list').boundingBox();
+    const cooksBox = await editor.getByTestId('meal-allergens-cooks-section').boundingBox();
+    const statusBox = await editor.getByTestId('allergens-editor-status').boundingBox();
+    expect(editorBox).not.toBeNull();
+    expect(compListBox).not.toBeNull();
+    expect(cooksBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    if (editorBox && compListBox && cooksBox && statusBox) {
+      expect(compListBox.y + compListBox.height).toBeLessThanOrEqual(cooksBox.y + 4);
+      expect(cooksBox.y + cooksBox.height).toBeLessThanOrEqual(statusBox.y + 4);
+      // Status sits near the bottom of the full-height card (within padding)
+      expect(editorBox.y + editorBox.height - (statusBox.y + statusBox.height)).toBeLessThanOrEqual(32);
+    }
 
     // Verify empty dropzone card is NOT shown
     await expect(editor.locator('[data-testid="components-empty-dropzone"]')).toHaveCount(0);
@@ -376,7 +423,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     const dashboardHistoryBtn = editor.locator('[data-testid="allergens-history-btn"]');
     await expect(dashboardHistoryBtn).toBeVisible();
 
-    // Add a component with Laktose in the editor
+    // Add a component with Laktose in inline edit mode
     await editor.locator('[data-testid="add-meal-component-btn"]').first().click();
     const nameInput = page.getByTestId('meal-component-name-input-0');
     await expect(nameInput).toBeVisible();
@@ -386,9 +433,22 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.getByTestId('popover-done-btn').click();
     await expect(page.locator('.meal-component-popover')).toHaveCount(0);
 
-    // Verify allergy match warning inside the editor
-    await expect(editor.locator('[data-testid="allergen-match-warning-0-laktose"]')).toContainText(
-      'Kleine Gruppe'
+    // Verify edit pencil appears on the component row in edit mode; component row shows allergen-only badge (no inline group warning),
+    // while "HEUTE BETROFFENE GRUPPEN" appears below with Kleine Gruppe + Milch/Laktose badge
+    await expect(editor.getByTestId('edit-meal-component-name-btn-0')).toBeVisible();
+    await expect(editor.getByTestId('allergen-pill-0-laktose')).toContainText('Milch/Laktose');
+    await expect(editor.locator('[data-testid="allergen-match-warning-0-laktose"]')).toHaveCount(0);
+
+    const affectedSection = editor.getByTestId('kiosk-affected-groups-section');
+    await expect(affectedSection).toBeVisible();
+    await expect(affectedSection.locator('.meal-allergens-affected-groups-header')).toContainText(
+      /Heute betroffene Gruppen/i
+    );
+    const affectedRow = affectedSection.getByTestId('affected-group-row-group-1');
+    await expect(affectedRow).toBeVisible();
+    await expect(affectedRow).toContainText('Kleine Gruppe');
+    await expect(affectedRow.getByTestId('affected-group-allergen-group-1-laktose')).toContainText(
+      'Milch/Laktose'
     );
 
     // Open history viewer from dashboard editor
@@ -402,22 +462,43 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await dashboardHistoryModal.getByTestId('close-history-modal-btn').click();
     await expect(dashboardHistoryModal).toHaveCount(0);
 
-    // 5. Verify dashboard day header is shown without < > navigation buttons, and click Back to return to dashboard view
+    // 5. Click Fertig to exit inline edit mode back to clean read-only view
     await expect(page.locator('.kiosk-header-date')).toBeVisible();
     await expect(page.locator('.kiosk-header-nav-btn')).toHaveCount(0);
-    await page.getByTestId('allergens-editor-back-btn').click();
-    await expect(editor).toHaveCount(0);
+    await editor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
+    await expect(editor).toHaveAttribute('data-editing', 'false');
+    await expect(editor.getByTestId('add-meal-component-btn')).toHaveCount(0);
+    await expect(editor.getByTestId('edit-meal-component-name-btn-0')).toHaveCount(0);
+    await expect(editor.getByTestId('meal-allergens-cooks-section')).toHaveCount(0);
 
-    // 6. Verify dashboard now displays the saved component and the matching group warning badge
-    await expect(allergensSection.locator('[data-testid="kiosk-allergen-comp-0"]')).toBeVisible();
+    // 6. Verify Allergene / Komponenten tab displays the saved component (allergen-only badge),
+    // the HEUTE BETROFFENE GRUPPEN section below it, and subtle Status at the bottom
+    await expect(editor.getByTestId('meal-component-card-0')).toBeVisible();
+    await expect(editor.getByTestId('meal-component-name-text-0')).toHaveText('Milchreis');
+    await expect(editor.getByTestId('allergen-pill-0-laktose')).toContainText('Milch/Laktose');
+    await expect(editor.getByTestId('allergen-match-warning-0-laktose')).toHaveCount(0);
+    await expect(editor.getByTestId('affected-group-row-group-1')).toContainText('Kleine Gruppe');
+    await expect(editor.getByTestId('affected-group-allergen-group-1-laktose')).toContainText('Milch/Laktose');
+    await expect(editor.getByTestId('allergens-editor-status')).toBeVisible();
+
+    // Verify Allergien bottom nav button shows the orange alert dot when an allergy matches today's meal
+    await expect(embeddedPage.getByTestId('kiosk-allergies-alert-dot')).toBeVisible();
+
+    // Verify Gruppen-Übersicht shows regular allergy badges + orange warning banner under group header
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
+    const group1Banner = embeddedPage.getByTestId('group-card-warning-1');
+    await expect(group1Banner).toBeVisible();
+    await expect(group1Banner).toContainText('Heute: Milch/Laktose in Milchreis');
+    await expect(embeddedPage.locator('.kiosk-allergy-match-warning')).toHaveCount(0);
+
+    // Also verify the Home yellowish summary box displays the allergen badge with its matching group warning
+    await embeddedPage.getByTestId('kiosk-home-btn').click();
+    const homeSummaryAfter = embeddedPage.getByTestId('kiosk-allergens-summary-box');
+    await expect(homeSummaryAfter.getByTestId('kiosk-summary-allergen-pill-0-laktose')).toContainText(
+      'Milch/Laktose'
+    );
     await expect(
-      allergensSection.locator('[data-testid="kiosk-allergen-comp-0"] .kiosk-allergen-comp-name')
-    ).toHaveText('Milchreis');
-    await expect(
-      allergensSection.locator('[data-testid="kiosk-allergen-pill-0-laktose"]')
-    ).toContainText('Milch/Laktose');
-    await expect(
-      allergensSection.locator('[data-testid="kiosk-allergen-match-warning-0-laktose"]')
+      homeSummaryAfter.getByTestId('kiosk-summary-allergen-match-warning-0-laktose')
     ).toContainText('Kleine Gruppe');
 
     // 7. Verify meal_allergens_history recorded the change for today
@@ -649,11 +730,12 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     // Max one symbol on the uncompleted enter_allergens row (just the pencil SVG)
     await expect(allergenTask.locator('svg')).toHaveCount(1);
 
-    // Clicking anywhere on the "Allergene eintragen" TODO item opens the allergens editor directly!
+    // Clicking anywhere on the "Allergene eintragen" TODO item opens Allergien -> Allergene / Komponenten directly in edit mode!
     await allergenLabel.click();
     const editor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(editor).toBeVisible();
     await expect(editor).toHaveAttribute('data-loaded', 'true');
+    await expect(editor).toHaveAttribute('data-editing', 'true');
 
     // Cook is already matched from meal plan (Küchenchef Anton). Add a component, then finalize
     await editor.locator('[data-testid="add-meal-component-btn"]').first().click();
@@ -663,13 +745,17 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.getByTestId('component-step-next-btn').click();
     await page.getByTestId('popover-done-btn').click();
 
-    // Click finalize in editor - finalizing should close the allergen editor automatically
+    // Click finalize in inline editor - finalizing exits edit mode and shows Status: Finalisiert
     const finalizeBtn = editor.locator('[data-testid="finalize-allergens-btn"]');
     await expect(finalizeBtn).toBeEnabled();
     await finalizeBtn.click();
 
-    // Verify editor is closed automatically and we are back on the TODOs tab
-    await expect(editor).toHaveCount(0);
+    await expect(editor).toHaveAttribute('data-editing', 'false');
+    await expect(editor.getByTestId('allergens-editor-status')).toContainText('Abgeschlossen');
+    await expect(todosBtn).toContainText(`TODOs (2/${totalTasks})`);
+
+    // Switch back to TODOs tab and verify "Allergene eintragen" is now marked done!
+    await todosBtn.click();
     await expect(todosBtn).toHaveClass(/active/);
 
     // 6. Verify "Allergene eintragen" is now marked done on the dashboard and bottom bar counter updated!
@@ -687,13 +773,15 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     const allergenLabelAfter = allergenTaskAfter.locator('.kiosk-todo-label');
     await expect(allergenLabelAfter).toHaveCSS('text-decoration-line', 'line-through');
 
-    // The open button remains displayed, and clicking the completed task row opens the editor
+    // The open button remains displayed, and clicking the completed task row opens inline edit mode
     const openAllergensBtnAfter = allergenTaskAfter.locator('[data-testid="open-allergens-editor-btn"]');
     await expect(openAllergensBtnAfter).toBeVisible();
     await allergenCheckboxAfter.click();
     await expect(editor).toBeVisible();
-    await page.getByTestId('allergens-editor-back-btn').click();
-    await expect(editor).toHaveCount(0);
+    await expect(editor).toHaveAttribute('data-editing', 'true');
+    await editor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
+    await expect(editor).toHaveAttribute('data-editing', 'false');
+    await todosBtn.click();
     await expect(allergenTaskAfter).toHaveAttribute('data-completed', 'true');
 
     // 7. Verify future dates ALLOW editing allergens from dashboard, but restrict "Finalisieren" to today!
@@ -703,9 +791,9 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await nextDayBtn.click();
     await page.waitForTimeout(300);
 
-    // On tomorrow (future date), we are on Home:
-    // - Card 3 pencil edit button IS visible
+    // On tomorrow (future date), opening Allergien -> Allergene / Komponenten shows the edit button
     await expect(homeBtn).toHaveClass(/active/);
+    await embeddedPage.getByTestId('kiosk-allergens-details-btn').click();
     const tomorrowEditPencil = embeddedPage.locator('[data-testid="kiosk-edit-meal-allergens-btn"]');
     await expect(tomorrowEditPencil).toBeVisible();
 
@@ -720,11 +808,12 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(futureOpenBtn).toBeVisible();
     await expect(futureOpenBtn).toBeEnabled();
 
-    // Clicking it on the future date OPENS editor
+    // Clicking it on the future date opens inline edit mode
     await futureOpenBtn.click();
     const tomorrowEditor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(tomorrowEditor).toBeVisible();
     await expect(tomorrowEditor).toHaveAttribute('data-loaded', 'true');
+    await expect(tomorrowEditor).toHaveAttribute('data-editing', 'true');
 
     // Finalize button is disabled for tomorrow (restricted to today in dashboard)
     const tomorrowFinalizeBtn = tomorrowEditor.locator('[data-testid="finalize-allergens-btn"]');
@@ -732,8 +821,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(tomorrowFinalizeBtn).toBeDisabled();
     await expect(tomorrowEditor.locator('[data-testid="checklist-item-today"]')).toBeVisible();
 
-    await page.getByTestId('allergens-editor-back-btn').click();
-    await expect(tomorrowEditor).toHaveCount(0);
+    await tomorrowEditor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
+    await expect(tomorrowEditor).toHaveAttribute('data-editing', 'false');
 
     // 8. Verify past days ALLOW editing allergens from the dashboard (with Finalisieren also restricted to today)!
     // Switch to Home to navigate from tomorrow back to today, then to yesterday
@@ -756,11 +845,12 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(yesterdayOpenBtn).toBeVisible();
     await expect(yesterdayOpenBtn).toBeEnabled();
 
-    // Clicking the open button opens the editor for yesterday
+    // Clicking the open button opens inline edit mode for yesterday
     await yesterdayOpenBtn.click();
     const yesterdayEditor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(yesterdayEditor).toBeVisible();
     await expect(yesterdayEditor).toHaveAttribute('data-loaded', 'true');
+    await expect(yesterdayEditor).toHaveAttribute('data-editing', 'true');
 
     // Finalize is also disabled on past day in the dashboard
     const yesterdayFinalizeBtn = yesterdayEditor.locator('[data-testid="finalize-allergens-btn"]');
@@ -768,8 +858,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(yesterdayFinalizeBtn).toBeDisabled();
     await expect(yesterdayEditor.locator('[data-testid="checklist-item-today"]')).toBeVisible();
 
-    await page.getByTestId('allergens-editor-back-btn').click();
-    await expect(yesterdayEditor).toHaveCount(0);
+    await yesterdayEditor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
+    await expect(yesterdayEditor).toHaveAttribute('data-editing', 'false');
   });
 
   test('displays Allergies view inline between header and footer when selected in bottom navigation', async ({ request, page }) => {
@@ -865,7 +955,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
       expect(sectionBox.y + sectionBox.height).toBeLessThanOrEqual(footerBox.y + 2);
     }
 
-    // Verify group allergies are displayed inside the inline view
+    // Switch to Gruppen-Übersicht sub-tab and verify group allergies are displayed inside the inline view
+    await embeddedPage.getByTestId('kiosk-allergies-subtab-groups').click();
     const allergiesView = allergiesSection.locator('.kiosk-allergies-view');
     await expect(allergiesView).toBeVisible();
     const group1 = allergiesView.locator('.kiosk-card-allergies-group').first();
@@ -1121,7 +1212,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(parentPage.locator('.kiosk-tablet-page.embedded')).toBeVisible();
 
     // Without cooking duty today, Kochansicht is non-editable:
-    // - No edit meal allergens pencil button on Home tab
+    // - No edit meal allergens button on Allergene / Komponenten tab
+    await parentPage.getByTestId('kiosk-allergens-details-btn').click();
     await expect(parentPage.getByTestId('kiosk-edit-meal-allergens-btn')).toHaveCount(0);
 
     // - Switch to TODOs tab: no checkboxes or open-allergens pencil button, items are disabled
@@ -1171,6 +1263,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await parentPage.reload();
     await parentPage.waitForLoadState('networkidle');
     await expect(parentPage.locator('.kiosk-tablet-page.embedded')).toBeVisible();
+    await parentPage.getByTestId('kiosk-allergens-details-btn').click();
     await expect(parentPage.getByTestId('kiosk-edit-meal-allergens-btn')).toBeVisible();
 
     await parentPage.getByTestId('kiosk-todos-btn').click();
@@ -1190,6 +1283,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.goto('/#dashboard');
     await page.waitForLoadState('networkidle');
     await expect(page.locator('.kiosk-tablet-page.embedded')).toBeVisible();
+    await page.getByTestId('kiosk-allergens-details-btn').click();
     await expect(page.getByTestId('kiosk-edit-meal-allergens-btn')).toHaveCount(0);
   });
 

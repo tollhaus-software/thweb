@@ -2394,3 +2394,204 @@
   justify-content: flex-end;
   background: var(--bg-surface);
 }
+
+/* Dashboard inline Allergene / Komponenten layout */
+.meal-allergens-editor.is-dashboard {
+  flex: 1 0 auto;
+  min-height: unset;
+  border-radius: 16px;
+  gap: 0.85rem;
+}
+
+.meal-allergens-dashboard-bottom-group {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.meal-allergens-dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.meal-allergens-dashboard-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #10b981;
+  min-width: 0;
+}
+
+.meal-allergens-dashboard-header-icon {
+  color: #10b981;
+  flex-shrink: 0;
+}
+
+.meal-allergens-editor.is-dashboard .meal-allergens-component-card.is-readonly {
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-subtle, #f8fafc);
+  border-color: var(--border, #e2e8f0);
+}
+
+.meal-allergens-editor.is-dashboard .meal-allergens-add-component-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+/* Dashboard "HEUTE BETROFFENE GRUPPEN" section below components */
+.meal-allergens-affected-groups-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background-color: #fff7ed;
+  border: 1px solid #fdba74;
+  margin-top: 0.25rem;
+}
+
+.meal-allergens-affected-groups-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #c2410c;
+}
+
+.meal-allergens-affected-groups-icon {
+  color: #ea580c;
+  flex-shrink: 0;
+}
+
+.meal-allergens-affected-groups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.meal-allergens-affected-group-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+}
+
+.meal-allergens-affected-group-name {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #431407;
+  min-width: 120px;
+  text-align: left;
+}
+
+.meal-allergens-affected-group-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .meal-allergens-affected-groups-section {
+  background-color: rgba(234, 88, 12, 0.14);
+  border-color: rgba(251, 146, 60, 0.4);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .meal-allergens-affected-groups-header,
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .meal-allergens-affected-groups-icon {
+  color: #fdba74;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .meal-allergens-affected-group-name {
+  color: #ffedd5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .meal-allergens-affected-groups-section {
+    background-color: rgba(234, 88, 12, 0.14);
+    border-color: rgba(251, 146, 60, 0.4);
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .meal-allergens-affected-groups-header,
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .meal-allergens-affected-groups-icon {
+    color: #fdba74;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .meal-allergens-affected-group-name {
+    color: #ffedd5;
+  }
+}
+
+.meal-allergens-dashboard-cook-bottom {
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+
+.meal-allergens-dashboard-bottom-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.meal-allergens-dashboard-bottom-footer .meal-allergens-finalize-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.meal-allergens-dashboard-status-subtle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  opacity: 0.85;
+}
+
+.meal-allergens-dashboard-status-subtle .meal-allergens-editor-plan-subtitle {
+  font-size: 0.84rem;
+  color: var(--text-muted, #64748b);
+}
+
+.meal-allergens-dashboard-status-subtle .meal-allergens-editor-plan-subtitle strong {
+  font-weight: 600;
+  color: var(--text-secondary, #475569);
+}
+
+.kiosk-tablet-page.embedded .meal-allergens-editor.is-dashboard {
+  border-radius: 12px;
+  padding: 0.95rem 1.2rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.kiosk-tablet-page.embedded .meal-allergens-dashboard-header-title {
+  font-size: 0.88rem;
+}
+
+@media (max-width: __MOBILE_BREAKPOINT__) {
+  .kiosk-tablet-page.embedded .meal-allergens-editor.is-dashboard {
+    border-radius: 10px;
+    padding: 0.65rem 0.8rem;
+    gap: 0.65rem;
+  }
+
+  .kiosk-tablet-page.embedded .meal-allergens-dashboard-header-title {
+    font-size: 0.75rem;
+    gap: 0.4rem;
+  }
+
+  .kiosk-tablet-page.embedded .meal-allergens-dashboard-header-icon {
+    width: 15px;
+    height: 15px;
+  }
+}

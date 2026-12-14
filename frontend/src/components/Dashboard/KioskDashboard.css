@@ -384,46 +384,291 @@
   min-width: 0;
 }
 
-/* Meal Component Allergens under official meal plan */
-.kiosk-meal-allergens-section {
-  margin-top: 0.85rem;
-  padding-top: 0.75rem;
-  border-top: 1px dashed #cbd5e1;
+/* Yellowish Allergens Summary Box on Dashboard Home under Meal Plan */
+.kiosk-allergens-summary-box {
+  margin-top: 0.9rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background-color: #fefce8;
+  border: 1px solid #fde047;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.6rem;
+  box-sizing: border-box;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
-:root[data-theme='dark'] .kiosk-meal-allergens-section {
-  border-top-color: #334155;
+.kiosk-allergens-summary-box.clickable {
+  cursor: pointer;
+  user-select: none;
 }
 
-.kiosk-meal-allergens-header {
+.kiosk-allergens-summary-box.clickable:hover {
+  background-color: #fef9c3;
+  border-color: #facc15;
+}
+
+.kiosk-allergens-summary-box.clickable:active {
+  transform: scale(0.995);
+}
+
+.kiosk-allergens-summary-box.clickable:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(202, 138, 4, 0.5);
+}
+
+.kiosk-allergens-summary-box.clickable:hover .kiosk-allergens-details-btn {
+  color: #334155;
+}
+
+.kiosk-allergens-summary-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
+  gap: 0.5rem;
+}
+
+.kiosk-allergens-summary-title {
   font-size: 0.95rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
-  margin-bottom: 0.15rem;
+  color: #854d0e;
 }
 
-:root[data-theme='dark'] .kiosk-meal-allergens-header {
+.kiosk-allergens-details-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.15rem 0.25rem;
+  margin: -0.15rem -0.25rem;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.kiosk-allergens-details-btn:hover {
+  color: #334155;
+  background-color: rgba(100, 116, 139, 0.12);
+}
+
+.kiosk-allergens-details-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.45);
+}
+
+.kiosk-allergens-summary-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.kiosk-allergens-summary-box .meal-allergen-match-warning {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.82rem;
+}
+
+.kiosk-allergens-summary-empty {
+  font-size: 0.95rem;
+  color: #a16207;
+  font-style: italic;
+  font-weight: 500;
+  text-align: left;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-summary-box {
+  background-color: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.35);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-summary-box.clickable:hover {
+  background-color: rgba(234, 179, 8, 0.18);
+  border-color: rgba(250, 204, 21, 0.5);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-summary-title {
+  color: #fde047;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-details-btn {
   color: #94a3b8;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-summary-box.clickable:hover .kiosk-allergens-details-btn,
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-details-btn:hover {
+  color: #cbd5e1;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergens-summary-empty {
+  color: #fcd34d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-summary-box {
+    background-color: rgba(234, 179, 8, 0.12);
+    border-color: rgba(234, 179, 8, 0.35);
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-summary-box.clickable:hover {
+    background-color: rgba(234, 179, 8, 0.18);
+    border-color: rgba(250, 204, 21, 0.5);
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-summary-title {
+    color: #fde047;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-details-btn {
+    color: #94a3b8;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-summary-box.clickable:hover .kiosk-allergens-details-btn,
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-details-btn:hover {
+    color: #cbd5e1;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergens-summary-empty {
+    color: #fcd34d;
+  }
+}
+
+/* Allergies Page with 2 Top Sub-Tabs (Allergene / Komponenten & Gruppen-Übersicht) */
+.kiosk-allergies-page {
+  flex: 1 1 0px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.kiosk-allergies-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  padding: 0.35rem;
+  background-color: #e2e8f0;
+  border-radius: 14px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.kiosk-allergies-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #475569;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kiosk-allergies-subtab-btn:hover:not(.active) {
+  color: #0f172a;
+  background-color: rgba(255, 255, 255, 0.55);
+}
+
+.kiosk-allergies-subtab-btn.active {
+  background-color: #ffffff;
+  color: #2563eb;
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergies-subtabs {
+  background-color: rgba(30, 41, 59, 0.8);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn {
+  color: #94a3b8;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn:hover:not(.active) {
+  color: #f8fafc;
+  background-color: rgba(51, 65, 85, 0.6);
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn.active {
+  background-color: #1e293b;
+  color: #93c5fd;
+  border-color: #3b82f6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergies-subtabs {
+    background-color: rgba(30, 41, 59, 0.8);
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn {
+    color: #94a3b8;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn:hover:not(.active) {
+    color: #f8fafc;
+    background-color: rgba(51, 65, 85, 0.6);
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn.active {
+    background-color: #1e293b;
+    color: #93c5fd;
+    border-color: #3b82f6;
+  }
+}
+
+/* Meal Components & Allergens Card (first tab of Allergien page) */
+.kiosk-meal-allergens-tab-wrap {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.kiosk-card-meal-allergens {
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.kiosk-card-meal-allergens .kiosk-card-header {
+  color: #10b981;
+  margin-bottom: 0.9rem;
+}
+
+.kiosk-card-meal-allergens .kiosk-card-header-icon {
+  color: #10b981;
+}
+
+.kiosk-meal-allergens-card-header {
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.kiosk-card-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
 }
 
 .kiosk-meal-allergens-edit-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.3rem;
-  border-radius: 6px;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
   border: 1px solid #cbd5e1;
   background-color: #f8fafc;
-  color: #475569;
+  color: #334155;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
   cursor: pointer;
   transition: all 0.15s ease;
   flex-shrink: 0;
@@ -433,6 +678,18 @@
   background-color: #e2e8f0;
   color: #0f172a;
   border-color: #94a3b8;
+}
+
+.kiosk-meal-allergens-edit-btn.done {
+  background-color: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.kiosk-meal-allergens-edit-btn.done:hover {
+  background-color: #1d4ed8;
+  border-color: #1e40af;
+  color: #ffffff;
 }
 
 :root[data-theme='dark'] .kiosk-meal-allergens-edit-btn {
@@ -446,10 +703,44 @@
   color: #f8fafc;
 }
 
+:root[data-theme='dark'] .kiosk-meal-allergens-edit-btn.done {
+  background-color: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .kiosk-meal-allergens-edit-btn.done:hover {
+  background-color: #1d4ed8;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn {
+    border-color: #334155;
+    background-color: rgba(30, 41, 59, 0.7);
+    color: #cbd5e1;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn:hover {
+    background-color: #334155;
+    color: #f8fafc;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn.done {
+    background-color: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn.done:hover {
+    background-color: #1d4ed8;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+}
+
 .kiosk-meal-allergens-list {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
 .kiosk-allergen-comp-row {
@@ -458,7 +749,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.35rem 0.55rem;
-  padding: 0.15rem 0;
+  padding: 0.25rem 0;
   background-color: transparent;
   border: none;
   min-width: 0;
@@ -497,7 +788,7 @@
   padding: 0.2rem 0.55rem;
 }
 
-.kiosk-meal-allergens-section .meal-allergen-match-warning {
+.kiosk-card-meal-allergens .meal-allergen-match-warning {
   padding: 0.2rem 0.55rem;
   font-size: 0.82rem;
 }
@@ -943,18 +1234,12 @@
 }
 
 .kiosk-nav-left {
-  display: flex;
-  align-items: center;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  align-items: stretch;
   gap: 0.65rem;
-  flex-wrap: nowrap;
-  max-width: 100%;
-  margin: 0 auto;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.kiosk-nav-left::-webkit-scrollbar {
-  display: none;
+  box-sizing: border-box;
 }
 
 .kiosk-nav-btn {
@@ -962,34 +1247,67 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.6rem 0.95rem;
-  background: #f1f5f9;
+  padding: 0.6rem 0.75rem;
+  background: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  font-size: 1.15rem;
+  border-radius: 14px;
+  font-size: 1.1rem;
   font-weight: 700;
-  color: #1e293b;
+  color: #0f172a;
   cursor: pointer;
   transition: all 0.15s ease;
-  min-height: 46px;
+  min-height: 48px;
+  min-width: 0;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kiosk-nav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
+.kiosk-nav-alert-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #f59e0b;
+  border: 1.5px solid #ffffff;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.kiosk-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kiosk-nav-btn:hover {
-  background-color: #e2e8f0;
+  background-color: #f1f5f9;
   border-color: #cbd5e1;
 }
 
 .kiosk-nav-btn:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
 .kiosk-nav-btn.active {
-  background-color: #eff6ff;
+  background-color: #dbeafe;
   color: #2563eb;
   border-color: #93c5fd;
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.15);
+}
+
+.kiosk-nav-btn.active .kiosk-nav-alert-dot {
+  border-color: #dbeafe;
 }
 
 :root[data-theme='dark'] .kiosk-nav-btn.active {
@@ -999,7 +1317,7 @@
 }
 
 .kiosk-nav-home-btn {
-  padding: 0.6rem 0.95rem;
+  padding: 0.6rem 0.75rem;
 }
 
 .kiosk-nav-right {
@@ -1209,6 +1527,14 @@
   border-color: #3b82f6;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-top-bar-btn.active {
+    background-color: rgba(59, 130, 246, 0.22);
+    color: #93c5fd;
+    border-color: #3b82f6;
+  }
+}
+
 .kiosk-tablet-page.embedded .kiosk-header {
   padding: 0.5rem 1.15rem 0.2rem 1.15rem;
   min-height: 48px;
@@ -1293,23 +1619,64 @@
   font-size: 1rem;
 }
 
-.kiosk-tablet-page.embedded .kiosk-meal-allergens-section {
+.kiosk-tablet-page.embedded .kiosk-allergens-summary-box {
   margin-top: 0.65rem;
-  padding-top: 0.55rem;
-  gap: 0.4rem;
-  border-top-color: var(--border);
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  gap: 0.45rem;
 }
 
-.kiosk-tablet-page.embedded .kiosk-meal-allergens-header {
+.kiosk-tablet-page.embedded .kiosk-allergens-summary-title,
+.kiosk-tablet-page.embedded .kiosk-allergens-details-btn {
   font-size: 0.82rem;
 }
 
+.kiosk-tablet-page.embedded .kiosk-allergens-summary-empty {
+  font-size: 0.82rem;
+}
+
+.kiosk-tablet-page.embedded .kiosk-allergens-summary-box .meal-allergen-match-warning,
+.kiosk-tablet-page.embedded .kiosk-card-meal-allergens .meal-allergen-match-warning {
+  padding: 0.15rem 0.45rem;
+  font-size: 0.72rem;
+}
+
+.kiosk-tablet-page.embedded .kiosk-allergies-page {
+  gap: 0.65rem;
+}
+
+.kiosk-tablet-page.embedded .kiosk-allergies-subtabs {
+  padding: 0.25rem;
+  border-radius: 10px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn {
+  padding: 0.42rem 0.75rem;
+  border-radius: 7px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn.active {
+  background-color: var(--bg-surface);
+  color: #2563eb;
+  border-color: var(--border);
+}
+
+.kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.8rem;
+  border-radius: 6px;
+}
+
 .kiosk-tablet-page.embedded .kiosk-meal-allergens-list {
-  gap: 0.25rem;
+  gap: 0.35rem;
 }
 
 .kiosk-tablet-page.embedded .kiosk-allergen-comp-row {
-  padding: 0.1rem 0;
+  padding: 0.15rem 0;
   border-radius: 0;
   gap: 0.25rem 0.45rem;
   background-color: transparent;
@@ -1335,11 +1702,6 @@
 .kiosk-tablet-page.embedded .kiosk-allergen-pill {
   font-size: 0.8rem;
   padding: 0.15rem 0.45rem;
-}
-
-.kiosk-tablet-page.embedded .kiosk-meal-allergens-section .meal-allergen-match-warning {
-  padding: 0.15rem 0.45rem;
-  font-size: 0.72rem;
 }
 
 .kiosk-tablet-page.embedded .kiosk-allergen-pill-none {
@@ -1412,12 +1774,20 @@
 
 .kiosk-tablet-page.embedded .kiosk-nav-btn {
   font-size: 0.85rem;
-  min-height: 32px;
-  padding: 0.3rem 0.8rem;
-  border-radius: 6px;
+  min-height: 34px;
+  padding: 0.35rem 0.6rem;
+  border-radius: 9px;
   background: var(--bg-subtle);
   border-color: var(--border);
   color: var(--text);
+}
+
+.kiosk-tablet-page.embedded .kiosk-nav-alert-dot {
+  width: 8px;
+  height: 8px;
+  top: -2px;
+  right: -3px;
+  border-color: var(--bg-subtle);
 }
 
 .kiosk-tablet-page.embedded .kiosk-nav-btn:hover {
@@ -1426,16 +1796,35 @@
 }
 
 .kiosk-tablet-page.embedded .kiosk-nav-btn.active {
-  background-color: #eff6ff;
+  background-color: #dbeafe;
   color: #2563eb;
   border-color: #93c5fd;
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.15);
+}
+
+.kiosk-tablet-page.embedded .kiosk-nav-btn.active .kiosk-nav-alert-dot {
+  border-color: #dbeafe;
 }
 
 :root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-nav-btn.active {
   background-color: rgba(59, 130, 246, 0.22);
   color: #93c5fd;
   border-color: #3b82f6;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-nav-btn.active .kiosk-nav-alert-dot {
+  border-color: #1e3a5f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-nav-btn.active {
+    background-color: rgba(59, 130, 246, 0.22);
+    color: #93c5fd;
+    border-color: #3b82f6;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-nav-btn.active .kiosk-nav-alert-dot {
+    border-color: #1e3a5f;
+  }
 }
 
 /* Allergies Modal Popover */
@@ -1654,20 +2043,126 @@
   width: 100%;
 }
 
-.kiosk-card-allergies-group .kiosk-card-header {
-  color: #e11d48;
+/* Orange warning badge under group header when meal allergens match group allergies */
+.kiosk-group-match-banner {
+  display: inline-flex;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 0.45rem;
+  padding: 0.45rem 0.8rem;
+  margin-top: -0.25rem;
+  margin-bottom: 0.75rem;
+  border-radius: 10px;
+  background-color: #ffedd5;
+  border: 1.5px solid #fb923c;
+  color: #7c2d12;
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
-.kiosk-card-allergies-group .kiosk-card-header-icon {
-  color: #e11d48;
+.kiosk-group-match-banner.is-multi {
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
+.kiosk-group-match-banner-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.kiosk-group-match-banner-icon {
+  color: #ea580c;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.kiosk-group-match-banner.is-multi .kiosk-group-match-banner-icon {
+  margin-top: 0;
+}
+
+.kiosk-group-match-banner-text {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.kiosk-group-match-banner-list {
+  margin: 0;
+  padding-left: 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.kiosk-tablet-page.embedded .kiosk-group-match-banner {
+  font-size: 0.85rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 8px;
+  margin-bottom: 0.6rem;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-group-match-banner {
+  background-color: rgba(234, 88, 12, 0.2);
+  border-color: #fb923c;
+  color: #ffedd5;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-group-match-banner-icon {
+  color: #fdba74;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-group-match-banner {
+    background-color: rgba(234, 88, 12, 0.2);
+    border-color: #fb923c;
+    color: #ffedd5;
+  }
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-group-match-banner-icon {
+    color: #fdba74;
+  }
+}
+
+.kiosk-card-allergies-group .kiosk-card-header,
 .kiosk-card-allergies-employees .kiosk-card-header {
-  color: #7c3aed;
+  color: #334155;
 }
 
-.kiosk-card-allergies-employees .kiosk-card-header-icon {
-  color: #7c3aed;
+.kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header,
+.kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header {
+  color: var(--text-h);
+}
+
+.kiosk-card-allergies-group .kiosk-card-header.has-match,
+.kiosk-card-allergies-employees .kiosk-card-header.has-match,
+.kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header.has-match,
+.kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header.has-match {
+  color: #e11d48;
+}
+
+.kiosk-card-allergies-group .kiosk-card-header.has-match .kiosk-card-header-icon,
+.kiosk-card-allergies-employees .kiosk-card-header.has-match .kiosk-card-header-icon {
+  color: #e11d48;
+}
+
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header.has-match,
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header.has-match,
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header.has-match .kiosk-card-header-icon,
+:root[data-theme='dark'] .kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header.has-match .kiosk-card-header-icon {
+  color: #fb7185;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header.has-match,
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header.has-match,
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-card-allergies-group .kiosk-card-header.has-match .kiosk-card-header-icon,
+  :root:not([data-theme='light']) .kiosk-tablet-page.embedded .kiosk-card-allergies-employees .kiosk-card-header.has-match .kiosk-card-header-icon {
+    color: #fb7185;
+  }
 }
 
 .kiosk-allergies-list {
@@ -2353,14 +2848,32 @@
     font-size: 0.85rem;
   }
 
-  .kiosk-tablet-page.embedded .kiosk-meal-allergens-section {
+  .kiosk-tablet-page.embedded .kiosk-allergens-summary-box {
     margin-top: 0.45rem;
-    padding-top: 0.4rem;
-    gap: 0.3rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 8px;
+    gap: 0.35rem;
   }
 
-  .kiosk-tablet-page.embedded .kiosk-meal-allergens-header {
+  .kiosk-tablet-page.embedded .kiosk-allergens-summary-title,
+  .kiosk-tablet-page.embedded .kiosk-allergens-details-btn,
+  .kiosk-tablet-page.embedded .kiosk-allergens-summary-empty {
     font-size: 0.72rem;
+  }
+
+  .kiosk-tablet-page.embedded .kiosk-allergies-page {
+    gap: 0.45rem;
+  }
+
+  .kiosk-tablet-page.embedded .kiosk-allergies-subtab-btn {
+    padding: 0.35rem 0.45rem;
+    font-size: 0.75rem;
+  }
+
+  .kiosk-tablet-page.embedded .kiosk-meal-allergens-edit-btn {
+    padding: 0.22rem 0.45rem;
+    font-size: 0.72rem;
+    gap: 0.25rem;
   }
 
   .kiosk-tablet-page.embedded .kiosk-allergen-comp-name {
@@ -2372,7 +2885,8 @@
     padding: 0.1rem 0.35rem;
   }
 
-  .kiosk-tablet-page.embedded .kiosk-meal-allergens-section .meal-allergen-match-warning {
+  .kiosk-tablet-page.embedded .kiosk-allergens-summary-box .meal-allergen-match-warning,
+  .kiosk-tablet-page.embedded .kiosk-card-meal-allergens .meal-allergen-match-warning {
     font-size: 0.68rem;
     padding: 0.1rem 0.35rem;
   }
@@ -2485,28 +2999,36 @@
 
   .kiosk-tablet-page.embedded .kiosk-bottom-nav {
     border-radius: 0 0 10px 10px;
-    height: 44px;
-    min-height: 44px;
-    max-height: 44px;
-    padding: 0 0.55rem;
-    gap: 0.4rem;
+    height: 52px;
+    min-height: 52px;
+    max-height: 52px;
+    padding: 0 0.4rem;
   }
 
   .kiosk-tablet-page.embedded .kiosk-nav-left {
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
 
   .kiosk-tablet-page.embedded .kiosk-nav-btn {
-    font-size: 0.75rem;
-    min-height: 28px;
-    padding: 0.25rem 0.5rem;
-    border-radius: 6px;
-    gap: 0.3rem;
+    flex-direction: column;
+    font-size: 0.65rem;
+    line-height: 1.1;
+    min-height: 40px;
+    padding: 0.25rem 0.2rem;
+    border-radius: 8px;
+    gap: 0.15rem;
   }
 
   .kiosk-tablet-page.embedded .kiosk-nav-btn svg {
     width: 15px;
     height: 15px;
+  }
+
+  .kiosk-tablet-page.embedded .kiosk-nav-alert-dot {
+    width: 7px;
+    height: 7px;
+    top: -2px;
+    right: -3px;
   }
 
   .kiosk-tablet-page.embedded .kiosk-clock {

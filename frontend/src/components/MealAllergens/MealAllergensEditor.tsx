@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowLeft, Copy, Pencil, Plus, X, Utensils, Check, CircleDot, AlertTriangle, History, RefreshCw, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Copy, Pencil, Plus, X, Utensils, UtensilsCrossed, Users, Check, CircleDot, AlertTriangle, History, RefreshCw, ChevronRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtime, type RealtimeMessage } from '../../hooks/useRealtime';
 import { t, formatDisplayDate } from '../../utils/i18n';
@@ -22,6 +22,7 @@ import {
   getAllergenColor,
   getAllergenBgColor,
   findMatchingGroupsForComponentAllergen,
+  findAffectedGroupsForMealComponents,
   type AllergiesMatchContext,
   getAvailableKochplanProposals,
 } from '../../utils/mealAllergens';
@@ -40,6 +41,7 @@ export interface MealComponentAllergenBadgesProps {
   emptyClassName?: string;
   pillClassName?: string;
   testIdPrefix?: string;
+  hideMatchWarnings?: boolean;
 }
 
 export const MealComponentAllergenBadges: React.FC<MealComponentAllergenBadgesProps> = ({
@@ -50,6 +52,7 @@ export const MealComponentAllergenBadges: React.FC<MealComponentAllergenBadgesPr
   emptyClassName = 'meal-allergen-none-text',
   pillClassName = '',
   testIdPrefix = '',
+  hideMatchWarnings = false,
 }) => {
   if (!allergens || allergens.length === 0) {
     return <span className={emptyClassName}>{emptyLabel}</span>;
@@ -57,11 +60,13 @@ export const MealComponentAllergenBadges: React.FC<MealComponentAllergenBadgesPr
   return (
     <>
       {allergens.map((allergen) => {
-        const matchingGroups = findMatchingGroupsForComponentAllergen(
-          allergen,
-          allergiesContext,
-          t('employeeAllergiesTitle') || 'Mitarbeitende'
-        );
+        const matchingGroups = hideMatchWarnings
+          ? []
+          : findMatchingGroupsForComponentAllergen(
+              allergen,
+              allergiesContext,
+              t('employeeAllergiesTitle') || 'Mitarbeitende'
+            );
         const hasMatch = matchingGroups.length > 0;
         return (
           <div
@@ -102,6 +107,10 @@ interface MealAllergensEditorProps {
   onDaySaved: (updated: MealAllergenDay) => void;
   hidePlanReference?: boolean;
   isDashboard?: boolean;
+  embedded?: boolean;
+  isEditing?: boolean;
+  onToggleEditing?: (editing: boolean) => void;
+  canEditOverride?: boolean;
 }
 
 function buildInitialSelectedCooks(day: MealAllergenDay): MealAllergenCook[] {
@@ -135,9 +144,15 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
   onDaySaved,
   hidePlanReference = false,
   isDashboard = false,
+  embedded = false,
+  isEditing = true,
+  onToggleEditing,
+  canEditOverride,
 }) => {
   const { token, hasPermission } = useAuth();
-  const canWrite = hasPermission('meal_allergens.write');
+  const hasWritePerm = hasPermission('meal_allergens.write');
+  const canWrite = canEditOverride !== undefined ? canEditOverride : hasWritePerm;
+  const showEditControls = canWrite && (!isDashboard || isEditing);
 
   const [day, setDay] = useState<MealAllergenDay>(initialDay);
   const [cookOptions, setCookOptions] = useState<CookOption[]>([]);
@@ -213,6 +228,19 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
   const [pendingCopySource, setPendingCopySource] = useState<MealAllergenDay | null>(null);
   const [metadataLoaded, setMetadataLoaded] = useState<boolean>(false);
+
+  // Close any open popovers/modals if inline edit mode is turned off
+  useEffect(() => {
+    if (isDashboard && !isEditing) {
+      setIsCooksPopoverOpen(false);
+      setCooksAnchorEl(null);
+      setEditingComponentIdx(null);
+      setAnchorEl(null);
+      setEditingSnapshot(null);
+      setIsCopyModalOpen(false);
+      setPendingCopySource(null);
+    }
+  }, [isDashboard, isEditing]);
 
   // Fetch cook options & all historical entries
   useEffect(() => {
@@ -812,15 +840,161 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
   const { dayName } = formatDayHeader(dateObj);
   const formattedDate = formatDisplayDate(dateObj);
 
+  const affectedGroups = useMemo(
+    () =>
+      isDashboard
+        ? findAffectedGroupsForMealComponents(
+            mealComponents,
+            allergiesContext,
+            t('employeeAllergiesTitle') || 'Mitarbeitende'
+          )
+        : [],
+    [isDashboard, mealComponents, allergiesContext]
+  );
+
+  const statusText =
+    status === 'finalized'
+      ? t('statusFinalized')
+      : status === 'not_finalized'
+      ? t('statusNotFinalized')
+      : status === 'not_relevant'
+      ? t('statusNotRelevant')
+      : t('statusUnspecified');
+
+  const renderCooksField = () => (
+    <div className="meal-allergens-meta-grid" data-testid="meal-allergens-cooks-section">
+      <div className="meal-allergens-field-group meal-allergens-cooks-field-row">
+        <label className="meal-allergens-field-label">{t('cookSelectionLabel')}</label>
+        <div className="meal-allergens-cook-display-box" data-testid="cook-combobox">
+          <span
+            className={`meal-allergens-cook-display-text ${!cooksDisplayString ? 'empty' : ''}`}
+            data-testid="cooks-display-text"
+          >
+            {cooksDisplayString || t('noCookSelected')}
+          </span>
+          {showEditControls && (
+            <button
+              ref={editCooksBtnRef}
+              type="button"
+              className={`meal-allergens-edit-name-btn ${highlightCookBtn ? 'meal-allergens-highlight-btn' : ''}`}
+              onClick={(e) => handleOpenCooksPopover(e.currentTarget)}
+              title={t('editCooks')}
+              aria-label={t('editCooks')}
+              data-testid="edit-cooks-btn"
+              data-highlighted={highlightCookBtn ? 'true' : 'false'}
+            >
+              <Pencil size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderFinalizeSection = () => (
+    <div className="meal-allergens-finalize-section" data-testid="finalize-section">
+      <button
+        type="button"
+        className="meal-allergens-finalize-btn"
+        onClick={handleFinalizeClick}
+        disabled={!canFinalize}
+        title={!isFinalizeAllowedForDay ? t('finalizeOnlyToday') : undefined}
+        data-testid="finalize-allergens-btn"
+      >
+        <Check size={16} />
+        <span>{t('finalizeBtn')}</span>
+      </button>
+
+      {status !== 'finalized' && (!isCookSelected || !hasComponents || !isFinalizeAllowedForDay) && (
+        <div className="meal-allergens-completion-checklist" data-testid="editor-completion-checklist">
+          <div className="meal-allergens-checklist-items">
+            {!isCookSelected && (
+              <button
+                type="button"
+                className="meal-allergens-checklist-item pending"
+                onClick={handleHighlightCook}
+                title={t('cookRequirementPending')}
+                data-testid="checklist-item-cook"
+                data-satisfied={false}
+              >
+                <CircleDot size={14} className="checklist-icon-pending" />
+                <span>{t('cookRequirementPending')}</span>
+              </button>
+            )}
+
+            {!hasComponents && (
+              <button
+                type="button"
+                className="meal-allergens-checklist-item pending"
+                onClick={handleHighlightAddComp}
+                title={t('componentsRequirementPending')}
+                data-testid="checklist-item-components"
+                data-satisfied={false}
+              >
+                <CircleDot size={14} className="checklist-icon-pending" />
+                <span>{t('componentsRequirementPending')}</span>
+              </button>
+            )}
+
+            {!isFinalizeAllowedForDay && (
+              <div
+                className="meal-allergens-checklist-item pending"
+                title={t('finalizeOnlyToday')}
+                data-testid="checklist-item-today"
+                data-satisfied={false}
+              >
+                <CircleDot size={14} className="checklist-icon-pending" />
+                <span>{t('finalizeOnlyToday')}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div
-      className={`meal-allergens-editor ${isDashboard ? 'is-dashboard' : ''}`}
+      className={`meal-allergens-editor ${isDashboard ? 'is-dashboard' : ''} ${isDashboard && !isEditing ? 'is-dashboard-readonly' : ''}`}
       data-testid="meal-allergens-editor"
       data-loaded={metadataLoaded ? 'true' : 'false'}
+      data-editing={showEditControls ? 'true' : 'false'}
     >
       {/* Header */}
-      <div className="meal-allergens-editor-header">
-        {!isDashboard && (
+      {isDashboard ? (
+        <div className="meal-allergens-dashboard-header">
+          <div className="meal-allergens-dashboard-header-title">
+            <UtensilsCrossed size={embedded ? 18 : 22} className="meal-allergens-dashboard-header-icon" />
+            <span>{t('componentsAndAllergensLabel')}</span>
+          </div>
+          {canWrite && onToggleEditing && (
+            isEditing ? (
+              <button
+                type="button"
+                className="kiosk-meal-allergens-edit-btn done"
+                onClick={() => onToggleEditing(false)}
+                data-testid="kiosk-finish-edit-meal-allergens-btn"
+              >
+                <Check size={embedded ? 14 : 18} />
+                <span>{t('done')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="kiosk-meal-allergens-edit-btn"
+                onClick={() => onToggleEditing(true)}
+                title={t('editMealAllergens')}
+                aria-label={t('editMealAllergens')}
+                data-testid="kiosk-edit-meal-allergens-btn"
+              >
+                <Pencil size={embedded ? 14 : 18} />
+                <span>{t('edit')}</span>
+              </button>
+            )
+          )}
+        </div>
+      ) : (
+        <div className="meal-allergens-editor-header">
           <div className="meal-allergens-editor-top-row">
             <div className="meal-allergens-editor-title-group">
               <button
@@ -840,89 +1014,80 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
               </div>
             </div>
           </div>
-        )}
 
-        <div className="meal-allergens-editor-status-row" data-testid="allergens-editor-status-row">
-          <div className="meal-allergens-status-group">
-            <div className="meal-allergens-editor-plan-subtitle" data-testid="allergens-editor-status">
-              Status:{' '}
-              <strong>
-                {status === 'finalized'
-                  ? t('statusFinalized')
-                  : status === 'not_finalized'
-                  ? t('statusNotFinalized')
-                  : status === 'not_relevant'
-                  ? t('statusNotRelevant')
-                  : t('statusUnspecified')}
-              </strong>
-            </div>
-            <button
-              type="button"
-              className="meal-allergens-history-btn"
-              onClick={() => setIsHistoryModalOpen(true)}
-              title={t('viewHistory') || 'Historie anzeigen'}
-              aria-label={t('viewHistory') || 'Historie anzeigen'}
-              data-testid="allergens-history-btn"
-            >
-              <History size={15} />
-            </button>
-          </div>
-
-          {canWrite && (
-            <div className="meal-allergens-editor-actions">
+          <div className="meal-allergens-editor-status-row" data-testid="allergens-editor-status-row">
+            <div className="meal-allergens-status-group">
+              <div className="meal-allergens-editor-plan-subtitle" data-testid="allergens-editor-status">
+                Status: <strong>{statusText}</strong>
+              </div>
               <button
                 type="button"
-                className="meal-allergens-copy-btn"
-                onClick={() => setIsCopyModalOpen(true)}
-                data-testid="copy-allergens-from-btn"
+                className="meal-allergens-history-btn"
+                onClick={() => setIsHistoryModalOpen(true)}
+                title={t('viewHistory') || 'Historie anzeigen'}
+                aria-label={t('viewHistory') || 'Historie anzeigen'}
+                data-testid="allergens-history-btn"
               >
-                <Copy size={16} />
-                <span>{t('copyAllergensFromBtn')}</span>
+                <History size={15} />
               </button>
+            </div>
+
+            {canWrite && (
+              <div className="meal-allergens-editor-actions">
+                <button
+                  type="button"
+                  className="meal-allergens-copy-btn"
+                  onClick={() => setIsCopyModalOpen(true)}
+                  data-testid="copy-allergens-from-btn"
+                >
+                  <Copy size={16} />
+                  <span>{t('copyAllergensFromBtn')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Read-only Meal Plan Reference */}
+          {!hidePlanReference && (
+            <div className="meal-allergens-plan-reference-box" data-testid="meal-plan-reference-box">
+              <Utensils size={15} className="meal-allergens-plan-reference-icon" />
+              <span className="meal-allergens-plan-reference-text">
+                <span className="meal-allergens-plan-reference-title">
+                  {t('mealPlanReferenceTitle')}
+                </span>{' '}
+                {!day.plan_cook_name?.trim() && (!day.plan_meal_components || day.plan_meal_components.length === 0) ? (
+                  <span className="meal-allergen-empty-text" data-testid="meal-plan-empty-text">
+                    {t('nothingEntered')}
+                  </span>
+                ) : (
+                  <>
+                    {day.plan_cook_name?.trim() && (
+                      <strong className="meal-allergens-plan-ref-cook" data-testid="meal-plan-ref-cook">
+                        {day.plan_cook_name}
+                      </strong>
+                    )}
+                    {day.plan_cook_name?.trim() && day.plan_meal_components && day.plan_meal_components.length > 0 && (
+                      <span> — </span>
+                    )}
+                    {day.plan_meal_components && day.plan_meal_components.length > 0 && (
+                      <span className="meal-allergens-plan-ref-components" data-testid="meal-plan-ref-components">
+                        {day.plan_meal_components.map((c, i) => (
+                          <React.Fragment key={i}>
+                            {i > 0 && ', '}
+                            <span className="meal-allergens-plan-comp-line" data-testid={`plan-comp-chip-${i}`}>
+                              {c}
+                            </span>
+                          </React.Fragment>
+                        ))}
+                      </span>
+                    )}
+                  </>
+                )}
+              </span>
             </div>
           )}
         </div>
-
-        {/* Read-only Meal Plan Reference */}
-        {!hidePlanReference && (
-          <div className="meal-allergens-plan-reference-box" data-testid="meal-plan-reference-box">
-            <Utensils size={15} className="meal-allergens-plan-reference-icon" />
-            <span className="meal-allergens-plan-reference-text">
-              <span className="meal-allergens-plan-reference-title">
-                {t('mealPlanReferenceTitle')}
-              </span>{' '}
-              {!day.plan_cook_name?.trim() && (!day.plan_meal_components || day.plan_meal_components.length === 0) ? (
-                <span className="meal-allergen-empty-text" data-testid="meal-plan-empty-text">
-                  {t('nothingEntered')}
-                </span>
-              ) : (
-                <>
-                  {day.plan_cook_name?.trim() && (
-                    <strong className="meal-allergens-plan-ref-cook" data-testid="meal-plan-ref-cook">
-                      {day.plan_cook_name}
-                    </strong>
-                  )}
-                  {day.plan_cook_name?.trim() && day.plan_meal_components && day.plan_meal_components.length > 0 && (
-                    <span> — </span>
-                  )}
-                  {day.plan_meal_components && day.plan_meal_components.length > 0 && (
-                    <span className="meal-allergens-plan-ref-components" data-testid="meal-plan-ref-components">
-                      {day.plan_meal_components.map((c, i) => (
-                        <React.Fragment key={i}>
-                          {i > 0 && ', '}
-                          <span className="meal-allergens-plan-comp-line" data-testid={`plan-comp-chip-${i}`}>
-                            {c}
-                          </span>
-                        </React.Fragment>
-                      ))}
-                    </span>
-                  )}
-                </>
-              )}
-            </span>
-          </div>
-        )}
-      </div>
+      )}
 
       {!metadataLoaded ? (
         <div className="meal-allergens-editor-loading" data-testid="meal-allergens-editor-loading">
@@ -931,259 +1096,261 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
         </div>
       ) : (
         <>
-          {/* Multi-Select Cook Field ("Es kocht") with Edit Icon & Popover */}
-      <div className="meal-allergens-meta-grid">
-        <div className="meal-allergens-field-group meal-allergens-cooks-field-row">
-          <label className="meal-allergens-field-label">{t('cookSelectionLabel')}</label>
-          <div className="meal-allergens-cook-display-box" data-testid="cook-combobox">
-            <span
-              className={`meal-allergens-cook-display-text ${!cooksDisplayString ? 'empty' : ''}`}
-              data-testid="cooks-display-text"
+          {/* Non-dashboard: Cook Field above components */}
+          {!isDashboard && renderCooksField()}
+
+          {/* Cooks Selection Popover */}
+          {showEditControls && isCooksPopoverOpen && (
+            <CellPopover
+              isOpen={true}
+              anchorEl={cooksAnchorEl}
+              onClose={handleCloseCooksPopover}
+              width={340}
             >
-              {cooksDisplayString || t('noCookSelected')}
-            </span>
-            {canWrite && (
-              <button
-                ref={editCooksBtnRef}
-                type="button"
-                className={`meal-allergens-edit-name-btn ${highlightCookBtn ? 'meal-allergens-highlight-btn' : ''}`}
-                onClick={(e) => handleOpenCooksPopover(e.currentTarget)}
-                title={t('editCooks')}
-                aria-label={t('editCooks')}
-                data-testid="edit-cooks-btn"
-                data-highlighted={highlightCookBtn ? 'true' : 'false'}
-              >
-                <Pencil size={15} />
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Cooks Selection Popover */}
-      {isCooksPopoverOpen && (
-        <CellPopover
-          isOpen={true}
-          anchorEl={cooksAnchorEl}
-          onClose={handleCloseCooksPopover}
-          width={340}
-        >
-          <div className="meal-allergens-cooks-popover" data-testid="cooks-popover">
-            <div className="meal-allergens-cooks-filter-row">
-              <input
-                type="text"
-                className="meal-allergens-input meal-allergens-cooks-filter-input"
-                placeholder={t('quickFilter')}
-                value={cooksQuickFilter}
-                onChange={(e) => setCooksQuickFilter(e.target.value)}
-                autoFocus
-                data-testid="cooks-quick-filter-input"
-              />
-            </div>
-            <div className="meal-allergens-cooks-options-list" data-testid="cooks-options-list">
-              {orderedAndFilteredCookOptions.length === 0 ? (
-                <div className="meal-allergens-cooks-empty" data-testid="cooks-no-matches">
-                  {t('noMatchingPersons')}
+              <div className="meal-allergens-cooks-popover" data-testid="cooks-popover">
+                <div className="meal-allergens-cooks-filter-row">
+                  <input
+                    type="text"
+                    className="meal-allergens-input meal-allergens-cooks-filter-input"
+                    placeholder={t('quickFilter')}
+                    value={cooksQuickFilter}
+                    onChange={(e) => setCooksQuickFilter(e.target.value)}
+                    autoFocus
+                    data-testid="cooks-quick-filter-input"
+                  />
                 </div>
-              ) : (
-                orderedAndFilteredCookOptions.map((opt) => {
-                  const key = getCookOptionKey(opt);
-                  const isChecked = selectedCookKeys.has(key);
-                  return (
-                    <label
-                      key={key}
-                      className={`meal-allergens-cook-checkbox-item ${isChecked ? 'selected' : ''}`}
-                      data-testid={`cook-option-${opt.type}-${opt.id}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => handleToggleCookOption(opt)}
-                        data-testid={`cook-checkbox-${opt.type}-${opt.id}`}
-                      />
-                      <span className="meal-allergens-cook-option-name">{opt.display_name}</span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
+                <div className="meal-allergens-cooks-options-list" data-testid="cooks-options-list">
+                  {orderedAndFilteredCookOptions.length === 0 ? (
+                    <div className="meal-allergens-cooks-empty" data-testid="cooks-no-matches">
+                      {t('noMatchingPersons')}
+                    </div>
+                  ) : (
+                    orderedAndFilteredCookOptions.map((opt) => {
+                      const key = getCookOptionKey(opt);
+                      const isChecked = selectedCookKeys.has(key);
+                      return (
+                        <label
+                          key={key}
+                          className={`meal-allergens-cook-checkbox-item ${isChecked ? 'selected' : ''}`}
+                          data-testid={`cook-option-${opt.type}-${opt.id}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleCookOption(opt)}
+                            data-testid={`cook-checkbox-${opt.type}-${opt.id}`}
+                          />
+                          <span className="meal-allergens-cook-option-name">{opt.display_name}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
 
-            <div className="meal-allergens-cooks-custom-section" data-testid="cooks-custom-section">
-              <label className="meal-allergens-cooks-custom-label">
-                {t('customCookName') || 'Freitext / Sonstige:'}
-              </label>
-              <input
-                type="text"
-                className="meal-allergens-input meal-allergens-cooks-custom-input"
-                placeholder={t('customCookPlaceholder') || 'z. B. Catering, Gastkoch...'}
-                value={cookCustomName}
-                onChange={(e) => setCookCustomName(e.target.value)}
-                data-testid="cooks-custom-input"
-              />
-            </div>
+                <div className="meal-allergens-cooks-custom-section" data-testid="cooks-custom-section">
+                  <label className="meal-allergens-cooks-custom-label">
+                    {t('customCookName') || 'Freitext / Sonstige:'}
+                  </label>
+                  <input
+                    type="text"
+                    className="meal-allergens-input meal-allergens-cooks-custom-input"
+                    placeholder={t('customCookPlaceholder') || 'z. B. Catering, Gastkoch...'}
+                    value={cookCustomName}
+                    onChange={(e) => setCookCustomName(e.target.value)}
+                    data-testid="cooks-custom-input"
+                  />
+                </div>
 
-            <div className="meal-allergens-popover-footer">
-              <button
-                type="button"
-                className="meal-allergens-popover-done-btn"
-                onClick={handleCloseCooksPopover}
-                data-testid="cooks-popover-done-btn"
-              >
-                {t('done')}
-              </button>
-            </div>
-          </div>
-        </CellPopover>
-      )}
-
-      {/* Meal Components & Allergens List */}
-      <div className="meal-allergens-components-section" data-testid="meal-components-list">
-        {mealComponents.map((comp, compIdx) => (
-          <div
-            key={compIdx}
-            ref={(el) => {
-              cardRefs.current[compIdx] = el;
-            }}
-            className="meal-allergens-component-card"
-            data-testid={`meal-component-card-${compIdx}`}
-          >
-            <div className="meal-allergens-component-top">
-              <div className="meal-allergens-component-title-display">
-                <span
-                  className={`meal-allergens-component-name-text ${!comp.name?.trim() ? 'unnamed' : ''}`}
-                  data-testid={`meal-component-name-text-${compIdx}`}
-                >
-                  {comp.name?.trim() || t('unnamedComponent')}
-                </span>
-                {canWrite && (
+                <div className="meal-allergens-popover-footer">
                   <button
                     type="button"
-                    className="meal-allergens-edit-name-btn"
-                    onClick={(e) => {
-                      setIsNewComponent(false);
-                      setEditingSnapshot({
-                        name: comp.name || '',
-                        allergens: [...comp.allergens],
-                      });
-                      setAnchorEl(e.currentTarget);
-                      setEditingComponentIdx(compIdx);
-                      setComponentStep(2);
-                    }}
-                    title={t('editComponent')}
-                    aria-label={t('editComponent')}
-                    data-testid={`edit-meal-component-name-btn-${compIdx}`}
+                    className="meal-allergens-popover-done-btn"
+                    onClick={handleCloseCooksPopover}
+                    data-testid="cooks-popover-done-btn"
                   >
-                    <Pencil size={15} />
+                    {t('done')}
+                  </button>
+                </div>
+              </div>
+            </CellPopover>
+          )}
+
+          {/* Meal Components & Allergens List */}
+          <div className="meal-allergens-components-section" data-testid="meal-components-list">
+            {mealComponents.length === 0 && isDashboard && !showEditControls && (
+              <div className="kiosk-todo-empty" data-testid="kiosk-meal-allergens-empty">
+                <span>{t('noAllergensEnteredYet')}</span>
+              </div>
+            )}
+
+            {mealComponents.map((comp, compIdx) => (
+              <div
+                key={compIdx}
+                ref={(el) => {
+                  cardRefs.current[compIdx] = el;
+                }}
+                className={`meal-allergens-component-card ${isDashboard && !showEditControls ? 'is-readonly' : ''}`}
+                data-testid={`meal-component-card-${compIdx}`}
+              >
+                <div className="meal-allergens-component-top">
+                  <div className="meal-allergens-component-title-display">
+                    <span
+                      className={`meal-allergens-component-name-text ${!comp.name?.trim() ? 'unnamed' : ''}`}
+                      data-testid={`meal-component-name-text-${compIdx}`}
+                    >
+                      {comp.name?.trim() || t('unnamedComponent')}
+                    </span>
+                    {showEditControls && (
+                      <button
+                        type="button"
+                        className="meal-allergens-edit-name-btn"
+                        onClick={(e) => {
+                          setIsNewComponent(false);
+                          setEditingSnapshot({
+                            name: comp.name || '',
+                            allergens: [...comp.allergens],
+                          });
+                          setAnchorEl(e.currentTarget);
+                          setEditingComponentIdx(compIdx);
+                          setComponentStep(2);
+                        }}
+                        title={t('editComponent')}
+                        aria-label={t('editComponent')}
+                        data-testid={`edit-meal-component-name-btn-${compIdx}`}
+                      >
+                        <Pencil size={15} />
+                      </button>
+                    )}
+                  </div>
+
+                  {showEditControls && (
+                    <RowActionsMenu
+                      onDelete={() => handleRemoveComponent(compIdx)}
+                      deleteLabel={t('delete')}
+                      entityName={comp.name?.trim() || t('unnamedComponent')}
+                      testId={`component-actions-btn-${compIdx}`}
+                      deleteTestId={`remove-meal-component-btn-${compIdx}`}
+                    />
+                  )}
+                </div>
+
+                <div className="meal-allergens-tags-row" data-testid={`meal-component-allergens-${compIdx}`}>
+                  <MealComponentAllergenBadges
+                    allergens={comp.allergens}
+                    compIdx={compIdx}
+                    allergiesContext={allergiesContext}
+                    emptyLabel={isDashboard ? t('noAllergies') : t('noAllergensSelected')}
+                    hideMatchWarnings={isDashboard}
+                  />
+                </div>
+              </div>
+            ))}
+
+            {showEditControls && (
+              <div className="meal-allergens-add-component-bar">
+                <button
+                  ref={addBtnRef}
+                  type="button"
+                  className={`meal-allergens-add-component-btn ${highlightAddCompBtn ? 'meal-allergens-highlight-btn' : ''}`}
+                  onClick={(e) => handleAddComponentClick('', e.currentTarget)}
+                  data-testid="add-meal-component-btn"
+                  data-highlighted={highlightAddCompBtn ? 'true' : 'false'}
+                >
+                  <Plus size={16} />
+                  <span>{t('addMealComponent')}</span>
+                </button>
+                {isDashboard && (
+                  <button
+                    type="button"
+                    className="meal-allergens-copy-btn"
+                    onClick={() => setIsCopyModalOpen(true)}
+                    data-testid="copy-allergens-from-btn"
+                  >
+                    <Copy size={16} />
+                    <span>{t('copyAllergensFromBtn')}</span>
                   </button>
                 )}
               </div>
-
-              {canWrite && (
-                <RowActionsMenu
-                  onDelete={() => handleRemoveComponent(compIdx)}
-                  deleteLabel={t('delete')}
-                  entityName={comp.name?.trim() || t('unnamedComponent')}
-                  testId={`component-actions-btn-${compIdx}`}
-                  deleteTestId={`remove-meal-component-btn-${compIdx}`}
-                />
-              )}
-            </div>
-
-            <div className="meal-allergens-tags-row" data-testid={`meal-component-allergens-${compIdx}`}>
-              <MealComponentAllergenBadges
-                allergens={comp.allergens}
-                compIdx={compIdx}
-                allergiesContext={allergiesContext}
-                emptyLabel={t('noAllergensSelected')}
-              />
-            </div>
+            )}
           </div>
-        ))}
 
-        {canWrite && (
-          <div className="meal-allergens-add-component-bar">
-            <button
-              ref={addBtnRef}
-              type="button"
-              className={`meal-allergens-add-component-btn ${highlightAddCompBtn ? 'meal-allergens-highlight-btn' : ''}`}
-              onClick={(e) => handleAddComponentClick('', e.currentTarget)}
-              data-testid="add-meal-component-btn"
-              data-highlighted={highlightAddCompBtn ? 'true' : 'false'}
+          {/* Dashboard: Affected groups section below components/allergens */}
+          {isDashboard && affectedGroups.length > 0 && (
+            <div
+              className="meal-allergens-affected-groups-section"
+              data-testid="kiosk-affected-groups-section"
             >
-              <Plus size={16} />
-              <span>{t('addMealComponent')}</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Finalize section under meal components */}
-      {canWrite && (
-        <div className="meal-allergens-finalize-section" data-testid="finalize-section">
-          <button
-            type="button"
-            className="meal-allergens-finalize-btn"
-            onClick={handleFinalizeClick}
-            disabled={!canFinalize}
-            title={!isFinalizeAllowedForDay ? t('finalizeOnlyToday') : undefined}
-            data-testid="finalize-allergens-btn"
-          >
-            <Check size={16} />
-            <span>{t('finalizeBtn')}</span>
-          </button>
-
-          {status !== 'finalized' && (!isCookSelected || !hasComponents || !isFinalizeAllowedForDay) && (
-            <div className="meal-allergens-completion-checklist" data-testid="editor-completion-checklist">
-              <div className="meal-allergens-checklist-items">
-                {!isCookSelected && (
-                  <button
-                    type="button"
-                    className="meal-allergens-checklist-item pending"
-                    onClick={handleHighlightCook}
-                    title={t('cookRequirementPending')}
-                    data-testid="checklist-item-cook"
-                    data-satisfied={false}
-                  >
-                    <CircleDot size={14} className="checklist-icon-pending" />
-                    <span>{t('cookRequirementPending')}</span>
-                  </button>
-                )}
-
-                {!hasComponents && (
-                  <button
-                    type="button"
-                    className="meal-allergens-checklist-item pending"
-                    onClick={handleHighlightAddComp}
-                    title={t('componentsRequirementPending')}
-                    data-testid="checklist-item-components"
-                    data-satisfied={false}
-                  >
-                    <CircleDot size={14} className="checklist-icon-pending" />
-                    <span>{t('componentsRequirementPending')}</span>
-                  </button>
-                )}
-
-                {!isFinalizeAllowedForDay && (
+              <div className="meal-allergens-affected-groups-header">
+                <Users size={embedded ? 16 : 18} className="meal-allergens-affected-groups-icon" />
+                <span>{isDayToday ? t('affectedGroupsTodayTitle') : t('affectedGroupsTitle')}</span>
+              </div>
+              <div className="meal-allergens-affected-groups-list">
+                {affectedGroups.map((grp) => (
                   <div
-                    className="meal-allergens-checklist-item pending"
-                    title={t('finalizeOnlyToday')}
-                    data-testid="checklist-item-today"
-                    data-satisfied={false}
+                    key={grp.groupKey}
+                    className="meal-allergens-affected-group-row"
+                    data-testid={`affected-group-row-${grp.groupKey}`}
                   >
-                    <CircleDot size={14} className="checklist-icon-pending" />
-                    <span>{t('finalizeOnlyToday')}</span>
+                    <span className="meal-allergens-affected-group-name">{grp.groupName}</span>
+                    <div className="meal-allergens-affected-group-badges">
+                      {grp.allergens.map((allergen) => (
+                        <span
+                          key={allergen}
+                          className="meal-allergens-tag-pill"
+                          style={{
+                            borderColor: `${getAllergenColor(allergen)}45`,
+                            backgroundColor: getAllergenBgColor(allergen),
+                          }}
+                          data-testid={`affected-group-allergen-${grp.groupKey}-${allergen}`}
+                        >
+                          <AllergenIcon allergenKey={allergen} size={14} />
+                          <span>{getAllergenDisplayLabel(allergen)}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                )}
+                ))}
               </div>
             </div>
           )}
-        </div>
-      )}
-      </>
+
+          {/* Dashboard bottom group: Es kocht (edit mode) + Finalize (edit mode) + subtle Status at the bottom of the page */}
+          {isDashboard ? (
+            <div className="meal-allergens-dashboard-bottom-group" data-testid="meal-allergens-dashboard-bottom">
+              {showEditControls && (
+                <div className="meal-allergens-dashboard-cook-bottom">
+                  {renderCooksField()}
+                </div>
+              )}
+              <div className="meal-allergens-dashboard-bottom-footer" data-testid="allergens-editor-status-row">
+                {showEditControls && renderFinalizeSection()}
+                <div className="meal-allergens-dashboard-status-subtle">
+                  <div className="meal-allergens-status-group">
+                    <div className="meal-allergens-editor-plan-subtitle" data-testid="allergens-editor-status">
+                      Status: <strong>{statusText}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="meal-allergens-history-btn"
+                      onClick={() => setIsHistoryModalOpen(true)}
+                      title={t('viewHistory') || 'Historie anzeigen'}
+                      aria-label={t('viewHistory') || 'Historie anzeigen'}
+                      data-testid="allergens-history-btn"
+                    >
+                      <History size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            canWrite && renderFinalizeSection()
+          )}
+        </>
       )}
 
       {/* Component Editor Popover (Modal on desktop, Bottom Sheet on mobile) */}
-      {canWrite && editingComponentIdx !== null && mealComponents[editingComponentIdx] && (
+      {showEditControls && editingComponentIdx !== null && mealComponents[editingComponentIdx] && (
         <>
           <div
             className="meal-component-popover-desktop-backdrop"

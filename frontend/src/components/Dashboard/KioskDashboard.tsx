@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../hooks/useRealtime';
 import { useIdleTimer } from '../../hooks/useIdleTimer';
@@ -17,11 +17,12 @@ import {
   isLebensmittelAllergen,
   isDietPreference,
   getAllergenDisplayLabel,
-  findMatchingComponentsForAllergy,
-  abbreviateComponentName,
+  findAffectedGroupsForMealComponents,
+  findComponentMatchesForAllergies,
   createEmptyMealAllergenDay,
   type MealAllergenComponent,
   type AllergyCountItem,
+  type GroupComponentAllergenMatch,
 } from '../../utils/mealAllergens';
 import {
   UtensilsCrossed,
@@ -36,7 +37,6 @@ import {
   BookOpen,
   Pencil,
   Check,
-  ArrowLeft,
   MessageSquare,
   Sparkles,
   ListTodo,
@@ -122,6 +122,7 @@ interface RealtimeEvent {
 }
 
 export type DashboardNavTab = 'home' | 'todos' | 'allergies' | 'infoPages';
+export type DashboardAllergiesSubTab = 'components' | 'groups';
 
 export interface KioskDashboardProps {
   onBackToPortal?: () => void;
@@ -147,6 +148,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     canEditInDashboard && (!embedded || hasPermission('meal_allergens.write'));
   const [allergiesData, setAllergiesData] = useState<AllergiesSummaryData | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardNavTab>('home');
+  const [allergiesSubTab, setAllergiesSubTab] = useState<DashboardAllergiesSubTab>('components');
   const [activeInfoPageId, setActiveInfoPageId] = useState<string | null>(null);
   const [taskToConfirm, setTaskToConfirm] = useState<string | null>(null);
   const [taskInfoKey, setTaskInfoKey] = useState<string | null>(null);
@@ -337,10 +339,12 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     return new Date();
   };
 
-  const effectiveActiveTab: DashboardNavTab =
-    activeTab === 'allergies' && !canViewAllergiesSummary ? 'home' : activeTab;
+  const canOpenAllergiesTab = canViewAllergiesSummary || canEditMealAllergens;
 
-  const canChangeDate = effectiveActiveTab === 'home' && !isEditingAllergens;
+  const effectiveActiveTab: DashboardNavTab =
+    activeTab === 'allergies' && !canOpenAllergiesTab ? 'home' : activeTab;
+
+  const canChangeDate = effectiveActiveTab === 'home';
 
   const handlePrevDay = () => {
     if (!canChangeDate) return;
@@ -380,6 +384,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
 
   const resetDashboardToToday = useCallback(() => {
     setActiveTab('home');
+    setAllergiesSubTab('components');
     setActiveInfoPageId(null);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
@@ -413,7 +418,21 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     if (tab === 'infoPages') {
       setActiveInfoPageId(null);
     }
+    if (tab === 'allergies') {
+      setAllergiesSubTab('components');
+    }
     setActiveTab(tab);
+    if (contentAreaRef.current) {
+      contentAreaRef.current.scrollTop = 0;
+    }
+  }, []);
+
+  const openAllergiesTab = useCallback((subTab: DashboardAllergiesSubTab = 'components') => {
+    setIsEditingAllergens(false);
+    setTaskToConfirm(null);
+    setTaskInfoKey(null);
+    setAllergiesSubTab(subTab);
+    setActiveTab('allergies');
     if (contentAreaRef.current) {
       contentAreaRef.current.scrollTop = 0;
     }
@@ -504,19 +523,52 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     }
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergiesSubTab('components');
+    setActiveTab('allergies');
     setIsEditingAllergens(true);
+    if (contentAreaRef.current) {
+      contentAreaRef.current.scrollTop = 0;
+    }
   };
 
-  const allergenComponents: MealAllergenComponent[] =
-    data?.allergen_meal_components && data.allergen_meal_components.length > 0
-      ? data.allergen_meal_components
-      : (allergiesData?.meal_components || []);
+  const allergenComponents: MealAllergenComponent[] = useMemo(
+    () =>
+      data?.allergen_meal_components && data.allergen_meal_components.length > 0
+        ? data.allergen_meal_components
+        : allergiesData?.meal_components || [],
+    [data?.allergen_meal_components, allergiesData?.meal_components]
+  );
+
+  const uniqueDayAllergens = useMemo(() => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const comp of allergenComponents) {
+      for (const allergen of comp.allergens || []) {
+        const key = allergen.trim();
+        if (key && !seen.has(key.toLowerCase())) {
+          seen.add(key.toLowerCase());
+          result.push(key);
+        }
+      }
+    }
+    return result;
+  }, [allergenComponents]);
 
   const hasAllergensAdded =
     allergenComponents.length > 0 &&
     (Boolean(data?.has_allergen_record) || allergenComponents.some((c) => c.allergens && c.allergens.length > 0));
 
-  const showAllergensSection = hasAllergensAdded || canEditAllergensOnDashboard;
+  const hasAllergyConflictsForDay = useMemo(
+    () =>
+      findAffectedGroupsForMealComponents(
+        allergenComponents,
+        allergiesData,
+        t('employeeAllergiesTitle') || 'Mitarbeitende'
+      ).length > 0,
+    [allergenComponents, allergiesData]
+  );
+
+  const showAllergensSummaryBox = hasAllergensAdded || canOpenAllergiesTab;
 
   const normalizeTaskKey = useCallback((taskKey: string): string => {
     if (
@@ -873,8 +925,106 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
   const doneTasksCount = sortedTasks.filter((task) => isTaskCompleted(task)).length;
   const todosNavLabel = `${t('todosNav')} (${doneTasksCount}/${totalTasksCount})`;
 
+  const renderMealComponentsAllergensTab = () => (
+    <div className="kiosk-meal-allergens-tab-wrap" data-testid="kiosk-meal-allergens-section">
+      <MealAllergensEditor
+        key={displayDateStr}
+        initialDay={{
+          ...createEmptyMealAllergenDay(displayDateStr),
+          has_allergen_record: Boolean(data?.has_allergen_record),
+          meal_components: allergenComponents,
+          plan_meal_components: data?.meal_components || [],
+          plan_cook_name: data?.who_is_cooking || '',
+        }}
+        hidePlanReference={true}
+        isDashboard={true}
+        embedded={embedded}
+        isEditing={isEditingAllergens}
+        canEditOverride={canEditAllergensOnDashboard}
+        onToggleEditing={(editing) => {
+          setIsEditingAllergens(editing);
+          if (!editing) {
+            void fetchDailyBrief(selectedDate);
+            void fetchAllergiesSummary(selectedDate);
+          }
+        }}
+        onBack={() => {
+          setIsEditingAllergens(false);
+          void fetchDailyBrief(selectedDate);
+          void fetchAllergiesSummary(selectedDate);
+        }}
+        onDaySaved={() => {
+          void fetchDailyBrief(selectedDate);
+          void fetchAllergiesSummary(selectedDate);
+        }}
+      />
+    </div>
+  );
+
   const renderAllergiesView = () => {
-    const mealComponents: MealAllergenComponent[] = allergiesData?.meal_components || [];
+    const mealComponents: MealAllergenComponent[] =
+      allergiesData?.meal_components && allergiesData.meal_components.length > 0
+        ? allergiesData.meal_components
+        : allergenComponents;
+    const matchPrefix = isToday ? t('allergiesMatchTodayPrefix') : t('allergiesMatchDayPrefix');
+
+    const renderGroupMatchBanner = (
+      matches: GroupComponentAllergenMatch[],
+      testId: string
+    ) => {
+      if (matches.length === 0) return null;
+      if (matches.length === 1) {
+        const m = matches[0];
+        return (
+          <div className="kiosk-group-match-banner" data-testid={testId}>
+            <AlertTriangle size={embedded ? 15 : 18} className="kiosk-group-match-banner-icon" />
+            <span className="kiosk-group-match-banner-text">
+              <strong>{matchPrefix}:</strong> {m.allergens.join(', ')} in {m.componentName}
+            </span>
+          </div>
+        );
+      }
+      return (
+        <div className="kiosk-group-match-banner is-multi" data-testid={testId}>
+          <div className="kiosk-group-match-banner-heading">
+            <AlertTriangle size={embedded ? 15 : 18} className="kiosk-group-match-banner-icon" />
+            <strong>{matchPrefix}:</strong>
+          </div>
+          <ul className="kiosk-group-match-banner-list">
+            {matches.map((m, idx) => (
+              <li key={idx}>
+                {m.allergens.join(', ')} in {m.componentName}
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    };
+
+    const employeeEntries: AllergyCountItem[] =
+      allergiesData?.employee_items && allergiesData.employee_items.length > 0
+        ? allergiesData.employee_items
+        : (allergiesData?.employees || []).map((name) => ({
+            name,
+            count: allergiesData?.employee_counts?.[name] || 1,
+            category: isDietPreference(name)
+              ? 'ernaehrung'
+              : isLebensmittelAllergen(name)
+              ? 'lebensmittel'
+              : 'andere',
+            is_food: isLebensmittelAllergen(name),
+          }));
+
+    const employeeFoodAllergies = employeeEntries
+      .filter(
+        (entry) =>
+          entry.is_food ??
+          (Boolean(allergiesData?.food_employees && allergiesData.food_employees.includes(entry.name)) ||
+            isLebensmittelAllergen(entry.name))
+      )
+      .map((entry) => entry.name);
+    const employeeMatches = findComponentMatchesForAllergies(employeeFoodAllergies, mealComponents);
+    const hasEmployeeMatch = employeeMatches.length > 0;
 
     return (
       <div className="kiosk-allergies-view">
@@ -897,12 +1047,30 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                   is_food: isLebensmittelAllergen(name),
                 }));
 
+          const groupFoodAllergies = groupEntries
+            .filter(
+              (entry) =>
+                entry.is_food ??
+                (Boolean(grp.food_allergies && grp.food_allergies.includes(entry.name)) ||
+                  isLebensmittelAllergen(entry.name))
+            )
+            .map((entry) => entry.name);
+          const groupMatches = findComponentMatchesForAllergies(groupFoodAllergies, mealComponents);
+          const hasGroupMatch = groupMatches.length > 0;
+
           return (
             <section key={grp.group_id} className="kiosk-card kiosk-card-allergies-group">
-              <div className="kiosk-card-header">
-                <AlertCircle size={embedded ? 18 : 22} className="kiosk-card-header-icon" />
+              <div
+                className={`kiosk-card-header ${hasGroupMatch ? 'has-match' : ''}`}
+                data-testid={`group-card-header-${grp.group_id}`}
+                data-has-match={hasGroupMatch ? 'true' : 'false'}
+              >
+                {hasGroupMatch && (
+                  <AlertCircle size={embedded ? 18 : 22} className="kiosk-card-header-icon" />
+                )}
                 <span>{grp.group_name}</span>
               </div>
+              {renderGroupMatchBanner(groupMatches, `group-card-warning-${grp.group_id}`)}
               <div className="kiosk-allergies-list">
                 {groupEntries && groupEntries.length > 0 ? (
                   groupEntries.map((entry: AllergyCountItem, idx: number) => {
@@ -913,18 +1081,11 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                         isLebensmittelAllergen(entry.name));
                     const display = getAllergenDisplayLabel(entry.name);
                     const count = entry.count || grp.counts?.[entry.name] || 1;
-                    const matchingComponents = isFood
-                      ? findMatchingComponentsForAllergy(entry.name, mealComponents)
-                      : [];
-                    const hasWarning = matchingComponents.length > 0;
 
                     return (
-                      <div
-                        key={idx}
-                        className={`kiosk-allergy-item-wrapper ${hasWarning ? 'has-warning' : ''}`}
-                      >
+                      <div key={idx} className="kiosk-allergy-item-wrapper">
                         <span
-                          className={`kiosk-allergy-badge ${isDiet ? 'kiosk-allergy-badge-diet' : ''} ${hasWarning ? 'kiosk-allergy-badge-warning' : ''}`}
+                          className={`kiosk-allergy-badge ${isDiet ? 'kiosk-allergy-badge-diet' : ''}`}
                           data-testid={`group-allergy-badge-${grp.group_id}-${idx}`}
                         >
                           {isDiet && (
@@ -967,20 +1128,6 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                             </span>
                           )}
                         </span>
-                        {hasWarning && (
-                          <span
-                            className="kiosk-allergy-match-warning"
-                            data-testid={`group-allergy-warning-${grp.group_id}-${idx}`}
-                            title={matchingComponents.join(', ')}
-                          >
-                            <AlertTriangle size={embedded ? 14 : 18} className="kiosk-warning-icon" />
-                            <span className="kiosk-warning-text">
-                              {matchingComponents
-                                .map((c) => abbreviateComponentName(c, 16))
-                                .join(', ')}
-                            </span>
-                          </span>
-                        )}
                       </div>
                     );
                   })
@@ -993,26 +1140,20 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
         })}
 
         <section className="kiosk-card kiosk-card-allergies-employees">
-          <div className="kiosk-card-header">
-            <AlertCircle size={embedded ? 18 : 22} className="kiosk-card-header-icon" />
+          <div
+            className={`kiosk-card-header ${hasEmployeeMatch ? 'has-match' : ''}`}
+            data-testid="employee-card-header"
+            data-has-match={hasEmployeeMatch ? 'true' : 'false'}
+          >
+            {hasEmployeeMatch && (
+              <AlertCircle size={embedded ? 18 : 22} className="kiosk-card-header-icon" />
+            )}
             <span>{t('employeeAllergiesTitle')}</span>
           </div>
+          {renderGroupMatchBanner(employeeMatches, 'employee-card-warning')}
           <div className="kiosk-allergies-list">
-            {(allergiesData?.employee_items && allergiesData.employee_items.length > 0) ||
-            (allergiesData?.employees && allergiesData.employees.length > 0) ? (
-              (allergiesData?.employee_items && allergiesData.employee_items.length > 0
-                ? allergiesData.employee_items
-                : (allergiesData?.employees || []).map((name) => ({
-                    name,
-                    count: allergiesData?.employee_counts?.[name] || 1,
-                    category: isDietPreference(name)
-                      ? 'ernaehrung'
-                      : isLebensmittelAllergen(name)
-                      ? 'lebensmittel'
-                      : 'andere',
-                    is_food: isLebensmittelAllergen(name),
-                  }))
-              ).map((entry: AllergyCountItem, idx: number) => {
+            {employeeEntries.length > 0 ? (
+              employeeEntries.map((entry: AllergyCountItem, idx: number) => {
                 const isDiet = entry.category === 'ernaehrung' || isDietPreference(entry.name);
                 const isFood =
                   entry.is_food ??
@@ -1022,18 +1163,11 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                   ) || isLebensmittelAllergen(entry.name));
                 const display = getAllergenDisplayLabel(entry.name);
                 const count = entry.count || (allergiesData as any)?.employee_counts?.[entry.name] || 1;
-                const matchingComponents = isFood
-                  ? findMatchingComponentsForAllergy(entry.name, mealComponents)
-                  : [];
-                const hasWarning = matchingComponents.length > 0;
 
                 return (
-                  <div
-                    key={idx}
-                    className={`kiosk-allergy-item-wrapper ${hasWarning ? 'has-warning' : ''}`}
-                  >
+                  <div key={idx} className="kiosk-allergy-item-wrapper">
                     <span
-                      className={`kiosk-allergy-badge kiosk-allergy-badge-employee ${isDiet ? 'kiosk-allergy-badge-diet' : ''} ${hasWarning ? 'kiosk-allergy-badge-warning' : ''}`}
+                      className={`kiosk-allergy-badge kiosk-allergy-badge-employee ${isDiet ? 'kiosk-allergy-badge-diet' : ''}`}
                       data-testid={`employee-allergy-badge-${idx}`}
                     >
                       {isDiet && (
@@ -1076,20 +1210,6 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                         </span>
                       )}
                     </span>
-                    {hasWarning && (
-                      <span
-                        className="kiosk-allergy-match-warning kiosk-allergy-match-warning-employee"
-                        data-testid={`employee-allergy-warning-${idx}`}
-                        title={matchingComponents.join(', ')}
-                      >
-                        <AlertTriangle size={embedded ? 14 : 18} className="kiosk-warning-icon" />
-                        <span className="kiosk-warning-text">
-                          {matchingComponents
-                            .map((c) => abbreviateComponentName(c, 16))
-                            .join(', ')}
-                        </span>
-                      </span>
-                    )}
                   </div>
                 );
               })
@@ -1147,73 +1267,43 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
           </div>
         </div>
 
-        {/* Header: Centered date (or allergens editor title + back button) */}
+        {/* Header: Centered date with left/right arrows on Home */}
         <header className="kiosk-header" data-testid="kiosk-dashboard-header">
-          {isEditingAllergens ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingAllergens(false);
-                  void fetchDailyBrief(selectedDate);
-                  void fetchAllergiesSummary(selectedDate);
-                }}
-                className="kiosk-header-back-btn"
-                data-testid="allergens-editor-back-btn"
-                title={t('back') || 'Zurück'}
-                aria-label={t('back') || 'Zurück'}
-              >
-                <ArrowLeft size={embedded ? 20 : 26} />
-                <span>{t('back') || 'Zurück'}</span>
-              </button>
-
-              <h1 className="kiosk-header-date">
-                <span className="kiosk-header-date-text">
-                  {t('allergensForDate')} {formattedDate}
-                </span>
-              </h1>
-
-              <div className="kiosk-header-right" />
-            </>
+          {canChangeDate ? (
+            <button
+              onClick={handlePrevDay}
+              className="kiosk-header-nav-btn left"
+              title={t('previousDay')}
+              aria-label={t('previousDay')}
+            >
+              <ChevronLeft size={embedded ? 24 : 36} />
+            </button>
           ) : (
-            <>
-              {canChangeDate ? (
-                <button
-                  onClick={handlePrevDay}
-                  className="kiosk-header-nav-btn left"
-                  title={t('previousDay')}
-                  aria-label={t('previousDay')}
-                >
-                  <ChevronLeft size={embedded ? 24 : 36} />
-                </button>
-              ) : (
-                <div className="kiosk-header-right" />
-              )}
+            <div className="kiosk-header-right" />
+          )}
 
-              <h1 className="kiosk-header-date">
-                <span className="kiosk-header-date-text">{formattedDate}</span>
-              </h1>
+          <h1 className="kiosk-header-date">
+            <span className="kiosk-header-date-text">{formattedDate}</span>
+          </h1>
 
-              {canChangeDate ? (
-                <button
-                  onClick={handleNextDay}
-                  className="kiosk-header-nav-btn right"
-                  title={t('nextDay')}
-                  aria-label={t('nextDay')}
-                >
-                  <ChevronRight size={embedded ? 24 : 36} />
-                </button>
-              ) : (
-                <div className="kiosk-header-right" />
-              )}
-            </>
+          {canChangeDate ? (
+            <button
+              onClick={handleNextDay}
+              className="kiosk-header-nav-btn right"
+              title={t('nextDay')}
+              aria-label={t('nextDay')}
+            >
+              <ChevronRight size={embedded ? 24 : 36} />
+            </button>
+          ) : (
+            <div className="kiosk-header-right" />
           )}
         </header>
 
         {/* Content Area (displayed between header (date) and footer (nav buttons)) */}
         <main
           ref={contentAreaRef}
-          className={`kiosk-content-area ${isEditingAllergens ? 'editing-allergens' : ''}`}
+          className="kiosk-content-area"
         >
           {error && (
             <div className="kiosk-error-banner">
@@ -1222,28 +1312,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
             </div>
           )}
 
-          {isEditingAllergens ? (
-            <MealAllergensEditor
-              initialDay={{
-                ...createEmptyMealAllergenDay(displayDateStr),
-                has_allergen_record: Boolean(data?.has_allergen_record),
-                meal_components: allergenComponents,
-                plan_meal_components: data?.meal_components || [],
-                plan_cook_name: data?.who_is_cooking || '',
-              }}
-              hidePlanReference={true}
-              isDashboard={true}
-              onBack={() => {
-                setIsEditingAllergens(false);
-                void fetchDailyBrief(selectedDate);
-                void fetchAllergiesSummary(selectedDate);
-              }}
-              onDaySaved={() => {
-                void fetchDailyBrief(selectedDate);
-                void fetchAllergiesSummary(selectedDate);
-              }}
-            />
-          ) : effectiveActiveTab === 'home' ? (
+          {effectiveActiveTab === 'home' ? (
             <>
               {/* Card 2: Shows who is cooking. Header on top left: "Koch / Köchin" */}
               <section className="kiosk-card kiosk-card-cook">
@@ -1290,48 +1359,69 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                     )}
                   </div>
 
-                  {showAllergensSection && (
-                    <div className="kiosk-meal-allergens-section" data-testid="kiosk-meal-allergens-section">
-                      <div className="kiosk-meal-allergens-header">
-                        <span>{t('componentsAndAllergensLabel')}</span>
-                        {canEditAllergensOnDashboard && (
-                          <button
-                            type="button"
-                            className="kiosk-meal-allergens-edit-btn"
-                            onClick={(e) => openMealAllergensEditor(e)}
-                            title={t('editMealAllergens')}
-                            aria-label={t('editMealAllergens')}
-                            data-testid="kiosk-edit-meal-allergens-btn"
+                  {showAllergensSummaryBox && (
+                    <div
+                      className={`kiosk-allergens-summary-box ${canOpenAllergiesTab ? 'clickable' : ''}`}
+                      data-testid="kiosk-allergens-summary-box"
+                      role={canOpenAllergiesTab ? 'button' : undefined}
+                      tabIndex={canOpenAllergiesTab ? 0 : undefined}
+                      aria-label={
+                        canOpenAllergiesTab
+                          ? `${isToday ? t('allergensTodayTitle') : t('allergensDayTitle')} – ${t('allergensDetails')}`
+                          : undefined
+                      }
+                      onClick={canOpenAllergiesTab ? () => openAllergiesTab('components') : undefined}
+                      onKeyDown={
+                        canOpenAllergiesTab
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openAllergiesTab('components');
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="kiosk-allergens-summary-header">
+                        <span
+                          className="kiosk-allergens-summary-title"
+                          data-testid="kiosk-allergens-summary-title"
+                        >
+                          {isToday ? t('allergensTodayTitle') : t('allergensDayTitle')}
+                        </span>
+                        {canOpenAllergiesTab && (
+                          <span
+                            className="kiosk-allergens-details-btn"
+                            data-testid="kiosk-allergens-details-btn"
+                            aria-hidden="true"
                           >
-                            <Pencil size={embedded ? 14 : 18} />
-                          </button>
+                            <span>{t('allergensDetails')}</span>
+                            <ChevronRight size={embedded ? 15 : 18} />
+                          </span>
                         )}
                       </div>
-                      {hasAllergensAdded && (
-                        <div className="kiosk-meal-allergens-list" data-testid="kiosk-meal-allergens-list">
-                          {allergenComponents.map((comp, idx) => (
-                            <div
-                              key={idx}
-                              className="kiosk-allergen-comp-row"
-                              data-testid={`kiosk-allergen-comp-${idx}`}
-                            >
-                              <span className="kiosk-allergen-comp-name">
-                                {comp.name?.trim() || t('unnamedComponent')}
-                              </span>
-                              <div className="kiosk-allergen-comp-badges">
-                                <MealComponentAllergenBadges
-                                  allergens={comp.allergens}
-                                  compIdx={idx}
-                                  allergiesContext={allergiesData}
-                                  emptyLabel={t('noAllergies')}
-                                  emptyClassName="kiosk-allergen-pill-none"
-                                  pillClassName="kiosk-allergen-pill"
-                                  testIdPrefix="kiosk-"
-                                />
-                              </div>
-                            </div>
-                          ))}
+                      {uniqueDayAllergens.length > 0 ? (
+                        <div
+                          className="kiosk-allergens-summary-badges"
+                          data-testid="kiosk-allergens-summary-badges"
+                        >
+                          <MealComponentAllergenBadges
+                            allergens={uniqueDayAllergens}
+                            compIdx={0}
+                            allergiesContext={allergiesData}
+                            emptyLabel={t('noAllergens')}
+                            emptyClassName="kiosk-allergen-pill-none"
+                            pillClassName="kiosk-allergen-pill"
+                            testIdPrefix="kiosk-summary-"
+                          />
                         </div>
+                      ) : (
+                        <span
+                          className="kiosk-allergens-summary-empty"
+                          data-testid="kiosk-allergens-summary-empty"
+                        >
+                          {hasAllergensAdded ? t('noAllergens') : t('noAllergensEnteredYet')}
+                        </span>
                       )}
                     </div>
                   )}
@@ -1541,8 +1631,42 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
               </div>
             </section>
           ) : effectiveActiveTab === 'allergies' ? (
-            <div className="kiosk-tab-scroll-view" data-testid="kiosk-allergies-section">
-              {renderAllergiesView()}
+            <div className="kiosk-allergies-page" data-testid="kiosk-allergies-section">
+              <div
+                className="kiosk-allergies-subtabs"
+                role="tablist"
+                aria-label={t('allergiesNav')}
+                data-testid="kiosk-allergies-subtabs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={allergiesSubTab === 'components'}
+                  className={`kiosk-allergies-subtab-btn ${allergiesSubTab === 'components' ? 'active' : ''}`}
+                  onClick={() => setAllergiesSubTab('components')}
+                  data-testid="kiosk-allergies-subtab-components"
+                >
+                  {t('allergensComponentsTab')}
+                </button>
+                {canViewAllergiesSummary && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={allergiesSubTab === 'groups'}
+                    className={`kiosk-allergies-subtab-btn ${allergiesSubTab === 'groups' ? 'active' : ''}`}
+                    onClick={() => setAllergiesSubTab('groups')}
+                    data-testid="kiosk-allergies-subtab-groups"
+                  >
+                    {t('allergiesGroupOverviewTab')}
+                  </button>
+                )}
+              </div>
+
+              <div className="kiosk-tab-scroll-view">
+                {allergiesSubTab === 'components' || !canViewAllergiesSummary
+                  ? renderMealComponentsAllergensTab()
+                  : renderAllergiesView()}
+              </div>
             </div>
           ) : (
             <InfoPagesView
@@ -1555,18 +1679,19 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
 
         {/* Navigation bar at the bottom: max width, fixed height */}
         <footer className="kiosk-bottom-nav">
-          {/* Home + TODOs (done/total) + Allergien/Ernährung + Anleitungen */}
+          {/* Heute + TODOs (done/total) + Allergien + Anleitungen */}
           <div className="kiosk-nav-left">
             <button
               onClick={handleHomeNavClick}
               className={`kiosk-nav-btn kiosk-nav-home-btn ${effectiveActiveTab === 'home' ? 'active' : ''}`}
               data-active={effectiveActiveTab === 'home' ? 'true' : 'false'}
               aria-current={effectiveActiveTab === 'home' ? 'page' : undefined}
-              title={t('home')}
-              aria-label={t('home')}
+              title={t('today')}
+              aria-label={t('today')}
               data-testid="kiosk-home-btn"
             >
-              <Home size={embedded ? 18 : 24} />
+              <Home size={embedded ? 16 : 20} />
+              <span className="kiosk-nav-label">{t('today')}</span>
             </button>
 
             <button
@@ -1579,21 +1704,30 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
               data-testid="kiosk-todos-btn"
             >
               <ListTodo size={embedded ? 16 : 20} />
-              <span>{todosNavLabel}</span>
+              <span className="kiosk-nav-label">{todosNavLabel}</span>
             </button>
 
-            {canViewAllergiesSummary && (
+            {canOpenAllergiesTab && (
               <button
-                onClick={() => handleSelectTab('allergies')}
+                onClick={() => openAllergiesTab('components')}
                 className={`kiosk-nav-btn ${effectiveActiveTab === 'allergies' ? 'active' : ''}`}
                 data-active={effectiveActiveTab === 'allergies' ? 'true' : 'false'}
                 aria-current={effectiveActiveTab === 'allergies' ? 'page' : undefined}
-                title={t('allergies')}
-                aria-label={t('allergies')}
+                title={t('allergiesNav')}
+                aria-label={t('allergiesNav')}
                 data-testid="kiosk-allergies-btn"
               >
-                <UtensilsCrossed size={embedded ? 16 : 20} />
-                <span>{t('allergies')}</span>
+                <span className="kiosk-nav-icon-wrap">
+                  <UtensilsCrossed size={embedded ? 16 : 20} />
+                  {hasAllergyConflictsForDay && (
+                    <span
+                      className="kiosk-nav-alert-dot"
+                      data-testid="kiosk-allergies-alert-dot"
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
+                <span className="kiosk-nav-label">{t('allergiesNav')}</span>
               </button>
             )}
 
@@ -1606,7 +1740,8 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
               aria-label={t('infoPages')}
               data-testid="kiosk-info-pages-btn"
             >
-              <BookOpen size={embedded ? 18 : 22} />
+              <BookOpen size={embedded ? 16 : 20} />
+              <span className="kiosk-nav-label">{t('infoPages')}</span>
             </button>
           </div>
         </footer>
