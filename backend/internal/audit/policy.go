@@ -71,6 +71,20 @@ var AuditRegistry = map[string]EntityPolicy{
 			return snapshot
 		},
 	},
+	"family_photo": {
+		CanUserView: func(user *models.UserWithPermissions, familyID *uuid.UUID) bool {
+			if user.HasPermission("families.all.read") {
+				return true
+			}
+			if familyID != nil && user.IsSelfFamily(*familyID) && user.HasPermission("families.self.selfservice") {
+				return true
+			}
+			return false
+		},
+		SanitizeSnapshot: func(user *models.UserWithPermissions, snapshot map[string]interface{}) map[string]interface{} {
+			return snapshot
+		},
+	},
 	"parent": {
 		CanUserView: func(user *models.UserWithPermissions, familyID *uuid.UUID) bool {
 			if user.HasPermission("families.all.read") {
@@ -226,7 +240,7 @@ func AllowedEntityTypesForUser(user *models.UserWithPermissions) []string {
 
 	var allowed []string
 	if user.HasPermission("families.all.read") || (user.FamilyID != nil && user.HasPermission("families.self.selfservice")) {
-		allowed = append(allowed, "family", "parent")
+		allowed = append(allowed, "family", "family_photo", "parent")
 	}
 	if user.HasPermission("families.all.read") || user.HasPermission("children.all.write") || user.HasPermission("allergies.children.read") || user.HasPermission("allergies.children.write") || (user.FamilyID != nil && user.HasPermission("families.self.selfservice")) {
 		allowed = append(allowed, "child", "child_group_change")

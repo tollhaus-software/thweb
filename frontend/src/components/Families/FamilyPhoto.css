@@ -1,0 +1,823 @@
+/* ============================================================================
+   Family Photo Circular Avatar, Lightbox Modal, Cropper Modal, and Management UI
+   ============================================================================ */
+
+.family-photo-thumb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.05));
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.family-photo-thumb-btn:hover {
+  transform: scale(1.04);
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.family-photo-thumb-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.family-photo-thumb-btn--header {
+  width: 48px;
+  height: 48px;
+}
+
+.family-photo-thumb-btn--table {
+  width: 44px;
+  height: 44px;
+}
+
+.family-photo-thumb-btn--preview {
+  width: 84px;
+  height: 84px;
+}
+
+.family-photo-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Empty Circular Placeholder */
+.family-photo-empty-circle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  vertical-align: middle;
+  box-sizing: border-box;
+}
+
+.family-photo-empty-circle--header {
+  width: 48px;
+  height: 48px;
+}
+
+.family-photo-empty-circle--table {
+  width: 44px;
+  height: 44px;
+}
+
+.family-photo-empty-circle--preview {
+  width: 84px;
+  height: 84px;
+}
+
+.family-photo-empty-circle--interactive {
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.family-photo-empty-circle--interactive:hover {
+  transform: scale(1.04);
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--bg-hover);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.family-photo-empty-circle--interactive:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Blue "+" Upload Badge (bottom-right segment of editable empty circles) */
+.family-photo-empty-add-badge {
+  position: absolute;
+  bottom: 14.64%;
+  right: 14.64%;
+  transform: translate(50%, 50%);
+  border-radius: 50%;
+  background: var(--primary, #2563eb);
+  color: var(--primary-contrast, #ffffff);
+  border: 2px solid var(--bg-surface, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+  z-index: 1;
+}
+
+.family-photo-empty-add-badge svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.family-photo-empty-add-badge--header {
+  width: 20px;
+  height: 20px;
+}
+
+.family-photo-empty-add-badge--table {
+  width: 18px;
+  height: 18px;
+}
+
+.family-photo-empty-add-badge--preview {
+  width: 26px;
+  height: 26px;
+}
+
+.family-photo-empty-add-badge--dialog {
+  width: 42px;
+  height: 42px;
+  border-width: 3px;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.3);
+}
+
+.family-photo-empty-circle--interactive:hover .family-photo-empty-add-badge,
+.self-service-photo-placeholder:hover:not(:disabled) .family-photo-empty-add-badge,
+.family-photo-edit-preview-circle--empty:hover .family-photo-empty-add-badge {
+  background: var(--primary-hover, #1d4ed8);
+}
+
+/* Lightbox Viewer & Seamless Edit Dialog */
+.family-photo-lightbox-overlay {
+  --photo-viewer-size: min(400px, calc(100vw - 5.5rem), calc(100vh - 13.5rem));
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: rgba(10, 14, 22, 0.86);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  box-sizing: border-box;
+  cursor: zoom-out;
+  animation: familyPhotoFadeIn 0.16s ease-out;
+}
+
+.family-photo-lightbox-overlay--editing {
+  cursor: default;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+@keyframes familyPhotoFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.family-photo-lightbox-close {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.65);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+  z-index: 12001;
+}
+
+.family-photo-lightbox-close:hover {
+  background: rgba(15, 23, 42, 0.9);
+  transform: scale(1.06);
+}
+
+.family-photo-viewer-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  padding: 1.25rem;
+  box-sizing: border-box;
+  width: min(calc(100vw - 2rem), max(360px, calc(var(--photo-viewer-size) + 3.5rem)));
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.family-photo-viewer-card--editing {
+  background: var(--bg-surface, #ffffff);
+  color: var(--text, #111827);
+  border-color: var(--border);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+
+.family-photo-viewer-top {
+  width: 100%;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  box-sizing: border-box;
+}
+
+.family-photo-viewer-top--spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.family-photo-viewer-title {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--text-h);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.family-photo-viewer-header-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0.25rem;
+  flex-shrink: 0;
+}
+
+.family-photo-viewer-header-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.family-photo-lightbox-circle-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.family-photo-lightbox-image-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--photo-viewer-size);
+  height: var(--photo-viewer-size);
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  background: #111827;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.family-photo-lightbox-image-wrap--editing {
+  border-color: var(--border-strong, var(--border));
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+.family-photo-lightbox-edit-badge {
+  position: absolute;
+  top: 14.64%;
+  right: 14.64%;
+  transform: translate(50%, -50%);
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-h, #111827);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  z-index: 2;
+}
+
+.family-photo-lightbox-edit-badge:hover {
+  transform: translate(50%, -50%) scale(1.08);
+  background: var(--primary);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+.family-photo-lightbox-edit-badge:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.family-photo-lightbox-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.family-photo-lightbox-img--placeholder {
+  filter: blur(8px);
+  transform: scale(1.04);
+}
+
+.family-photo-viewer-bottom {
+  width: 100%;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid transparent;
+  box-sizing: border-box;
+}
+
+.family-photo-viewer-bottom--editing {
+  justify-content: space-between;
+  border-top-color: var(--border);
+}
+
+.family-photo-lightbox-caption {
+  color: #f8fafc;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  max-width: 100%;
+  line-height: 1.25;
+}
+
+.family-photo-lightbox-hint {
+  color: rgba(248, 250, 252, 0.72);
+  font-size: 0.78rem;
+  font-weight: 400;
+}
+
+.family-photo-edit-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.family-photo-edit-preview-circle {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--border-strong, var(--border));
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.04));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.family-photo-edit-preview-circle--empty {
+  overflow: visible;
+  border: 2px dashed var(--border-strong, var(--border));
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.02));
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.family-photo-edit-preview-circle--empty:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--bg-hover);
+}
+
+.family-photo-edit-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.family-photo-edit-empty-caption {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-style: italic;
+  text-align: center;
+}
+
+/* Cropper Modal */
+.family-photo-crop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 11500;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.family-photo-crop-modal {
+  width: 100%;
+  max-width: 520px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--bg-surface, #ffffff);
+  color: var(--text, #111827);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.family-photo-crop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.family-photo-crop-header h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--text-h);
+}
+
+.family-photo-crop-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.family-photo-crop-stage-outer {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  background: #0f172a;
+  border-radius: 10px;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+.family-photo-crop-viewport {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #1e293b;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.family-photo-crop-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.family-photo-crop-image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: center center;
+}
+
+.family-photo-crop-circle-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.68);
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.family-photo-crop-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+  background-size: 33.3333% 33.3333%;
+  background-position: -0.5px -0.5px;
+}
+
+.family-photo-crop-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.family-photo-crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.family-photo-crop-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.family-photo-crop-zoom-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-h);
+  border-color: var(--border-strong, var(--border));
+}
+
+.family-photo-crop-zoom-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.family-photo-crop-zoom-slider {
+  flex: 1;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.family-photo-crop-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.family-photo-crop-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  font-weight: 500;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.family-photo-crop-tool-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.family-photo-crop-tool-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.family-photo-crop-tool-btn--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.family-photo-crop-tool-btn--primary:hover:not(:disabled) {
+  background: var(--primary);
+  filter: brightness(0.92);
+}
+
+.family-photo-crop-tool-btn--danger {
+  color: var(--danger, #dc2626);
+}
+
+.family-photo-crop-tool-btn--danger:hover:not(:disabled) {
+  border-color: var(--danger, #dc2626);
+}
+
+.family-photo-crop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+/* Families Table Photo Cell */
+.families-photo-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+}
+
+@media (min-width: 769px) {
+  .data-table.families-table th[data-column-id="photo"],
+  .data-table.families-table td[data-column-id="photo"] {
+    width: 1% !important;
+    min-width: 64px !important;
+    max-width: 64px !important;
+    text-align: center;
+    padding-left: 0.45rem;
+    padding-right: 0.45rem;
+  }
+
+  .data-table.families-table td[data-column-id="photo"] .families-photo-cell {
+    display: flex;
+    justify-content: center;
+  }
+}
+
+/* Self-Service Photo Card */
+.self-service-photo-section {
+  margin-bottom: 1.25rem;
+  padding: 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.02));
+}
+
+.self-service-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.self-service-photo-placeholder {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px dashed var(--border-strong, var(--border));
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
+}
+
+.self-service-photo-placeholder:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--bg-hover);
+  transform: scale(1.04);
+}
+
+.self-service-photo-placeholder:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.self-service-photo-info {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.self-service-photo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.self-service-photo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.self-service-photo-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.self-service-photo-btn--danger {
+  color: var(--danger, #dc2626);
+}
+
+.self-service-photo-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Contacts overview family header photo prefix */
+.family-group-row-prefix {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.family-group-row-title-row--with-prefix {
+  flex-wrap: nowrap !important;
+  gap: 0.75rem !important;
+}
+
+.data-table.overview-table tbody.family-card tr.family-group-row td:has(.family-group-row-prefix) {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+@media (max-width: __MOBILE_BREAKPOINT__) {
+  .family-photo-crop-modal {
+    padding: 1rem;
+  }
+
+  .family-photo-lightbox-overlay {
+    --photo-viewer-size: min(360px, calc(100vw - 4rem), calc(100vh - 13rem));
+    padding: 0.75rem;
+  }
+
+  .family-photo-viewer-card {
+    padding: 1rem;
+    width: min(calc(100vw - 1.5rem), max(320px, calc(var(--photo-viewer-size) + 2.5rem)));
+  }
+
+  .family-photo-viewer-bottom--editing {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 52px;
+  }
+
+  .family-photo-thumb-btn--header,
+  .family-photo-empty-circle--header {
+    width: 44px;
+    height: 44px;
+  }
+
+  .family-photo-empty-add-badge--header {
+    width: 18px;
+    height: 18px;
+  }
+
+  .data-table.overview-table tbody.family-card tr.family-group-row .family-group-row-left {
+    display: flex !important;
+    width: 100% !important;
+  }
+
+  .data-table.overview-table tbody.family-card tr.family-group-row .family-group-row-title-row {
+    display: flex !important;
+    width: 100% !important;
+    align-items: center !important;
+  }
+}

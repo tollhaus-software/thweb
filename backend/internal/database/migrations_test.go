@@ -431,6 +431,16 @@ func TestApplySchemaMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected user_sync_tokens table to exist after migrations: %v", err)
 	}
+
+	var familyPhotosTable string
+	err = testDB.QueryRow(`
+		SELECT table_name
+		FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name = 'family_photos';
+	`).Scan(&familyPhotosTable)
+	if err != nil {
+		t.Fatalf("expected family_photos table to exist after migrations: %v", err)
+	}
 }
 
 func TestSQLCanonicalEmailParityWithGo(t *testing.T) {

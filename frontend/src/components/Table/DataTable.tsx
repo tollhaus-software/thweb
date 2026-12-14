@@ -42,6 +42,8 @@ interface DataTableProps<TData> {
   columnVisibilityStorageKey?: string;
   getRowClassName?: (item: any) => string | undefined;
   onRowClick?: (item: any, event: React.MouseEvent<HTMLTableRowElement>) => void;
+  renderGroupRowPrefix?: (item: any) => React.ReactNode;
+  renderGroupRowSuffix?: (item: any) => React.ReactNode;
 }
 
 export function DataTable<TData>({
@@ -69,6 +71,8 @@ export function DataTable<TData>({
   columnVisibilityStorageKey,
   getRowClassName,
   onRowClick,
+  renderGroupRowPrefix,
+  renderGroupRowSuffix,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const resolvedStorageKey = useMemo(() => {
@@ -170,6 +174,7 @@ export function DataTable<TData>({
     const isFormer = origFamily ? isFamilyFormer(origFamily) : false;
     const isHighlightedGroup = Boolean(highlightedRowId && familyId === highlightedRowId);
     const isJumpedGroup = Boolean(jumpedRowId && familyId === jumpedRowId);
+    const prefixContent = renderGroupRowPrefix?.(row.original);
     return (
       <Fragment key={row.id}>
         <tr className={`family-group-row ${isHighlightedGroup ? 'highlighted-row' : ''}`} id={`row-${familyId}`}>
@@ -187,7 +192,13 @@ export function DataTable<TData>({
                   flexShrink: 0,
                 }}
               >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <div
+                  className={`family-group-row-title-row${prefixContent ? ' family-group-row-title-row--with-prefix' : ''}`}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}
+                >
+                  {prefixContent ? (
+                    <span className="family-group-row-prefix">{prefixContent}</span>
+                  ) : null}
                   <span className={`family-name-text${isJumpedGroup ? ' jumped-row-inline-marker' : ''}`}>
                     {isJumpedGroup && (
                       <ArrowRight
@@ -250,6 +261,12 @@ export function DataTable<TData>({
                       <Plus size={14} />
                     </button>
                   )}
+                  {(() => {
+                    const suffixContent = renderGroupRowSuffix?.(row.original);
+                    return suffixContent ? (
+                      <span className="family-group-row-suffix">{suffixContent}</span>
+                    ) : null;
+                  })()}
                 </div>
                 {subHeader && (
                   <div className="family-sub-header-parents">
@@ -622,6 +639,7 @@ export function DataTable<TData>({
                     return (
                       <th
                         key={header.id}
+                        data-column-id={header.column.id}
                         onClick={!shouldRenderColumnsInTh && header.column.getCanSort() ? header.column.getToggleSortingHandler() : undefined}
                         className={isFixed ? 'sticky-col' : undefined}
                         style={{
