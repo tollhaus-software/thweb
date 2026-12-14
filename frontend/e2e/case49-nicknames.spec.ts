@@ -88,6 +88,7 @@ test.describe('Test Case 49: Parent and Employee Nicknames (MGA/PA Scoped)', () 
       localStorage.setItem('token', 'developer@example.com');
     });
     await page.goto('/#parents');
+    await page.waitForLoadState('networkidle');
 
     const evaRow = page.locator('tr').filter({ hasText: 'Eva-Maria' }).first();
     await expect(evaRow).toBeVisible();

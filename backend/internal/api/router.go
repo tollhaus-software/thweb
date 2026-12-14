@@ -115,6 +115,13 @@ func SetupRouter(appStore *store.Store, authenticator *auth.Authenticator, hub *
 		// Parent Self-Service
 		r.With(auth.RequirePermission("families.self.selfservice")).Get("/api/self-service/parents", server.HandleGetSelfServiceParents)
 		r.With(auth.RequirePermission("families.self.selfservice")).Put("/api/self-service/parents", server.HandleUpdateSelfServiceParents)
+		r.With(auth.RequirePermission("families.self.selfservice")).Put("/api/self-service/family-photo", server.HandleUploadSelfServiceFamilyPhoto)
+		r.With(auth.RequirePermission("families.self.selfservice")).Delete("/api/self-service/family-photo", server.HandleDeleteSelfServiceFamilyPhoto)
+
+		// Family Photos
+		r.With(auth.RequireAnyPermission("contacts.all.read", "families.all.read", "families.self.selfservice")).Get("/api/families/{id}/photo", server.HandleGetFamilyPhoto)
+		r.With(auth.RequirePermission("families.all.write")).Put("/api/families/{id}/photo", server.HandleUploadFamilyPhoto)
+		r.With(auth.RequirePermission("families.all.write")).Delete("/api/families/{id}/photo", server.HandleDeleteFamilyPhoto)
 
 		// Family & Child CRUD
 		r.With(auth.RequirePermission("families.all.write")).Post("/api/families", server.HandleCreateFamily)

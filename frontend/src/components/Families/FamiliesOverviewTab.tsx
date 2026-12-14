@@ -3,6 +3,8 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Edit3, UserPlus } from 'lucide-react';
 import { DataTable } from '../Table/DataTable';
 import { MgaLinkIcon } from '../MgaLinkIcon';
+import { FamilyPhotoThumbnail, FamilyPhotoEmptyCircle } from './FamilyPhotoThumbnail';
+import type { FamilyPhotoLightboxTarget } from './FamilyPhotoLightboxModal';
 import {
   type MultiValueEntry,
   getEntryValue,
@@ -43,6 +45,7 @@ export interface ContactsTabProps {
   selectedContactKeys?: Set<string>;
   onToggleSelectContact?: (contactKey: string) => void;
   onExportSingleContact?: (contact: any) => void;
+  onOpenFamilyPhoto?: (target: FamilyPhotoLightboxTarget) => void;
 }
 
 export type FamiliesOverviewTabProps = ContactsTabProps;
@@ -83,6 +86,7 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
   selectedContactKeys,
   onToggleSelectContact,
   onExportSingleContact,
+  onOpenFamilyPhoto,
 }) => {
   const overviewColumns = React.useMemo<ColumnDef<any>[]>(
     () => [
@@ -112,13 +116,18 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
                   }
                 : undefined;
             return (
-              <span className="overview-person-name" style={nameStyle}>
-                {displayName}
-                {hasGroupBadge && (
-                  <span className="overview-child-group-badge">
-                    {displayGroup}
-                  </span>
-                )}
+              <span
+                className="overview-person-name"
+                style={nameStyle}
+              >
+                <span className="overview-child-name-main">
+                  {displayName}
+                  {hasGroupBadge && (
+                    <span className="overview-child-group-badge">
+                      {displayGroup}
+                    </span>
+                  )}
+                </span>
                 {canReadFamiliesAll && (
                   <button
                     type="button"
@@ -146,7 +155,10 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
           const showMgaLinkBtn = Boolean(canReadFamiliesAll && !item.is_caregiver);
           const hasAnyActions = showSelfServiceBtn || showVcardExportBtn || showMgaLinkBtn;
           return (
-            <span className="overview-person-name" style={isIndented ? { paddingLeft: '1.25rem' } : undefined}>
+            <span
+              className="overview-person-name"
+              style={isIndented ? { paddingLeft: '1.25rem' } : undefined}
+            >
               <span className="overview-person-name-left">
                 {selectMode && (
                   <input
@@ -490,6 +502,57 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
     ]
   );
 
+  const renderGroupRowPrefix = React.useCallback(
+    (item: any) => {
+      if (overviewGroupBy !== 'family' || !item?.id) {
+        return null;
+      }
+      const familyName = item.family_name || t('family');
+      // In Contacts, only one's own family photo is editable (even for MGA admins)
+      const isOwnFamily = Boolean(canSelfService && currentFamilyId && item.id === currentFamilyId);
+      const photoUpdatedAt: string | null = item.photo_updated_at || null;
+
+      if (photoUpdatedAt && onOpenFamilyPhoto) {
+        return (
+          <FamilyPhotoThumbnail
+            familyId={item.id}
+            familyName={familyName}
+            photoUpdatedAt={photoUpdatedAt}
+            sizeVariant="header"
+            onOpen={(info) =>
+              onOpenFamilyPhoto({
+                ...info,
+                canEdit: isOwnFamily,
+                editMode: isOwnFamily ? 'self-service' : undefined,
+              })
+            }
+          />
+        );
+      }
+
+      return (
+        <FamilyPhotoEmptyCircle
+          familyId={item.id}
+          familyName={familyName}
+          sizeVariant="header"
+          onClick={
+            isOwnFamily && onOpenFamilyPhoto
+              ? () =>
+                  onOpenFamilyPhoto({
+                    familyId: item.id,
+                    familyName,
+                    photoUpdatedAt: null,
+                    canEdit: true,
+                    editMode: 'self-service',
+                  })
+              : undefined
+          }
+        />
+      );
+    },
+    [overviewGroupBy, canSelfService, currentFamilyId, onOpenFamilyPhoto]
+  );
+
   const getRowClassName = React.useCallback(
     (item: any) => {
       if (!selectMode || item?._rowType !== 'parent') return undefined;
@@ -528,6 +591,7 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
       familyCardMode={overviewGroupBy}
       getRowClassName={getRowClassName}
       onRowClick={selectMode ? handleRowClick : undefined}
+      renderGroupRowPrefix={overviewGroupBy === 'family' ? renderGroupRowPrefix : undefined}
     />
   );
 };

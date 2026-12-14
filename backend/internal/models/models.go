@@ -438,6 +438,21 @@ type Family struct {
 	MentorParentIDs []uuid.UUID `json:"mentor_parent_ids,omitempty"`
 	Notes           string      `json:"notes"`
 	FamilyType      string      `json:"family_type"`
+	PhotoUpdatedAt  *time.Time  `json:"photo_updated_at,omitempty"`
+}
+
+// FamilyPhoto represents a stored family photo and its thumbnail.
+type FamilyPhoto struct {
+	FamilyID  uuid.UUID `json:"family_id"`
+	MimeType  string    `json:"mime_type"`
+	FullData  []byte    `json:"-"`
+	ThumbData []byte    `json:"-"`
+	Width     int       `json:"width"`
+	Height    int       `json:"height"`
+	FileSize  int64     `json:"file_size"`
+	UpdatedBy string    `json:"updated_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // FormatFamilyName formats parents' surnames into a standardized family name:

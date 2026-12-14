@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { X, Plus, Trash2, Phone, Mail, Check, AlertCircle } from 'lucide-react';
+import { X, Plus, Trash2, Phone, Mail, Check, AlertCircle, Camera } from 'lucide-react';
 import { t } from '../../utils/i18n';
 import type { Parent } from '../../types/family';
 import { PHONE_TYPES, type MultiValueEntry } from '../Table/MultiValueListEditor';
+import { FamilyPhotoThumbnail } from './FamilyPhotoThumbnail';
+import { FamilyPhotoCropModal } from './FamilyPhotoCropModal';
+import type { FamilyPhotoLightboxTarget } from './FamilyPhotoLightboxModal';
+import './FamilyPhoto.css';
 
 export interface ParentContactSelfServiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   getAuthHeaders: (headers?: Record<string, string>) => Record<string, string>;
   onSaved?: () => void;
+  onOpenFamilyPhoto?: (target: FamilyPhotoLightboxTarget) => void;
   initialParentId?: string | null;
   userEmail?: string;
 }
@@ -18,6 +23,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
   onClose,
   getAuthHeaders,
   onSaved,
+  onOpenFamilyPhoto,
   initialParentId,
   userEmail,
 }) => {
@@ -25,9 +31,14 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [familyId, setFamilyId] = useState<string | null>(null);
+  const [photoUpdatedAt, setPhotoUpdatedAt] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [parents, setParents] = useState<Parent[]>([]);
   const [selectedParentId, setSelectedParentId] = useState<string>('');
   const focusTargetRef = useRef<{ type: 'phone' | 'email'; index: number } | null>(null);
+  const photoFileInputRef = useRef<HTMLInputElement>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -43,6 +54,8 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
       }
       const data = await res.json();
       const loadedParents: Parent[] = data.parents || [];
+      setFamilyId(data.family_id || null);
+      setPhotoUpdatedAt(data.photo_updated_at || null);
       setParents(loadedParents);
 
       if (loadedParents.length > 0) {
@@ -70,6 +83,10 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
       loadData();
     } else {
       setParents([]);
+      setFamilyId(null);
+      setPhotoUpdatedAt(null);
+      setCropFile(null);
+      setPhotoBusy(false);
       setError(null);
       setSuccess(null);
       focusTargetRef.current = null;
@@ -78,17 +95,89 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !cropFile) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, cropFile, onClose]);
 
   if (!isOpen) return null;
 
   const currentParent = parents.find((p) => p.id === selectedParentId) || parents[0];
+
+  const familyDisplayName = (() => {
+    const surnames = Array.from(
+      new Set(parents.map((p) => (p.last_name || '').trim()).filter(Boolean))
+    );
+    return surnames.length > 0 ? surnames.join(' / ') : t('family');
+  })();
+
+  const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (selected) {
+      setError(null);
+      setSuccess(null);
+      setCropFile(selected);
+    }
+  };
+
+  const handleConfirmCroppedPhoto = async (croppedBlob: Blob) => {
+    setPhotoBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', croppedBlob, 'family-photo.jpg');
+      const res = await fetch('/api/self-service/family-photo', {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: formData,
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setPhotoUpdatedAt(data.photo_updated_at || new Date().toISOString());
+      setCropFile(null);
+      setSuccess(t('familyPhotoUploadSuccess'));
+      onSaved?.();
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        throw err;
+      }
+      throw new Error(t('familyPhotoUploadError'), { cause: err });
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handleDeletePhoto = async () => {
+    if (!window.confirm(t('familyPhotoDeleteConfirm'))) return;
+    setPhotoBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch('/api/self-service/family-photo', {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.error || `HTTP ${res.status}`);
+      }
+      setPhotoUpdatedAt(null);
+      setSuccess(t('familyPhotoDeleteSuccess'));
+      onSaved?.();
+    } catch (err: any) {
+      setError(err?.message || t('familyPhotoUploadError'));
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const updateCurrentParent = (updater: (prev: Parent) => Parent) => {
     setParents((prevList) =>
@@ -284,6 +373,91 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
           </div>
         ) : (
           <div style={{ overflowY: 'auto', flex: 1, paddingRight: '0.25rem' }}>
+            {/* Family Photo Section (applies to the whole family) */}
+            <div className="self-service-photo-section" data-testid="self-service-photo-section">
+              <div style={{ marginBottom: '0.55rem' }}>
+                <label style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-h)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Camera size={16} />
+                  {t('familyPhoto')}
+                </label>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                  {t('familyPhotoHint')}
+                </div>
+              </div>
+
+              <div className="self-service-photo-row">
+                {familyId && photoUpdatedAt ? (
+                  <FamilyPhotoThumbnail
+                    familyId={familyId}
+                    familyName={familyDisplayName}
+                    photoUpdatedAt={photoUpdatedAt}
+                    sizeVariant="preview"
+                    testId="self-service-photo-preview"
+                    onOpen={(info) => onOpenFamilyPhoto?.(info)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="self-service-photo-placeholder"
+                    data-testid="self-service-photo-placeholder"
+                    disabled={photoBusy || saving}
+                    onClick={() => photoFileInputRef.current?.click()}
+                    title={t('familyPhotoUpload')}
+                    aria-label={t('familyPhotoUpload')}
+                  >
+                    <Camera size={24} aria-hidden="true" />
+                    <span
+                      className="family-photo-empty-add-badge family-photo-empty-add-badge--preview"
+                      data-testid="family-photo-add-badge"
+                      aria-hidden="true"
+                    >
+                      <Plus size={16} strokeWidth={3} aria-hidden="true" />
+                    </span>
+                  </button>
+                )}
+
+                <div className="self-service-photo-info">
+                  {!photoUpdatedAt && (
+                    <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                      {t('familyPhotoEmpty')}
+                    </div>
+                  )}
+                  <div className="self-service-photo-actions">
+                    <input
+                      ref={photoFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoFileChange}
+                      data-testid="self-service-photo-file-input"
+                      style={{ display: 'none' }}
+                    />
+                    <button
+                      type="button"
+                      className="self-service-photo-btn"
+                      data-testid="self-service-photo-upload-btn"
+                      disabled={photoBusy || saving}
+                      onClick={() => photoFileInputRef.current?.click()}
+                    >
+                      <Camera size={14} />
+                      <span>{photoUpdatedAt ? t('familyPhotoReplace') : t('familyPhotoUpload')}</span>
+                    </button>
+                    {photoUpdatedAt && (
+                      <button
+                        type="button"
+                        className="self-service-photo-btn self-service-photo-btn--danger"
+                        data-testid="self-service-photo-delete-btn"
+                        disabled={photoBusy || saving}
+                        onClick={handleDeletePhoto}
+                      >
+                        <Trash2 size={14} />
+                        <span>{t('familyPhotoDelete')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {parents.length > 1 && (
               <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
                 {parents.map((p) => {
@@ -621,20 +795,28 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
         )}
 
         <div className="modal-actions" style={{ marginTop: '1rem', borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
-          <button type="button" className="cancel-btn" onClick={onClose} disabled={saving}>
+          <button type="button" className="cancel-btn" onClick={onClose} disabled={saving || photoBusy}>
             {t('cancel')}
           </button>
           <button
             type="button"
             className="submit-btn"
             onClick={handleSave}
-            disabled={loading || saving}
+            disabled={loading || saving || photoBusy}
             data-testid="save-self-service-btn"
           >
             {saving ? t('selfServiceSaving') : t('selfServiceSave')}
           </button>
         </div>
       </div>
+
+      <FamilyPhotoCropModal
+        isOpen={Boolean(cropFile)}
+        file={cropFile}
+        familyName={familyDisplayName}
+        onCancel={() => setCropFile(null)}
+        onConfirm={handleConfirmCroppedPhoto}
+      />
     </div>
   );
 };

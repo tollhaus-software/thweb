@@ -77,6 +77,7 @@ export interface Family {
   mentor_parent_ids?: string[] | null;
   notes?: string;
   family_type?: 'regular' | 'historical_alumni';
+  photo_updated_at?: string | null;
 }
 
 export interface OverviewParent {
@@ -108,6 +109,7 @@ export interface OverviewChild {
 export interface OverviewFamily {
   id: string;
   family_type?: 'regular' | 'historical_alumni';
+  photo_updated_at?: string | null;
   parents: OverviewParent[];
   children?: OverviewChild[];
 }

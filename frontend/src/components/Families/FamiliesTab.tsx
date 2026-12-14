@@ -4,6 +4,8 @@ import { Pencil, Plus, ArrowUpRight } from 'lucide-react';
 import { DataTable } from '../Table/DataTable';
 import { FamilyNotesCell } from '../Table/FamilyNotesEditor';
 import { ChildGroupCell } from '../Children/ChildCells';
+import { FamilyPhotoThumbnail, FamilyPhotoEmptyCircle } from './FamilyPhotoThumbnail';
+import type { FamilyPhotoLightboxTarget } from './FamilyPhotoLightboxModal';
 import { t, formatDisplayDate } from '../../utils/i18n';
 import {
   getFamilyName,
@@ -33,6 +35,7 @@ export interface FamiliesTabProps {
   onOpenManageMentor: (family: Family, anchor: HTMLElement) => void;
   onOpenFamilyNotes: (family: Family, target: { type: 'family' }, anchor: HTMLElement | string) => void;
   onOpenManageGroupChanges: (child: Child, anchor: HTMLElement | string) => void;
+  onOpenFamilyPhoto?: (target: FamilyPhotoLightboxTarget) => void;
 }
 
 export const FamiliesTab: React.FC<FamiliesTabProps> = ({
@@ -55,6 +58,7 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
   onOpenManageMentor,
   onOpenFamilyNotes,
   onOpenManageGroupChanges,
+  onOpenFamilyPhoto,
 }) => {
   const familyColumns = React.useMemo<ColumnDef<any>[]>(
     () => [
@@ -84,6 +88,62 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
                 >
                   {t('alumniBadge')}
                 </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'photo',
+        header: t('familyPhotoColumn') || 'Foto',
+        size: 64,
+        minSize: 60,
+        cell: (info) => {
+          const f = info.row.original;
+          const familyName = f.family_name || getFamilyName(f);
+          const photoUpdatedAt: string | null = f.photo_updated_at || null;
+
+          if (!photoUpdatedAt) {
+            return (
+              <div className="families-photo-cell">
+                <FamilyPhotoEmptyCircle
+                  familyId={f.id}
+                  familyName={familyName}
+                  sizeVariant="table"
+                  testId={`family-photo-empty-${f.id}`}
+                  onClick={
+                    canWriteFamilies && onOpenFamilyPhoto
+                      ? () =>
+                          onOpenFamilyPhoto({
+                            familyId: f.id,
+                            familyName,
+                            photoUpdatedAt: null,
+                            canEdit: true,
+                            editMode: 'admin',
+                          })
+                      : undefined
+                  }
+                />
+              </div>
+            );
+          }
+
+          return (
+            <div className="families-photo-cell">
+              {onOpenFamilyPhoto && (
+                <FamilyPhotoThumbnail
+                  familyId={f.id}
+                  familyName={familyName}
+                  photoUpdatedAt={photoUpdatedAt}
+                  sizeVariant="table"
+                  onOpen={(target) =>
+                    onOpenFamilyPhoto({
+                      ...target,
+                      canEdit: canWriteFamilies,
+                      editMode: canWriteFamilies ? 'admin' : undefined,
+                    })
+                  }
+                />
               )}
             </div>
           );
@@ -458,6 +518,7 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
       mentorPopoverAnchor,
       activeFamilyForMentor,
       families,
+      onOpenFamilyPhoto,
     ]
   );
 
