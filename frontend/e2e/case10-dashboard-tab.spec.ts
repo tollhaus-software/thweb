@@ -1277,8 +1277,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     });
     await expect(dateHeader).toHaveText(initialDateText);
 
-    // 9. Verify date changing (arrows + swiping) is disabled on ALL non-home tabs (TODOs, Allergies, Feedback)
-    for (const nonHomeBtnTestId of ['kiosk-todos-btn', 'kiosk-allergies-btn', 'kiosk-feedback-btn']) {
+    // 9. Verify date changing (arrows + swiping) is disabled on ALL non-home tabs (TODOs, Allergies, Info Pages)
+    for (const nonHomeBtnTestId of ['kiosk-todos-btn', 'kiosk-allergies-btn', 'kiosk-info-pages-btn']) {
       const navBtn = page.getByTestId(nonHomeBtnTestId);
       await expect(navBtn).toBeVisible();
       await navBtn.click();
@@ -1541,6 +1541,10 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     const contentAreaOverflow = await contentArea.evaluate((el) => window.getComputedStyle(el).overflowY);
     expect(contentAreaOverflow).toBe('hidden');
 
+    // Top bar is visible at the very top
+    const topBar = embeddedPage.getByTestId('kiosk-top-bar');
+    await expect(topBar).toBeVisible();
+
     // Header date is visible at top
     const header = embeddedPage.locator('.kiosk-header');
     await expect(header).toBeVisible();
@@ -1580,7 +1584,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
       await cookCard.locator('.kiosk-cook-content').evaluate((el) => window.getComputedStyle(el).fontSize)
     );
     const desktopClockSize = parseFloat(
-      await footer.getByTestId('kiosk-clock').evaluate((el) => window.getComputedStyle(el).fontSize)
+      await topBar.getByTestId('kiosk-clock').evaluate((el) => window.getComputedStyle(el).fontSize)
     );
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1591,7 +1595,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
       await cookCard.locator('.kiosk-cook-content').evaluate((el) => window.getComputedStyle(el).fontSize)
     );
     const mobileClockSize = parseFloat(
-      await footer.getByTestId('kiosk-clock').evaluate((el) => window.getComputedStyle(el).fontSize)
+      await topBar.getByTestId('kiosk-clock').evaluate((el) => window.getComputedStyle(el).fontSize)
     );
 
     expect(mobileHeaderSize).toBeLessThan(desktopHeaderSize);
@@ -2159,5 +2163,77 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     expect(thuBriefRes.ok()).toBeTruthy();
     const thuBrief = await thuBriefRes.json();
     expect(thuBrief.tasks_and_info).not.toContain('wochenabschluss_kueche');
+  });
+
+  test('renders customizable SVG header with feedback on top left and clock on top right', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'developer@example.com');
+    });
+
+    await page.goto('/#dashboard');
+    await page.waitForLoadState('networkidle');
+
+    const embeddedPage = page.locator('.kiosk-tablet-page.embedded');
+    await expect(embeddedPage).toBeVisible();
+
+    const topBar = embeddedPage.getByTestId('kiosk-top-bar');
+    const dateHeader = embeddedPage.locator('.kiosk-header');
+    const footer = embeddedPage.locator('.kiosk-bottom-nav');
+
+    await expect(topBar).toBeVisible();
+    await expect(dateHeader).toBeVisible();
+    await expect(footer).toBeVisible();
+
+    // Feedback button and clock live in top bar, NOT in the bottom nav
+    const feedbackBtn = topBar.getByTestId('kiosk-feedback-btn');
+    const headerLogo = topBar.getByTestId('kiosk-dashboard-logo');
+    const clock = topBar.getByTestId('kiosk-clock');
+
+    await expect(feedbackBtn).toBeVisible();
+    await expect(feedbackBtn).toHaveText('Feedback');
+    await expect(headerLogo).toBeVisible();
+    await expect(clock).toBeVisible();
+    await expect(footer.getByTestId('kiosk-feedback-btn')).toHaveCount(0);
+    await expect(footer.getByTestId('kiosk-clock')).toHaveCount(0);
+
+    // Default SVG logo loads cleanly
+    const defaultSrc = await headerLogo.getAttribute('src');
+    expect(defaultSrc).toBeTruthy();
+    const defaultNaturalWidth = await headerLogo.evaluate((img: HTMLImageElement) => img.naturalWidth);
+    expect(defaultNaturalWidth).toBeGreaterThan(0);
+
+    // Positional verification: top bar is above date header; feedback left < logo center < clock right
+    const topBarBox = await topBar.boundingBox();
+    const dateHeaderBox = await dateHeader.boundingBox();
+    const feedbackBox = await feedbackBtn.boundingBox();
+    const logoBox = await headerLogo.boundingBox();
+    const clockBox = await clock.boundingBox();
+
+    expect(topBarBox).not.toBeNull();
+    expect(dateHeaderBox).not.toBeNull();
+    expect(feedbackBox).not.toBeNull();
+    expect(logoBox).not.toBeNull();
+    expect(clockBox).not.toBeNull();
+
+    if (topBarBox && dateHeaderBox && feedbackBox && logoBox && clockBox) {
+      expect(topBarBox.y + topBarBox.height).toBeLessThanOrEqual(dateHeaderBox.y + 2);
+      expect(feedbackBox.x + feedbackBox.width).toBeLessThanOrEqual(logoBox.x + 2);
+      expect(logoBox.x + logoBox.width).toBeLessThanOrEqual(clockBox.x + 2);
+    }
+
+    // Customizing window.ENV.APP_DASHBOARD_HEADER_URL overrides the header SVG src
+    await page.addInitScript(() => {
+      window.ENV = {
+        ...(window.ENV || {}),
+        APP_DASHBOARD_HEADER_URL: '/favicon.svg',
+      };
+    });
+
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+
+    const customLogo = page.locator('.kiosk-tablet-page.embedded').getByTestId('kiosk-dashboard-logo');
+    await expect(customLogo).toBeVisible();
+    await expect(customLogo).toHaveAttribute('src', '/favicon.svg');
   });
 });

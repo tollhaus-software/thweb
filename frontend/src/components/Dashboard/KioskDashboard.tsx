@@ -5,6 +5,8 @@ import { useIdleTimer } from '../../hooks/useIdleTimer';
 import { useFullyKioskScreensaver } from '../../hooks/useFullyKioskScreensaver';
 import { useSwipeGesture } from '../../hooks/useSwipeGesture';
 import { t, formatDashboardDate } from '../../utils/i18n';
+import { getAppConfig } from '../../config/appConfig';
+import defaultDashboardHeaderSvg from '../../assets/dashboard_logo_default.svg';
 import { AllergenIcon } from '../MealAllergens/AllergenIcon';
 import {
   MealAllergensEditor,
@@ -41,7 +43,7 @@ import {
   Info,
 } from 'lucide-react';
 import { WasherIcon, DryerIcon, LaundryBinIcon, CupboardIcon } from './LaundryIcons';
-import { FeedbackPanel } from './FeedbackModal';
+import { FeedbackModal } from './FeedbackModal';
 import { TaskConfirmModal } from './TaskConfirmModal';
 import { TaskInfoModal } from './TaskInfoModal';
 import { InfoPagesView } from './InfoPagesView';
@@ -119,7 +121,7 @@ interface RealtimeEvent {
   payload?: unknown;
 }
 
-export type DashboardNavTab = 'home' | 'todos' | 'allergies' | 'infoPages' | 'feedback';
+export type DashboardNavTab = 'home' | 'todos' | 'allergies' | 'infoPages';
 
 export interface KioskDashboardProps {
   onBackToPortal?: () => void;
@@ -148,6 +150,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
   const [activeInfoPageId, setActiveInfoPageId] = useState<string | null>(null);
   const [taskToConfirm, setTaskToConfirm] = useState<string | null>(null);
   const [taskInfoKey, setTaskInfoKey] = useState<string | null>(null);
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [isEditingAllergens, setIsEditingAllergens] = useState<boolean>(false);
   const contentAreaRef = useRef<HTMLElement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +162,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     selectedDateRef.current = selectedDate;
   }, [selectedDate]);
 
-  // Live ticking clock in footer
+  // Live ticking clock in top bar
   useEffect(() => {
     const clockTimer = setInterval(() => {
       setCurrentTime(new Date());
@@ -380,6 +383,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setActiveInfoPageId(null);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setIsFeedbackModalOpen(false);
     setIsEditingAllergens(false);
     setSelectedDate(null); // Omitting date fetches "today" from backend
     if (contentAreaRef.current) {
@@ -441,7 +445,8 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     enabled: true,
   });
 
-  const isSwipeDisabled = !canChangeDate || Boolean(taskToConfirm) || Boolean(taskInfoKey);
+  const isSwipeDisabled =
+    !canChangeDate || Boolean(taskToConfirm) || Boolean(taskInfoKey) || isFeedbackModalOpen;
 
   useSwipeGesture(contentAreaRef, {
     onSwipeLeft: handleNextDay,
@@ -1097,9 +1102,51 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     );
   };
 
+  const dashboardHeaderUrl = getAppConfig().dashboardHeaderUrl || defaultDashboardHeaderSvg;
+
   return (
     <div className={`kiosk-tablet-page ${embedded ? 'embedded' : ''}`}>
       <div className="kiosk-tablet-container">
+        {/* Top Bar: Feedback button (left), Customizable SVG header (center), Clock (right) */}
+        <div className="kiosk-top-bar" data-testid="kiosk-top-bar">
+          <div className="kiosk-top-bar-left">
+            <button
+              type="button"
+              onClick={() => setIsFeedbackModalOpen(true)}
+              className={`kiosk-top-bar-btn ${isFeedbackModalOpen ? 'active' : ''}`}
+              data-active={isFeedbackModalOpen ? 'true' : 'false'}
+              aria-haspopup="dialog"
+              aria-expanded={isFeedbackModalOpen}
+              title={t('feedback')}
+              aria-label={t('feedback')}
+              data-testid="kiosk-feedback-btn"
+            >
+              <MessageSquare size={embedded ? 14 : 16} />
+              <span>{t('feedback')}</span>
+            </button>
+          </div>
+
+          <div className="kiosk-top-bar-center">
+            <img
+              src={dashboardHeaderUrl}
+              alt={t('dashboard')}
+              className="kiosk-top-bar-logo"
+              data-testid="kiosk-dashboard-logo"
+            />
+          </div>
+
+          <div className="kiosk-top-bar-right">
+            <div
+              className="kiosk-clock"
+              data-testid="kiosk-clock"
+              data-wake-times={scheduledTimes.join(', ')}
+              title={scheduledTimes.length > 0 ? `Screensaver-Exit: ${scheduledTimes.join(', ')}` : undefined}
+            >
+              {formattedTime}
+            </div>
+          </div>
+        </div>
+
         {/* Header: Centered date (or allergens editor title + back button) */}
         <header className="kiosk-header" data-testid="kiosk-dashboard-header">
           {isEditingAllergens ? (
@@ -1497,22 +1544,18 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
             <div className="kiosk-tab-scroll-view" data-testid="kiosk-allergies-section">
               {renderAllergiesView()}
             </div>
-          ) : effectiveActiveTab === 'infoPages' ? (
+          ) : (
             <InfoPagesView
               embedded={embedded}
               activePageId={activeInfoPageId}
               onSelectPage={setActiveInfoPageId}
             />
-          ) : (
-            <div className="kiosk-tab-scroll-view">
-              <FeedbackPanel embedded={embedded} token={token} />
-            </div>
           )}
         </main>
 
         {/* Navigation bar at the bottom: max width, fixed height */}
         <footer className="kiosk-bottom-nav">
-          {/* Left: Home + TODOs (done/total) + Allergien/Ernährung + Anleitungen + Feedback */}
+          {/* Home + TODOs (done/total) + Allergien/Ernährung + Anleitungen */}
           <div className="kiosk-nav-left">
             <button
               onClick={handleHomeNavClick}
@@ -1565,30 +1608,6 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
             >
               <BookOpen size={embedded ? 18 : 22} />
             </button>
-
-            <button
-              onClick={() => handleSelectTab('feedback')}
-              className={`kiosk-nav-btn ${effectiveActiveTab === 'feedback' ? 'active' : ''}`}
-              data-active={effectiveActiveTab === 'feedback' ? 'true' : 'false'}
-              aria-current={effectiveActiveTab === 'feedback' ? 'page' : undefined}
-              title={t('feedback')}
-              aria-label={t('feedback')}
-              data-testid="kiosk-feedback-btn"
-            >
-              <MessageSquare size={embedded ? 18 : 22} />
-            </button>
-          </div>
-
-          {/* Right: Clock */}
-          <div className="kiosk-nav-right">
-            <div
-              className="kiosk-clock"
-              data-testid="kiosk-clock"
-              data-wake-times={scheduledTimes.join(', ')}
-              title={scheduledTimes.length > 0 ? `Screensaver-Exit: ${scheduledTimes.join(', ')}` : undefined}
-            >
-              {formattedTime}
-            </div>
           </div>
         </footer>
 
@@ -1608,6 +1627,14 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
           infoText={taskInfoKey ? getTaskInfoContent(taskInfoKey) : ''}
           onClose={() => setTaskInfoKey(null)}
           embedded={embedded}
+        />
+
+        {/* Modal for Sending Feedback */}
+        <FeedbackModal
+          isOpen={isFeedbackModalOpen}
+          onClose={() => setIsFeedbackModalOpen(false)}
+          embedded={embedded}
+          token={token}
         />
       </div>
     </div>

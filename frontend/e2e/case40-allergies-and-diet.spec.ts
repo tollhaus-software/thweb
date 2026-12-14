@@ -231,10 +231,10 @@ test.describe('Test Case 40: Allergies & Dietary Preferences (Vegetarisch / Vega
     await expect(infoPagesBtn).toBeVisible();
     await expect(infoPagesBtn.locator('span')).toHaveCount(0);
 
-    // - Feedback button is icon-only
+    // - Feedback button in top bar displays icon + "Feedback" text
     const feedbackBtn = embeddedPage.locator('[data-testid="kiosk-feedback-btn"]');
     await expect(feedbackBtn).toBeVisible();
-    await expect(feedbackBtn.locator('span')).toHaveCount(0);
+    await expect(feedbackBtn.locator('span')).toHaveText('Feedback');
 
     // - Allergien/Ernährung button has icon AND text
     const allergiesBtn = embeddedPage.locator('.kiosk-nav-btn', { hasText: 'Allergien/Ernährung' });

@@ -82,6 +82,7 @@ services:
       APP_TITLE: ${APP_TITLE:-}
       APP_LOGO_FILE: ${APP_LOGO_FILE:-}
       APP_FAVICON_FILE: ${APP_FAVICON_FILE:-}
+      APP_DASHBOARD_HEADER_FILE: ${APP_DASHBOARD_HEADER_FILE:-}
     volumes:
       - ${PRIVACY_DIR:-./testing/privacy}:/etc/thweb/privacy:ro
       - ${INFO_PAGES_DIR:-./testing/info-pages}:/etc/thweb/info-pages:ro

@@ -19,25 +19,27 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     const embeddedPage = page.locator('.kiosk-tablet-page.embedded');
     await expect(embeddedPage).toBeVisible();
 
-    // 5. Verify the "Feedback" button in bottom nav
+    // 5. Verify the "Feedback" button in top bar
     const feedbackBtn = embeddedPage.locator('[data-testid="kiosk-feedback-btn"]');
     await expect(feedbackBtn).toBeVisible();
     await expect(feedbackBtn).toHaveAttribute('title', 'Feedback');
 
-    // 6. Click the Feedback button in bottom nav
+    // 6. Click the Feedback button in top bar to open modal dialog
     await feedbackBtn.click();
     await expect(feedbackBtn).toHaveClass(/active/);
 
-    // 7. Verify inline feedback view appears between header (date) and footer (nav buttons)
-    await expect(embeddedPage.locator('.kiosk-header-date')).toBeVisible();
-    const feedbackView = embeddedPage.locator('[data-testid="kiosk-feedback-view"]');
-    await expect(feedbackView).toBeVisible();
-    await expect(feedbackView.locator('.feedback-modal-title')).toHaveText('Feedback geben');
+    // 7. Verify feedback modal dialog opens with title and close button
+    const feedbackModal = page.locator('[data-testid="feedback-modal"]');
+    await expect(feedbackModal).toBeVisible();
+    await expect(feedbackModal).toHaveAttribute('role', 'dialog');
+    await expect(feedbackModal.locator('.feedback-modal-title')).toHaveText('Feedback geben');
+    await expect(feedbackModal.locator('[data-testid="feedback-modal-close-btn"]')).toBeVisible();
+    await expect(feedbackModal.locator('[data-testid="feedback-cancel-btn"]')).toBeVisible();
 
     // 8. Verify the 3 feedback types
-    const improvementBtn = feedbackView.locator('[data-testid="feedback-type-improvement"]');
-    const errorBtn = feedbackView.locator('[data-testid="feedback-type-error"]');
-    const otherBtn = feedbackView.locator('[data-testid="feedback-type-other"]');
+    const improvementBtn = feedbackModal.locator('[data-testid="feedback-type-improvement"]');
+    const errorBtn = feedbackModal.locator('[data-testid="feedback-type-error"]');
+    const otherBtn = feedbackModal.locator('[data-testid="feedback-type-other"]');
 
     await expect(improvementBtn).toBeVisible();
     await expect(errorBtn).toBeVisible();
@@ -52,9 +54,9 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     await expect(improvementBtn).not.toHaveClass(/active/);
 
     // 9. Verify description field, pre-filled contact email for authenticated user, and submit button disabled state
-    const descInput = feedbackView.locator('[data-testid="feedback-description-input"]');
-    const submitBtn = feedbackView.locator('[data-testid="feedback-submit-btn"]');
-    const contactInput = feedbackView.locator('[data-testid="feedback-contact-input"]');
+    const descInput = feedbackModal.locator('[data-testid="feedback-description-input"]');
+    const submitBtn = feedbackModal.locator('[data-testid="feedback-submit-btn"]');
+    const contactInput = feedbackModal.locator('[data-testid="feedback-contact-input"]');
 
     await expect(descInput).toBeVisible();
     await expect(contactInput).toBeVisible();
@@ -69,10 +71,12 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     // 11. Submit feedback
     await submitBtn.click();
 
-    // 12. Verify success confirmation is displayed
+    // 12. Verify success confirmation is displayed and modal auto-closes
     const successView = page.locator('[data-testid="feedback-modal-success"]');
     await expect(successView).toBeVisible();
     await expect(successView).toContainText('Vielen Dank für Ihr Feedback!');
+    await expect(feedbackModal).not.toBeVisible({ timeout: 5000 });
+    await expect(feedbackBtn).not.toHaveClass(/active/);
 
     // 13. Verify feedback is stored via backend API
     const adminRes = await request.get('/api/admin/feedback', {
@@ -90,7 +94,7 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     expect(created.contact_name).toBe('developer@example.com');
   });
 
-  test('navigates between feedback view and other bottom-nav tabs cleanly', async ({ page }) => {
+  test('can close feedback modal via close button, cancel button, and Escape while keeping current tab active', async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('token', 'developer@example.com');
     });
@@ -99,25 +103,36 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     await page.waitForLoadState('networkidle');
 
     const feedbackBtn = page.locator('[data-testid="kiosk-feedback-btn"]');
-    const homeBtn = page.locator('[data-testid="kiosk-home-btn"]');
     const todosBtn = page.locator('[data-testid="kiosk-todos-btn"]');
+    const feedbackModal = page.locator('[data-testid="feedback-modal"]');
 
-    await feedbackBtn.click();
-    const feedbackView = page.locator('[data-testid="kiosk-feedback-view"]');
-    await expect(feedbackView).toBeVisible();
-    await expect(feedbackBtn).toHaveClass(/active/);
-    await expect(homeBtn).not.toHaveClass(/active/);
-
-    // Switch to TODOs tab
+    // Switch to TODOs tab first
     await todosBtn.click();
-    await expect(feedbackView).not.toBeVisible();
     await expect(todosBtn).toHaveClass(/active/);
-    await expect(feedbackBtn).not.toHaveClass(/active/);
 
-    // Switch back to Home tab
-    await homeBtn.click();
-    await expect(homeBtn).toHaveClass(/active/);
-    await expect(todosBtn).not.toHaveClass(/active/);
+    // Open feedback modal and close via X close button
+    await feedbackBtn.click();
+    await expect(feedbackModal).toBeVisible();
+    await expect(feedbackBtn).toHaveClass(/active/);
+
+    await feedbackModal.locator('[data-testid="feedback-modal-close-btn"]').click();
+    await expect(feedbackModal).not.toBeVisible();
+    await expect(feedbackBtn).not.toHaveClass(/active/);
+    await expect(todosBtn).toHaveClass(/active/);
+
+    // Open again and close via Cancel button
+    await feedbackBtn.click();
+    await expect(feedbackModal).toBeVisible();
+    await feedbackModal.locator('[data-testid="feedback-cancel-btn"]').click();
+    await expect(feedbackModal).not.toBeVisible();
+    await expect(todosBtn).toHaveClass(/active/);
+
+    // Open again and close via Escape key
+    await feedbackBtn.click();
+    await expect(feedbackModal).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(feedbackModal).not.toBeVisible();
+    await expect(todosBtn).toHaveClass(/active/);
   });
 
   test('does not pre-fill contact name when running in kiosk mode', async ({ page }) => {
@@ -129,11 +144,11 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     await expect(feedbackBtn).toBeVisible();
     await feedbackBtn.click();
 
-    const feedbackView = page.locator('[data-testid="kiosk-feedback-view"]');
-    await expect(feedbackView).toBeVisible();
+    const feedbackModal = page.locator('[data-testid="feedback-modal"]');
+    await expect(feedbackModal).toBeVisible();
 
     // Verify contact input is empty in kiosk mode
-    const contactInput = feedbackView.locator('[data-testid="feedback-contact-input"]');
+    const contactInput = feedbackModal.locator('[data-testid="feedback-contact-input"]');
     await expect(contactInput).toBeVisible();
     await expect(contactInput).toHaveValue('');
   });
@@ -149,14 +164,14 @@ test.describe('Test Case 35: Dashboard Feedback Modal', () => {
     const feedbackBtn = page.locator('[data-testid="kiosk-feedback-btn"]');
     await feedbackBtn.click();
 
-    const feedbackView = page.locator('[data-testid="kiosk-feedback-view"]');
-    await expect(feedbackView).toBeVisible();
+    const feedbackModal = page.locator('[data-testid="feedback-modal"]');
+    await expect(feedbackModal).toBeVisible();
 
-    const improvementBtn = feedbackView.locator('[data-testid="feedback-type-improvement"]');
+    const improvementBtn = feedbackModal.locator('[data-testid="feedback-type-improvement"]');
     await expect(improvementBtn).toHaveClass(/active/);
     await expect(improvementBtn).toHaveCSS('color', 'rgb(0, 0, 0)');
 
-    const errorBtn = feedbackView.locator('[data-testid="feedback-type-error"]');
+    const errorBtn = feedbackModal.locator('[data-testid="feedback-type-error"]');
     await errorBtn.click();
     await expect(errorBtn).toHaveClass(/active/);
     await expect(errorBtn).toHaveCSS('color', 'rgb(0, 0, 0)');

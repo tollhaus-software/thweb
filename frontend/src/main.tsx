@@ -46,6 +46,7 @@ declare global {
       APP_TITLE?: string;
       APP_LOGO_URL?: string;
       APP_FAVICON_URL?: string;
+      APP_DASHBOARD_HEADER_URL?: string;
     };
   }
 }

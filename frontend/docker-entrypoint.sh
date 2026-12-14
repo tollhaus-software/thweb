@@ -38,6 +38,22 @@ elif [ -f "/etc/thweb/favicon.png" ]; then
   APP_FAVICON_URL="/favicon.png"
 fi
 
+# Detect injected dashboard header file
+APP_DASHBOARD_HEADER_URL=""
+if [ -n "${APP_DASHBOARD_HEADER_FILE}" ] && [ -f "${APP_DASHBOARD_HEADER_FILE}" ]; then
+  EXT="${APP_DASHBOARD_HEADER_FILE##*.}"
+  cp "${APP_DASHBOARD_HEADER_FILE}" "/usr/share/nginx/html/dashboard-header.${EXT}"
+  APP_DASHBOARD_HEADER_URL="/dashboard-header.${EXT}"
+elif [ -f "/etc/thweb/dashboard-header.svg" ]; then
+  cp /etc/thweb/dashboard-header.svg /usr/share/nginx/html/dashboard-header.svg
+  APP_DASHBOARD_HEADER_URL="/dashboard-header.svg"
+elif [ -f "/etc/thweb/dashboard_header.svg" ]; then
+  cp /etc/thweb/dashboard_header.svg /usr/share/nginx/html/dashboard-header.svg
+  APP_DASHBOARD_HEADER_URL="/dashboard-header.svg"
+elif [ -f "/usr/share/nginx/html/dashboard-header.svg" ]; then
+  APP_DASHBOARD_HEADER_URL="/dashboard-header.svg"
+fi
+
 # Detect and copy environment-specific PWA icons if present
 if [ -n "${APP_FAVICON_FILE}" ]; then
   FAV_DIR=$(dirname "${APP_FAVICON_FILE}")
@@ -121,6 +137,7 @@ fi
 SAFE_APP_TITLE=$(printf '%s' "${APP_TITLE:-}" | sed 's/\\/\\\\/g; s/"/\\"/g')
 SAFE_APP_LOGO_URL=$(printf '%s' "${APP_LOGO_URL}" | sed 's/\\/\\\\/g; s/"/\\"/g')
 SAFE_APP_FAVICON_URL=$(printf '%s' "${APP_FAVICON_URL}" | sed 's/\\/\\\\/g; s/"/\\"/g')
+SAFE_APP_DASHBOARD_HEADER_URL=$(printf '%s' "${APP_DASHBOARD_HEADER_URL}" | sed 's/\\/\\\\/g; s/"/\\"/g')
 
 # Generate runtime env-config.js from container environment variables
 cat <<EOF > /usr/share/nginx/html/env-config.js
@@ -145,6 +162,12 @@ fi
 if [ -n "${SAFE_APP_FAVICON_URL}" ]; then
   cat <<EOF >> /usr/share/nginx/html/env-config.js
 window.ENV.APP_FAVICON_URL = "${SAFE_APP_FAVICON_URL}";
+EOF
+fi
+
+if [ -n "${SAFE_APP_DASHBOARD_HEADER_URL}" ]; then
+  cat <<EOF >> /usr/share/nginx/html/env-config.js
+window.ENV.APP_DASHBOARD_HEADER_URL = "${SAFE_APP_DASHBOARD_HEADER_URL}";
 EOF
 fi
 
