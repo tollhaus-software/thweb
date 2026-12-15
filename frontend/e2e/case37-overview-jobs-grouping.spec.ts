@@ -162,11 +162,12 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     await expect(jobsBtn).toBeVisible();
     await expect(caregiversBtn).toBeVisible();
 
-    // Default grouping is "Gruppen" and encoded in the URL
-    await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'true');
+    // Default grouping is "Familien" and encoded in the URL
+    await expect(familienBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(jobsBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(caregiversBtn).toHaveAttribute('aria-pressed', 'false');
-    await expect(page).toHaveURL(/#contacts\?view=group$/);
+    await expect(page).toHaveURL(/#contacts\?view=family$/);
 
     // =========================================================================
     // Part 2: Switch to "Jobs" grouping mode
@@ -273,9 +274,13 @@ test.describe('Test Case 37: familiesOverview Jobs Grouping and Button Renaming'
     // Part 7: Direct URL navigation via #contacts?view=...
     // =========================================================================
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#contacts?view=group');
+    await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(jobsBtn).toHaveAttribute('aria-pressed', 'false');
+
     await page.goto('/#contacts?view=family');
     await expect(familienBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(jobsBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(gruppenBtn).toHaveAttribute('aria-pressed', 'false');
 
     await page.goto('/#contacts?view=caregiver');
     await expect(caregiversBtn).toHaveAttribute('aria-pressed', 'true');

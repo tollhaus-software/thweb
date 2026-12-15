@@ -52,6 +52,11 @@ import {
   type FamilyPhotoLightboxTarget,
 } from './components/Families/FamilyPhotoLightboxModal';
 import { FamilyPhotoCropModal } from './components/Families/FamilyPhotoCropModal';
+import {
+  saveFamilyPhotoDraft,
+  deleteFamilyPhotoDraft,
+  type FamilyPhotoCropState,
+} from './utils/familyPhotoDraftCache';
 import { FeedbackModal, type FeedbackType } from './components/Dashboard/FeedbackModal';
 import { getAppConfig } from './config/appConfig';
 import { HeaderOverflowMenu } from './components/Header/HeaderOverflowMenu';
@@ -1981,7 +1986,7 @@ const Dashboard: React.FC = () => {
         return view;
       }
     }
-    return 'group';
+    return 'family';
   });
 
   const handleSelectOverviewGroupBy = React.useCallback((view: 'family' | 'group' | 'job' | 'caregiver') => {
@@ -1999,8 +2004,14 @@ const Dashboard: React.FC = () => {
   const [familyPhotoCropTarget, setFamilyPhotoCropTarget] = React.useState<{
     familyId: string;
     familyName: string;
-    file: File;
+    file: Blob;
     editMode: 'admin' | 'self-service';
+    initialCropState?: FamilyPhotoCropState | null;
+  } | null>(null);
+  const [lastFamilyPhotoUpdate, setLastFamilyPhotoUpdate] = React.useState<{
+    familyId: string;
+    photoUpdatedAt: string | null;
+    seq: number;
   } | null>(null);
   const [mgaLifecycleFilter, setMgaLifecycleFilter] = React.useState<'all' | 'active' | 'former'>('active');
   const [contactConsentPopoverAnchor, setContactConsentPopoverAnchor] = React.useState<HTMLElement | null>(null);
@@ -4810,9 +4821,9 @@ const Dashboard: React.FC = () => {
   );
 
   const handleConfirmFamilyPhotoCrop = React.useCallback(
-    async (croppedBlob: Blob) => {
+    async (croppedBlob: Blob, cropState: FamilyPhotoCropState) => {
       if (!familyPhotoCropTarget) return;
-      const { familyId, editMode } = familyPhotoCropTarget;
+      const { familyId, editMode, file: sourceFile } = familyPhotoCropTarget;
       const formData = new FormData();
       formData.append('file', croppedBlob, 'family-photo.jpg');
       const endpoint =
@@ -4830,6 +4841,12 @@ const Dashboard: React.FC = () => {
       }
       const data = await res.json();
       const updatedAt: string = data.photo_updated_at || new Date().toISOString();
+      await saveFamilyPhotoDraft({
+        familyId,
+        photoUpdatedAt: updatedAt,
+        sourceFile,
+        cropState,
+      });
       setFamilies((prev) => {
         const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: updatedAt } : f));
         setCachedData('/api/families', next);
@@ -4840,6 +4857,11 @@ const Dashboard: React.FC = () => {
         setCachedData('/api/contacts', next);
         return next;
       });
+      setLastFamilyPhotoUpdate((prev) => ({
+        familyId,
+        photoUpdatedAt: updatedAt,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
       setFamilyPhotoCropTarget(null);
       setLightboxPhotoTarget(null);
       if (canReadFamiliesAll) fetchFamilies();
@@ -4867,6 +4889,7 @@ const Dashboard: React.FC = () => {
         alert(errData.error || errData.message || t('familyPhotoUploadError'));
         return;
       }
+      await deleteFamilyPhotoDraft(familyId);
       setFamilies((prev) => {
         const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: null } : f));
         setCachedData('/api/families', next);
@@ -4877,6 +4900,11 @@ const Dashboard: React.FC = () => {
         setCachedData('/api/contacts', next);
         return next;
       });
+      setLastFamilyPhotoUpdate((prev) => ({
+        familyId,
+        photoUpdatedAt: null,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
       setLightboxPhotoTarget(null);
       if (canReadFamiliesAll) fetchFamilies();
       if (canReadOverview) fetchOverviewFamilies();
@@ -9116,6 +9144,8 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
             }
           }}
           onOpenFamilyPhoto={setLightboxPhotoTarget}
+          photoModalOpen={Boolean(lightboxPhotoTarget || familyPhotoCropTarget)}
+          lastFamilyPhotoUpdate={lastFamilyPhotoUpdate}
           initialParentId={selfServiceInitialParentId}
           userEmail={user?.email}
         />
@@ -9133,6 +9163,17 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
               familyName: resolvedLightboxPhotoTarget.familyName,
               file,
               editMode: resolvedLightboxPhotoTarget.editMode || 'admin',
+              initialCropState: null,
+            });
+          }}
+          onAdjustCrop={({ blob, cropState }) => {
+            if (!resolvedLightboxPhotoTarget) return;
+            setFamilyPhotoCropTarget({
+              familyId: resolvedLightboxPhotoTarget.familyId,
+              familyName: resolvedLightboxPhotoTarget.familyName,
+              file: blob,
+              editMode: resolvedLightboxPhotoTarget.editMode || 'admin',
+              initialCropState: cropState,
             });
           }}
           onDelete={handleDeleteViewerFamilyPhoto}
@@ -9143,6 +9184,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           isOpen={Boolean(familyPhotoCropTarget)}
           file={familyPhotoCropTarget?.file || null}
           familyName={familyPhotoCropTarget?.familyName}
+          initialCropState={familyPhotoCropTarget?.initialCropState || null}
           onCancel={() => setFamilyPhotoCropTarget(null)}
           onConfirm={handleConfirmFamilyPhotoCrop}
         />

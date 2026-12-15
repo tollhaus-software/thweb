@@ -189,11 +189,12 @@ test.describe('Test Case 48: Parent Contact Self-Service', () => {
     await expect(juliaEditBtn).toBeVisible();
     await expect(thomasEditBtn).toBeVisible();
 
-    // Also verify Header Overflow menu has self-service button
+    // Also verify Header Overflow menu has self-service button labeled "Familienprofil"
     const overflowBtn = page.getByTestId('header-overflow-btn');
     await overflowBtn.click();
     const menuSelfServiceBtn = page.getByTestId('overflow-selfservice-button');
     await expect(menuSelfServiceBtn).toBeVisible();
+    await expect(menuSelfServiceBtn).toHaveText('Familienprofil');
     // Close dropdown
     await page.keyboard.press('Escape');
 
@@ -201,6 +202,7 @@ test.describe('Test Case 48: Parent Contact Self-Service', () => {
     await thomasEditBtn.click();
     const modal = page.getByTestId('self-service-modal');
     await expect(modal).toBeVisible();
+    await expect(modal.locator('h2')).toHaveText('Familienprofil');
 
     // Verify tabs exist for both parents
     const juliaTab = page.getByTestId(`parent-tab-${juliaId}`);

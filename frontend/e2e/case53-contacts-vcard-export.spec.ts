@@ -109,7 +109,7 @@ test.describe('Test Case 53: Export Contacts as vCard (.vcf)', () => {
     await expect(page.locator('tr.overview-parent-row', { hasText: 'Hansi Müller' }).first()).toBeVisible();
 
     // Child rows must NOT have single-contact export button
-    const miaRow = page.locator('tr.overview-child-row', { hasText: 'Mia Müller' });
+    const miaRow = page.locator('tr.overview-child-row', { hasText: 'Mia' });
     await expect(miaRow).toBeVisible();
     await expect(miaRow.locator('.overview-vcard-export-btn')).toHaveCount(0);
 
@@ -156,7 +156,8 @@ test.describe('Test Case 53: Export Contacts as vCard (.vcf)', () => {
     // Single export buttons are hidden in selection mode
     await expect(page.locator('.overview-vcard-export-btn')).toHaveCount(0);
 
-    // Hansi appears in BOTH Group 1 and Group 2; checking the first checkbox should sync both and count as 1
+    // Switch to "Gruppen" view: Hansi appears in BOTH Group 1 and Group 2; checking the first checkbox should sync both and count as 1
+    await page.locator('.overview-grouping-btn', { hasText: 'Gruppen' }).click();
     const hansiCheckboxes = page.getByTestId(`contact-select-checkbox-${hansiParent.id}`);
     await expect(hansiCheckboxes).toHaveCount(2);
     await hansiCheckboxes.first().check();

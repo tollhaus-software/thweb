@@ -1,5 +1,18 @@
 import type { ChildGroupChange } from '../types/family';
-import { CURRENT_LOCALE, formatDisplayDate } from './i18n';
+import { CURRENT_LOCALE, formatDisplayDate, t } from './i18n';
+
+export const getGroupFullLabel = (targetGroup: number): string => {
+  switch (targetGroup) {
+    case 1:
+      return t('overviewGroup1');
+    case 2:
+      return t('overviewGroup2');
+    case 3:
+      return t('overviewGroup3');
+    default:
+      return String(targetGroup);
+  }
+};
 
 export const getGroupShortLabel = (targetGroup: number): string => {
   switch (targetGroup) {
@@ -180,7 +193,7 @@ export function getOverviewChildGroupStatus(
       currentGroup: child.current_group,
       plannedGroup,
       isFormer: false,
-      groupLabel: getGroupShortLabel(child.current_group),
+      groupLabel: getGroupFullLabel(child.current_group),
     };
   }
   if (child.is_former) {
@@ -201,7 +214,7 @@ export function getOverviewChildGroupStatus(
       currentGroup: activeGrp,
       plannedGroup,
       isFormer: info.isExited,
-      groupLabel: activeGrp ? info.groupName || getGroupShortLabel(activeGrp) : '-',
+      groupLabel: activeGrp ? getGroupFullLabel(activeGrp) : '-',
     };
   }
   return {

@@ -226,7 +226,7 @@ test.describe('Test Case 24: Families Overview Date-based Filtering', () => {
     await expect(childAktivRow).toBeVisible();
     const aktivBadge = childAktivRow.locator('.overview-child-group-badge');
     await expect(aktivBadge).toBeVisible();
-    await expect(aktivBadge).toHaveText('Kleine Gr.');
+    await expect(aktivBadge).toHaveText('Kleine Gruppe');
 
     // ChildBald (planned start soon in Group 1, not in group yet) is also in Gruppe 1 section, but WITHOUT group badge
     const childBaldRow = page.locator('tr.overview-child-row', { hasText: 'ChildBald' });

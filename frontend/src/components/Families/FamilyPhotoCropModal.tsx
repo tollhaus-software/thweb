@@ -6,15 +6,17 @@ import {
   computeCoverBaseScale,
   cropImageToJpegBlob,
 } from '../../utils/familyPhoto';
+import type { FamilyPhotoCropState } from '../../utils/familyPhotoDraftCache';
 import { t } from '../../utils/i18n';
 import './FamilyPhoto.css';
 
 export interface FamilyPhotoCropModalProps {
   isOpen: boolean;
-  file: File | null;
+  file: Blob | null;
   familyName?: string;
+  initialCropState?: FamilyPhotoCropState | null;
   onCancel: () => void;
-  onConfirm: (croppedBlob: Blob) => Promise<void> | void;
+  onConfirm: (croppedBlob: Blob, cropState: FamilyPhotoCropState) => Promise<void> | void;
 }
 
 const MIN_ZOOM = 1;
@@ -25,6 +27,7 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
   isOpen,
   file,
   familyName,
+  initialCropState,
   onCancel,
   onConfirm,
 }) => {
@@ -44,6 +47,7 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const pendingInitialOffsetRatioRef = useRef<{ x: number; y: number } | null>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragStartRef = useRef<{
     x: number;
@@ -54,7 +58,7 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
     pinchZoom: number;
   } | null>(null);
 
-  // Create/revoke object URL for selected file
+  // Create/revoke object URL for selected file and apply any restored crop state
   useEffect(() => {
     if (!isOpen || !file) {
       setObjectUrl(null);
@@ -63,6 +67,7 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
       setOffsetX(0);
       setOffsetY(0);
       setRotation(0);
+      pendingInitialOffsetRatioRef.current = null;
       setError(null);
       setSubmitting(false);
       return;
@@ -71,17 +76,31 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
     const url = URL.createObjectURL(file);
     setObjectUrl(url);
     setNaturalSize(null);
-    setZoom(1);
+    const restoredZoom =
+      initialCropState && Number.isFinite(initialCropState.zoom)
+        ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, initialCropState.zoom))
+        : 1;
+    const restoredRotation =
+      initialCropState && Number.isFinite(initialCropState.rotation)
+        ? ((Math.round(initialCropState.rotation / 90) * 90) % 360 + 360) % 360
+        : 0;
+    setZoom(restoredZoom);
     setOffsetX(0);
     setOffsetY(0);
-    setRotation(0);
+    setRotation(restoredRotation);
+    pendingInitialOffsetRatioRef.current =
+      initialCropState &&
+      Number.isFinite(initialCropState.offsetXRatio) &&
+      Number.isFinite(initialCropState.offsetYRatio)
+        ? { x: initialCropState.offsetXRatio, y: initialCropState.offsetYRatio }
+        : null;
     setError(null);
     setSubmitting(false);
 
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [isOpen, file]);
+  }, [isOpen, file, initialCropState]);
 
   // Track responsive viewport size via ResizeObserver
   useEffect(() => {
@@ -117,6 +136,27 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, submitting, onCancel]);
+
+  // Restore ratio-based pan offsets once image natural dimensions and viewport size are known
+  useEffect(() => {
+    const pending = pendingInitialOffsetRatioRef.current;
+    if (!pending || !naturalSize || viewportSize.width <= 0 || viewportSize.height <= 0) {
+      return;
+    }
+    pendingInitialOffsetRatioRef.current = null;
+    const clamped = clampCropOffsets(
+      pending.x * viewportSize.width,
+      pending.y * viewportSize.height,
+      naturalSize.width,
+      naturalSize.height,
+      viewportSize.width,
+      viewportSize.height,
+      zoom,
+      rotation
+    );
+    setOffsetX(clamped.offsetX);
+    setOffsetY(clamped.offsetY);
+  }, [naturalSize, viewportSize.width, viewportSize.height, zoom, rotation]);
 
   // Keep offsets clamped whenever zoom, rotation, or viewport changes
   useEffect(() => {
@@ -308,7 +348,13 @@ export const FamilyPhotoCropModal: React.FC<FamilyPhotoCropModalProps> = ({
         offsetY,
         rotation,
       });
-      await onConfirm(blob);
+      const cropState: FamilyPhotoCropState = {
+        zoom,
+        offsetXRatio: viewportSize.width > 0 ? offsetX / viewportSize.width : 0,
+        offsetYRatio: viewportSize.height > 0 ? offsetY / viewportSize.height : 0,
+        rotation,
+      };
+      await onConfirm(blob, cropState);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t('familyPhotoUploadError');
       setError(msg);

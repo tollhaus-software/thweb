@@ -148,7 +148,6 @@
 }
 
 .family-photo-empty-circle--interactive:hover .family-photo-empty-add-badge,
-.self-service-photo-placeholder:hover:not(:disabled) .family-photo-empty-add-badge,
 .family-photo-edit-preview-circle--empty:hover .family-photo-empty-add-badge {
   background: var(--primary-hover, #1d4ed8);
 }
@@ -217,7 +216,7 @@
   gap: 0.85rem;
   padding: 1.25rem;
   box-sizing: border-box;
-  width: min(calc(100vw - 2rem), max(360px, calc(var(--photo-viewer-size) + 3.5rem)));
+  width: min(calc(100vw - 2rem), max(360px, calc(var(--photo-viewer-size) + 5rem)));
   border-radius: 14px;
   border: 1px solid transparent;
   background: transparent;
@@ -363,6 +362,14 @@
 .family-photo-viewer-bottom--editing {
   justify-content: space-between;
   border-top-color: var(--border);
+}
+
+.family-photo-viewer-bottom-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .family-photo-lightbox-caption {
@@ -690,75 +697,12 @@
   flex-wrap: wrap;
 }
 
-.self-service-photo-placeholder {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1.5px dashed var(--border-strong, var(--border));
-  background: var(--bg-surface);
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-sizing: border-box;
-  cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
-}
-
-.self-service-photo-placeholder:hover:not(:disabled) {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: var(--bg-hover);
-  transform: scale(1.04);
-}
-
-.self-service-photo-placeholder:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .self-service-photo-info {
   flex: 1;
   min-width: 180px;
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-}
-
-.self-service-photo-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.self-service-photo-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.84rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg-surface);
-  color: var(--primary);
-  cursor: pointer;
-}
-
-.self-service-photo-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.self-service-photo-btn--danger {
-  color: var(--danger, #dc2626);
-}
-
-.self-service-photo-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  gap: 0.2rem;
 }
 
 /* Contacts overview family header photo prefix */

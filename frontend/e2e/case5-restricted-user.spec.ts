@@ -176,11 +176,8 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     await expect(page.locator('table.data-table th')).toHaveCount(0);
     await expect(page.locator('table.data-table td.sticky-col').first()).toBeVisible();
 
-    // Verify default grouping is "Gruppen"
-    await expect(page.locator('.overview-grouping-btn', { hasText: 'Gruppen' })).toHaveAttribute('aria-pressed', 'true');
-
-    // Switch to "Familien" grouping mode to test family view structure
-    await page.locator('.overview-grouping-btn', { hasText: 'Familien' }).click();
+    // Verify default grouping is "Familien"
+    await expect(page.locator('.overview-grouping-btn', { hasText: 'Familien' })).toHaveAttribute('aria-pressed', 'true');
 
     // Verify family group header rows are rendered in overview
     const schmidtHeaderRow = page.locator('tr.family-group-row', { hasText: 'Schmidt' });
@@ -238,7 +235,20 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     // Check Mia Schmidt's row (own family child, single surname in family -> surname omitted, indented)
     const miaRow = page.locator('tr.overview-child-row', { hasText: 'Mia' });
     await expect(miaRow).toBeVisible();
-    await expect(miaRow.locator('td').first()).toHaveText('Mia');
+    await expect(miaRow.locator('td').first().locator('.overview-child-name-text')).toHaveText('Mia');
+    await expect(miaRow.locator('td').first()).toHaveText('Mia Kleine Gruppe');
+    // Group badge is shown next to the child name in the first column (not in the second column), unabbreviated, with space
+    const miaBadge = miaRow.locator('td').first().locator('.overview-child-group-badge');
+    await expect(miaBadge).toBeVisible();
+    await expect(miaBadge).toHaveText('Kleine Gruppe');
+    await expect(miaRow.locator('td').nth(1)).toHaveText('');
+    const miaNameBox = await miaRow.locator('.overview-child-name-text').boundingBox();
+    const miaBadgeBox = await miaBadge.boundingBox();
+    expect(miaNameBox).not.toBeNull();
+    expect(miaBadgeBox).not.toBeNull();
+    if (miaNameBox && miaBadgeBox) {
+      expect(miaBadgeBox.x).toBeGreaterThan(miaNameBox.x + miaNameBox.width + 2);
+    }
     // Child name span is indented to the right relative to parent name span
     const hansNamePadding = await hansRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
     const miaNamePadding = await miaRow.locator('td').first().locator('.overview-person-name').evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft));
@@ -246,8 +256,6 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     // Child rows and parent rows of the same family have the same background color
     const miaBg = await miaRow.locator('td').first().evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(miaBg).toBe(hansBg);
-    // For own child, current group is displayed simply as "<group name>" (e.g. "Kleine Gr.")
-    await expect(miaRow).toContainText('Kleine Gr.');
     // Must NOT contain extended duration/date text like "seit" or "(1J"
     await expect(miaRow).not.toContainText('seit');
 
@@ -258,9 +266,11 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     // Check Tom Müller's row (other family child, family has two surnames Müller / Weber -> surname kept)
     const tomRow = page.locator('tr.overview-child-row', { hasText: 'Tom' });
     await expect(tomRow).toBeVisible();
-    await expect(tomRow.locator('td').first()).toHaveText('Tom Müller');
-    // For other family child, current group is also shown (without exposing full group change history)
-    await expect(tomRow.locator('td').last()).toContainText('Grosse Gr.');
+    await expect(tomRow.locator('td').first().locator('.overview-child-name-text')).toHaveText('Tom Müller');
+    await expect(tomRow.locator('td').first()).toHaveText('Tom Müller Große Gruppe');
+    // For other family child, unabbreviated current group badge is shown next to child name (not in the second column)
+    await expect(tomRow.locator('td').first().locator('.overview-child-group-badge')).toHaveText('Große Gruppe');
+    await expect(tomRow.locator('td').nth(1)).toHaveText('');
 
     // Toggle grouping to "Gruppen" and verify group headers and family block layout
     await page.locator('.overview-grouping-btn', { hasText: 'Gruppen' }).click();
@@ -401,21 +411,10 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     const overviewTab = page.locator('.sidebar-nav-item', { hasText: 'Kontakte' });
     await expect(overviewTab).toBeVisible();
 
-    // Verify default grouping is "By Group"
-    await expect(page.locator('.overview-grouping-btn', { hasText: 'Gruppen' })).toHaveAttribute('aria-pressed', 'true');
+    // Verify default grouping is "Familien"
+    await expect(page.locator('.overview-grouping-btn', { hasText: 'Familien' })).toHaveAttribute('aria-pressed', 'true');
 
-    // 1. Within "Kleine Gruppe" (default "By Group" mode):
-    // Within "Kleine Gruppe", families are sorted alphabetically: Adams before Becker
-    // In Becker family group, children are sorted by birth date: Ben -> Clara -> Zoe
-    const groupBeckerChildren = page.locator('tr.overview-child-row', { hasText: /Becker/ });
-    await expect(groupBeckerChildren).toHaveCount(3);
-    await expect(groupBeckerChildren.nth(0)).toContainText('Ben Becker');
-    await expect(groupBeckerChildren.nth(1)).toContainText('Clara Becker');
-    await expect(groupBeckerChildren.nth(2)).toContainText('Zoe Becker');
-
-    // 2. Switch to "Familien":
-    await page.locator('.overview-grouping-btn', { hasText: 'Familien' }).click();
-
+    // 1. In default "Familien" mode:
     // Families sorted alphabetically: Adams before Becker
     const familyHeaders = page.locator('tr.family-group-row');
     await expect(familyHeaders).toHaveCount(2);
@@ -435,5 +434,16 @@ test.describe('Test Case 5: Restricted Users Support', () => {
     await expect(beckerChildren.nth(0)).toContainText('Ben');
     await expect(beckerChildren.nth(1)).toContainText('Clara');
     await expect(beckerChildren.nth(2)).toContainText('Zoe');
+
+    // 2. Switch to "Gruppen" mode:
+    await page.locator('.overview-grouping-btn', { hasText: 'Gruppen' }).click();
+
+    // Within "Kleine Gruppe", families are sorted alphabetically: Adams before Becker
+    // In Becker family group, children are sorted by birth date: Ben -> Clara -> Zoe
+    const groupBeckerChildren = page.locator('tr.overview-child-row', { hasText: /Becker/ });
+    await expect(groupBeckerChildren).toHaveCount(3);
+    await expect(groupBeckerChildren.nth(0)).toContainText('Ben Becker');
+    await expect(groupBeckerChildren.nth(1)).toContainText('Clara Becker');
+    await expect(groupBeckerChildren.nth(2)).toContainText('Zoe Becker');
   });
 });

@@ -42,6 +42,24 @@ test.describe('Test Case 11: Header Responsive Sign Out Overflow Menu & Branding
     await expect(simulateItem).toBeVisible();
     await expect(simulateItem).toHaveText(/Berechtigungen simulieren|Simulate permissions/i);
 
+    // Menu items wrap instead of truncating with ellipsis
+    const overflowItemStyle = await simulateItem.evaluate((el) => {
+      const style = window.getComputedStyle(el);
+      return { whiteSpace: style.whiteSpace, textOverflow: style.textOverflow };
+    });
+    expect(overflowItemStyle.whiteSpace).toBe('normal');
+    expect(overflowItemStyle.textOverflow).not.toBe('ellipsis');
+
+    const sidebarNavLabel = page.locator('.sidebar-nav-item .nav-label').first();
+    if (await sidebarNavLabel.isVisible()) {
+      const navLabelStyle = await sidebarNavLabel.evaluate((el) => {
+        const style = window.getComputedStyle(el);
+        return { whiteSpace: style.whiteSpace, textOverflow: style.textOverflow };
+      });
+      expect(navLabelStyle.whiteSpace).toBe('normal');
+      expect(navLabelStyle.textOverflow).not.toBe('ellipsis');
+    }
+
     const impressumMenuItem = dropdown.locator('[data-testid="overflow-impressum-link"]');
     await expect(impressumMenuItem).toBeVisible();
     await expect(impressumMenuItem).toHaveText(/Impressum/i);

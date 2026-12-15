@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { reauthManager } from '../utils/reauthManager';
 import { isMockAuthMode } from '../config/appConfig';
 import { setDataCacheScope } from '../utils/dataCache';
+import { clearAllFamilyPhotoDrafts } from '../utils/familyPhotoDraftCache';
 
 const COLD_START_REAUTH_KEY = 'thweb_cold_reauth_ts';
 const COLD_START_REAUTH_COOLDOWN_MS = 15_000;
@@ -140,6 +141,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setAuthError(null);
     localStorage.removeItem('token');
+    void clearAllFamilyPhotoDrafts();
     window.location.href = '/oauth2/sign_out';
   };
 

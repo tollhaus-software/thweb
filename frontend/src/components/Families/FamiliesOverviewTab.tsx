@@ -106,12 +106,16 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
               : `${effectiveFn} ${item.last_name || ''}`.trim() || '-';
             const groupStatus = getChildGroupStatus(item);
             const displayGroup = groupStatus.groupLabel;
-            const hasGroupBadge = isMobile && groupStatus.currentGroup !== null && displayGroup && displayGroup !== '-';
+            const hasGroupBadge =
+              (isMobile || (overviewGroupBy === 'family' && !item.hide_group)) &&
+              groupStatus.currentGroup !== null &&
+              Boolean(displayGroup) &&
+              displayGroup !== '-';
             const isGroupMode = overviewGroupBy === 'group';
             const nameStyle: React.CSSProperties | undefined =
               isIndented || isGroupMode
                 ? {
-                    ...(isIndented ? { paddingLeft: '1.25rem', display: 'inline-block' } : {}),
+                    ...(isIndented ? { paddingLeft: '1.25rem' } : {}),
                     ...(isGroupMode ? { fontWeight: 700 } : {}),
                   }
                 : undefined;
@@ -121,11 +125,14 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
                 style={nameStyle}
               >
                 <span className="overview-child-name-main">
-                  {displayName}
+                  <span className="overview-child-name-text">{displayName}</span>
                   {hasGroupBadge && (
-                    <span className="overview-child-group-badge">
-                      {displayGroup}
-                    </span>
+                    <>
+                      {' '}
+                      <span className="overview-child-group-badge">
+                        {displayGroup}
+                      </span>
+                    </>
                   )}
                 </span>
                 {canReadFamiliesAll && (
@@ -305,19 +312,7 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
             );
           }
 
-          const groupStatus = getChildGroupStatus(item);
-          if (item.hide_group || isMobile || groupStatus.currentGroup === null) {
-            return null;
-          }
-
-          const displayGroup = groupStatus.groupLabel;
-          return (
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem' }}>
-              <span className="overview-child-group-badge" style={{ color: displayGroup === '-' ? 'var(--text-muted)' : 'var(--text)' }}>
-                {displayGroup}
-              </span>
-            </div>
-          );
+          return null;
         },
       },
       {

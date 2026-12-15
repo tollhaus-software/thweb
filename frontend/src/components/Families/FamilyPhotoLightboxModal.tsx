@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Camera, Trash2, Pencil, Plus } from 'lucide-react';
+import { X, Camera, ImagePlus, Crop, Trash2, Pencil, Plus } from 'lucide-react';
 import { getFamilyPhotoUrl, useAuthenticatedImageSrc } from '../../utils/familyPhoto';
+import {
+  getFamilyPhotoDraft,
+  type FamilyPhotoCropState,
+  type FamilyPhotoDraftRecord,
+} from '../../utils/familyPhotoDraftCache';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { t } from '../../utils/i18n';
 import './FamilyPhoto.css';
 
@@ -19,6 +25,7 @@ export interface FamilyPhotoLightboxModalProps {
   busy?: boolean;
   onClose: () => void;
   onSelectUploadFile?: (file: File) => void;
+  onAdjustCrop?: (draft: { blob: Blob; cropState: FamilyPhotoCropState }) => void;
   onDelete?: () => Promise<void> | void;
 }
 
@@ -28,6 +35,7 @@ export const FamilyPhotoLightboxModal: React.FC<FamilyPhotoLightboxModalProps> =
   busy = false,
   onClose,
   onSelectUploadFile,
+  onAdjustCrop,
   onDelete,
 }) => {
   const hasPhoto = Boolean(target?.photoUpdatedAt);
@@ -46,14 +54,35 @@ export const FamilyPhotoLightboxModal: React.FC<FamilyPhotoLightboxModalProps> =
   const { src: thumbSrc } = useAuthenticatedImageSrc(thumbUrl);
   const [fullLoaded, setFullLoaded] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [cachedDraft, setCachedDraft] = useState<FamilyPhotoDraftRecord | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
 
   const targetId = target?.familyId ?? null;
+  const targetUpdatedAt = target?.photoUpdatedAt ?? null;
   const targetOpen = Boolean(target);
 
   useEffect(() => {
     setFullLoaded(false);
   }, [fullUrl]);
+
+  // Check whether a valid 24h local uncropped draft exists in IndexedDB for this exact photo version
+  useEffect(() => {
+    if (!targetOpen || suspended || !canEdit || !targetId || !targetUpdatedAt || !onAdjustCrop) {
+      setCachedDraft(null);
+      return;
+    }
+    let cancelled = false;
+    void getFamilyPhotoDraft(targetId, targetUpdatedAt).then((draft) => {
+      if (!cancelled) {
+        setCachedDraft(draft);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetOpen, suspended, canEdit, targetId, targetUpdatedAt, onAdjustCrop]);
 
   // Reset edit mode whenever a new target is opened (empty circles open directly in the edit dialog)
   useEffect(() => {
@@ -221,14 +250,27 @@ export const FamilyPhotoLightboxModal: React.FC<FamilyPhotoLightboxModalProps> =
         </div>
 
         {canEdit && (
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-            data-testid="family-photo-lightbox-file-input"
-            style={{ display: 'none' }}
-          />
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              data-testid="family-photo-lightbox-file-input"
+              style={{ display: 'none' }}
+            />
+            {isMobile && (
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFileChange}
+                data-testid="family-photo-lightbox-camera-input"
+                style={{ display: 'none' }}
+              />
+            )}
+          </>
         )}
 
         <div
@@ -258,16 +300,47 @@ export const FamilyPhotoLightboxModal: React.FC<FamilyPhotoLightboxModalProps> =
                   {t('close')}
                 </button>
               )}
-              <button
-                type="button"
-                className="family-photo-crop-tool-btn family-photo-crop-tool-btn--primary"
-                data-testid="family-photo-lightbox-upload-btn"
-                disabled={busy}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Camera size={14} />
-                <span>{t('familyPhotoUploadNew')}</span>
-              </button>
+              <div className="family-photo-viewer-bottom-actions">
+                {hasPhoto && cachedDraft && onAdjustCrop && (
+                  <button
+                    type="button"
+                    className="family-photo-crop-tool-btn"
+                    data-testid="family-photo-lightbox-adjust-crop-btn"
+                    disabled={busy}
+                    onClick={() =>
+                      onAdjustCrop({
+                        blob: cachedDraft.blob,
+                        cropState: cachedDraft.cropState,
+                      })
+                    }
+                  >
+                    <Crop size={14} />
+                    <span>{t('familyPhotoAdjustCrop')}</span>
+                  </button>
+                )}
+                {isMobile && (
+                  <button
+                    type="button"
+                    className="family-photo-crop-tool-btn family-photo-crop-tool-btn--primary"
+                    data-testid="family-photo-lightbox-camera-btn"
+                    disabled={busy}
+                    onClick={() => cameraInputRef.current?.click()}
+                  >
+                    <Camera size={14} />
+                    <span>{t('familyPhotoTakePhoto')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`family-photo-crop-tool-btn${isMobile ? '' : ' family-photo-crop-tool-btn--primary'}`}
+                  data-testid="family-photo-lightbox-upload-btn"
+                  disabled={busy}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {isMobile ? <ImagePlus size={14} /> : <Camera size={14} />}
+                  <span>{t('familyPhotoUploadNew')}</span>
+                </button>
+              </div>
             </>
           ) : (
             <div className="family-photo-lightbox-caption">

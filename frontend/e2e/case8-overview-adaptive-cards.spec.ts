@@ -155,8 +155,8 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     const isHorizontallyScrollable = await tableContainer.evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(isHorizontallyScrollable).toBeFalsy();
 
-    // Verify default grouping is "Gruppen"
-    await expect(page.locator('.overview-grouping-btn', { hasText: 'Gruppen' })).toHaveAttribute('aria-pressed', 'true');
+    // Verify default grouping is "Familien"
+    await expect(page.locator('.overview-grouping-btn', { hasText: 'Familien' })).toHaveAttribute('aria-pressed', 'true');
 
     // Verify mobile expandable search button behavior on Contacts tab:
     // Clicking the magnifying glass slides open the search field between the toolbar and content with focus inside,
@@ -205,10 +205,7 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     await expect(mobileSearchBtn).toHaveAttribute('aria-expanded', 'false');
     await expect(mobileSearchInput).not.toBeVisible();
 
-    // Switch to "Familien" grouping mode to verify parent and child card rendering in family mode
-    await page.locator('.overview-grouping-btn', { hasText: 'Familien' }).click();
-
-    // In "Nach Familie" mode: Verify parent row is rendered as a vertical card
+    // In default "Familien" grouping mode: Verify parent and child card rendering in family mode
     const hansRow = page.locator('tr.overview-parent-row', { hasText: 'Hans Schmidt' });
     await expect(hansRow).toBeVisible();
 
@@ -300,17 +297,19 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     const miaDisplay = await miaRow.evaluate((el) => getComputedStyle(el).display);
     expect(miaDisplay).toBe('flex');
 
-    // Group badge for children in the "by family view" should be smaller and right next to child
+    // Group badge for children in the "by family view" should be smaller, unabbreviated, and spaced next to child name
     const groupBadge = miaRow.locator('.overview-child-group-badge');
     await expect(groupBadge).toBeVisible();
-    await expect(groupBadge).toContainText('Kleine Gr.');
+    await expect(groupBadge).toHaveText('Kleine Gruppe');
     const miaRowBox = await miaRow.boundingBox();
+    const miaNameTextBox = await miaRow.locator('.overview-child-name-text').boundingBox();
     const groupBadgeBox = await groupBadge.boundingBox();
     expect(miaRowBox).not.toBeNull();
+    expect(miaNameTextBox).not.toBeNull();
     expect(groupBadgeBox).not.toBeNull();
-    if (miaRowBox && groupBadgeBox) {
-      // Badge is positioned near the left, immediately after child name
-      expect(groupBadgeBox.x).toBeGreaterThan(miaRowBox.x);
+    if (miaRowBox && miaNameTextBox && groupBadgeBox) {
+      // Badge is positioned near the left, with space immediately after child name
+      expect(groupBadgeBox.x).toBeGreaterThan(miaNameTextBox.x + miaNameTextBox.width + 2);
       expect(groupBadgeBox.x).toBeLessThan(miaRowBox.x + 80);
     }
     const badgeFontSize = await groupBadge.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
@@ -409,13 +408,13 @@ test.describe('Test Case 8: Adaptive Card Layout for familiesOverview Tab', () =
     // In "by group" display, the group badge is shown next to the child's name
     const miaGroupBadge = miaGroupCard.locator('.overview-child-group-badge');
     await expect(miaGroupBadge).toBeVisible();
-    await expect(miaGroupBadge).toHaveText('Kleine Gr.');
+    await expect(miaGroupBadge).toHaveText('Kleine Gruppe');
 
     const felixGroupCard = page.locator('tr.overview-child-row', { hasText: 'Felix Weber' });
     await expect(felixGroupCard).toBeVisible();
     const felixGroupBadge = felixGroupCard.locator('.overview-child-group-badge');
     await expect(felixGroupBadge).toBeVisible();
-    await expect(felixGroupBadge).toHaveText('Kleine Gr.');
+    await expect(felixGroupBadge).toHaveText('Kleine Gruppe');
 
     // In "by group" view, all parents should be visible all the time with no expand/collapse toggle
     await expect(page.locator('.overview-parents-toggle-row')).toHaveCount(0);

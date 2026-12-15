@@ -172,9 +172,10 @@ div.tab-btn.sidebar-nav-item.active {
 
 .nav-label {
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.25;
 }
 
 .app-sidebar.collapsed .nav-label {
@@ -190,6 +191,7 @@ div.tab-btn.sidebar-nav-item.active {
   justify-content: center;
   color: var(--text-muted);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .accordion-toggle-btn:hover {
@@ -265,9 +267,10 @@ button.tab-btn.sidebar-sub-item.active {
 
 .sub-label {
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.25;
 }
 
 /* Divider */

@@ -336,6 +336,7 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     const uploadBtn = page.getByTestId('family-photo-lightbox-upload-btn');
     await expect(uploadBtn).toBeVisible();
     await expect(uploadBtn).toContainText('Neues Bild hochladen');
+    await expect(page.getByTestId('family-photo-lightbox-camera-btn')).toHaveCount(0);
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toHaveCount(0);
 
     // Selecting a file switches to Editor; Cancel returns back to Edit Dialog
@@ -418,8 +419,19 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     expect(Math.abs(editCircleBox!.height - viewerCircleBox!.height)).toBeLessThanOrEqual(1.5);
     await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Neues Bild hochladen');
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toContainText('Bild löschen');
-    await page.getByTestId('family-photo-lightbox-close').click();
-    await expect(editDialog).toBeHidden();
+    const adjustCropBtn = page.getByTestId('family-photo-lightbox-adjust-crop-btn');
+    await expect(adjustCropBtn).toBeVisible();
+    await expect(adjustCropBtn).toContainText('Zuschneiden');
+
+    // Clicking "Zuschneiden" re-opens the cropper with the cached original and restored zoom (1.25)
+    await adjustCropBtn.click();
+    await expect(cropModal).toBeVisible();
+    await expect(zoomSlider).toHaveValue('1.25');
+    await page.getByTestId('family-photo-crop-zoom-in').click();
+    await expect(zoomSlider).toHaveValue('1.5');
+    await saveCropBtn.click();
+    await expect(cropModal).toBeHidden();
+    await expect(editDialog).toHaveCount(0);
 
     // Upload a photo for the other family via admin API
     const uploadOtherRes = await request.put(`/api/families/${otherFam.id}/photo`, {
@@ -436,6 +448,20 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
 
     await page.reload();
     await page.waitForLoadState('networkidle');
+
+    // IndexedDB draft persists across full page reload and restores updated zoom (1.5)
+    await page.getByTestId(`family-photo-thumb-${fam.id}`).click();
+    await expect(viewer).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-edit-btn').click();
+    await expect(editDialog).toBeVisible();
+    await expect(adjustCropBtn).toBeVisible();
+    await adjustCropBtn.click();
+    await expect(cropModal).toBeVisible();
+    await expect(zoomSlider).toHaveValue('1.5');
+    await page.getByTestId('family-photo-crop-cancel').click();
+    await expect(cropModal).toBeHidden();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
     const otherThumb = page.getByTestId(`family-photo-thumb-${otherFam.id}`);
     await expectImgLoaded(otherThumb);
     await expectCircularElement(otherThumb);
@@ -476,6 +502,21 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(page.getByTestId('family-photo-lightbox-edit-btn')).toBeVisible();
     await page.getByTestId('family-photo-lightbox-edit-btn').click();
     await expect(editDialog).toBeVisible();
+    const mobileCameraBtn = page.getByTestId('family-photo-lightbox-camera-btn');
+    await expect(mobileCameraBtn).toBeVisible();
+    await expect(mobileCameraBtn).toContainText('Foto aufnehmen');
+    const mobileCameraInput = page.getByTestId('family-photo-lightbox-camera-input');
+    await expect(mobileCameraInput).toHaveAttribute('accept', 'image/*');
+    await expect(mobileCameraInput).toHaveAttribute('capture', 'environment');
+    await mobileCameraInput.setInputFiles({
+      name: 'mobile-camera-capture.png',
+      mimeType: 'image/png',
+      buffer: pngBuffer,
+    });
+    await expect(cropModal).toBeVisible();
+    await page.getByTestId('family-photo-crop-cancel').click();
+    await expect(cropModal).toBeHidden();
+    await expect(editDialog).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toBeVisible();
     await page.getByTestId('family-photo-lightbox-close').click();
@@ -492,13 +533,37 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(page.locator('[data-testid^="family-photo-empty-"]')).toHaveCount(0);
 
     // Delete own photo via Viewer -> Edit badge -> "Bild löschen" button (with confirmation)
+    // First verify that an expired (> 24h) IndexedDB draft is ignored and pruned
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/#contacts?view=family');
     await page.waitForLoadState('networkidle');
+    await page.evaluate(async (familyId) => {
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.open('thweb_family_photo_drafts', 1);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('drafts', 'readwrite');
+          const store = tx.objectStore('drafts');
+          const getReq = store.get(familyId);
+          getReq.onsuccess = () => {
+            if (getReq.result) {
+              getReq.result.expiresAt = Date.now() - 1000;
+              store.put(getReq.result);
+            }
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+        };
+        req.onerror = () => resolve();
+      });
+    }, fam.id);
     await page.getByTestId(`family-photo-thumb-${fam.id}`).click();
     await expect(viewer).toBeVisible();
     await page.getByTestId('family-photo-lightbox-edit-btn').click();
     await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-adjust-crop-btn')).toHaveCount(0);
 
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByTestId('family-photo-lightbox-delete-btn').click();
@@ -509,13 +574,75 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expectCircularElement(restoredContactsEmpty);
     await expectBlueBottomRightAddBadge(restoredContactsEmpty);
 
-    // Self-Service modal also shows circular placeholder with blue bottom-right "+" badge
+    // Self-Service modal ("Familienprofil") uses the same unified photo flow as other surfaces:
+    // no separate upload/replace/delete buttons; empty circle opens Edit Dialog, filled photo opens Viewer with pencil edit badge.
     await page.getByTestId(`selfservice-edit-${juliaId}`).click();
-    await expect(page.getByTestId('self-service-modal')).toBeVisible();
+    const selfServiceModal = page.getByTestId('self-service-modal');
+    await expect(selfServiceModal).toBeVisible();
+    await expect(selfServiceModal.locator('h2')).toHaveText('Familienprofil');
+    await expect(selfServiceModal.getByTestId('self-service-photo-upload-btn')).toHaveCount(0);
+    await expect(selfServiceModal.getByTestId('self-service-photo-delete-btn')).toHaveCount(0);
     const selfServicePlaceholder = page.getByTestId('self-service-photo-placeholder');
     await expectCircularElement(selfServicePlaceholder);
     await expectBlueBottomRightAddBadge(selfServicePlaceholder);
-    await page.getByTestId('self-service-modal').locator('.cancel-btn').click();
+
+    // Clicking empty placeholder opens unified Edit Dialog directly
+    await selfServicePlaceholder.click();
+    await expect(editDialog).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-file-input').setInputFiles({
+      name: 'self-service-photo.png',
+      mimeType: 'image/png',
+      buffer: pngBuffer,
+    });
+    await expect(cropModal).toBeVisible();
+    await page.getByTestId('family-photo-crop-save').click();
+    await expect(cropModal).toBeHidden();
+    await expect(editDialog).toHaveCount(0);
+
+    // Self-Service modal remains open and updates immediately to show circular photo preview (still no separate action buttons)
+    await expect(selfServiceModal).toBeVisible();
+    await expect(selfServiceModal.getByTestId('self-service-photo-upload-btn')).toHaveCount(0);
+    await expect(selfServiceModal.getByTestId('self-service-photo-delete-btn')).toHaveCount(0);
+    const selfServicePreview = page.getByTestId('self-service-photo-preview');
+    await expect(selfServicePreview).toBeVisible();
+    await expectImgLoaded(selfServicePreview);
+    await expectCircularElement(selfServicePreview);
+
+    // Clicking preview opens Viewer with top-right pencil edit badge -> Edit Dialog -> delete restores placeholder
+    await selfServicePreview.click();
+    await expect(viewer).toBeVisible();
+    const selfServiceViewerEditBadge = page.getByTestId('family-photo-lightbox-edit-btn');
+    await expectCircularElement(selfServiceViewerEditBadge);
+    await selfServiceViewerEditBadge.click();
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-adjust-crop-btn')).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByTestId('family-photo-lightbox-delete-btn').click();
+    await expect(editDialog).toBeHidden();
+    await expect(selfServiceModal).toBeVisible();
+    await expect(selfServicePlaceholder).toBeVisible();
+    // Deleting the photo also clears its IndexedDB draft
+    const draftAfterDelete = await page.evaluate(async (familyId) => {
+      return await new Promise<boolean>((resolve) => {
+        const req = indexedDB.open('thweb_family_photo_drafts', 1);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('drafts', 'readonly');
+          const getReq = tx.objectStore('drafts').get(familyId);
+          getReq.onsuccess = () => {
+            db.close();
+            resolve(Boolean(getReq.result));
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+        };
+        req.onerror = () => resolve(false);
+      });
+    }, fam.id);
+    expect(draftAfterDelete).toBe(false);
+    await selfServiceModal.locator('.cancel-btn').click();
 
     // Special handling: an MGA admin (families.all.write) viewing Contacts STILL sees other families as READ-ONLY
     await page.evaluate(() => {
