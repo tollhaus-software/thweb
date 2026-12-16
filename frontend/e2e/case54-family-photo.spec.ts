@@ -326,7 +326,7 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     const viewer = page.getByTestId('family-photo-lightbox');
     const editDialog = page.getByTestId('family-photo-edit-dialog');
 
-    // Clicking own empty circle opens the surface Edit Dialog directly with "Neues Bild hochladen" on bottom bar
+    // Clicking own empty circle opens the surface Edit Dialog directly with "Hochladen" (no "Schließen" button)
     await ownEmptyCircle.click();
     await expect(editDialog).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-empty')).toBeVisible();
@@ -335,7 +335,8 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expectBlueBottomRightAddBadge(editPreviewCircle);
     const uploadBtn = page.getByTestId('family-photo-lightbox-upload-btn');
     await expect(uploadBtn).toBeVisible();
-    await expect(uploadBtn).toContainText('Neues Bild hochladen');
+    await expect(uploadBtn).toContainText('Hochladen');
+    await expect(page.getByTestId('family-photo-edit-cancel')).toHaveCount(0);
     await expect(page.getByTestId('family-photo-lightbox-camera-btn')).toHaveCount(0);
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toHaveCount(0);
 
@@ -376,9 +377,13 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(saveCropBtn).toContainText('Speichern');
     await saveCropBtn.click();
 
-    // Editor & dialog close; own circular thumbnail appears to the LEFT of own family name
+    // Cropper closes while Edit Dialog stays open showing the newly uploaded photo; close it to verify thumbnail
     await expect(cropModal).toBeHidden();
-    await expect(editDialog).toHaveCount(0);
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-image')).toBeVisible();
+    await expect(page.locator('.family-photo-lightbox-img--placeholder')).toHaveCount(0);
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
 
     const ownThumb = page.getByTestId(`family-photo-thumb-${fam.id}`);
     await expect(ownThumb).toHaveCount(1);
@@ -388,7 +393,7 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(ownEmptyCircle).toHaveCount(0);
     await expectCircularElement(otherEmptyCircle);
 
-    // Clicking own filled circle opens the circular Viewer with top-right edit icon button (no bottom buttons yet)
+    // Clicking own filled circle opens the circular Viewer with lower-right "<pencil> / <plus>" edit button
     await ownThumb.click();
     await expect(viewer).toBeVisible();
     const photoCircle = page.getByTestId('family-photo-lightbox-circle');
@@ -401,11 +406,17 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     const viewerCircleBox = await photoCircle.boundingBox();
     expect(viewerCircleBox).not.toBeNull();
     const editBadge = page.getByTestId('family-photo-lightbox-edit-btn');
-    await expectCircularElement(editBadge);
-    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toHaveCount(0);
+    await expect(editBadge).toBeVisible();
+    await expect(editBadge).toContainText('/');
+    await expect(editBadge.locator('svg')).toHaveCount(2);
+    const editBadgeBox = await editBadge.boundingBox();
+    expect(editBadgeBox).not.toBeNull();
+    expect(editBadgeBox!.x + editBadgeBox!.width / 2).toBeGreaterThan(viewerCircleBox!.x + viewerCircleBox!.width / 2);
+    expect(editBadgeBox!.y + editBadgeBox!.height / 2).toBeGreaterThan(viewerCircleBox!.y + viewerCircleBox!.height / 2);
+    await expect(page.getByTestId('family-photo-lightbox-replace-btn')).toHaveCount(0);
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toHaveCount(0);
 
-    // Pressing the top-right edit icon button turns Viewer into the surface Edit Dialog
+    // Pressing the lower-right edit button turns Viewer into the surface Edit Dialog
     // while keeping the circular photo in the exact same position and size
     await editBadge.click();
     await expect(editDialog).toBeVisible();
@@ -417,11 +428,11 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     expect(Math.abs(editCircleBox!.y - viewerCircleBox!.y)).toBeLessThanOrEqual(1.5);
     expect(Math.abs(editCircleBox!.width - viewerCircleBox!.width)).toBeLessThanOrEqual(1.5);
     expect(Math.abs(editCircleBox!.height - viewerCircleBox!.height)).toBeLessThanOrEqual(1.5);
-    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Neues Bild hochladen');
+    await expect(page.getByTestId('family-photo-lightbox-replace-btn')).toContainText('Ersetzen');
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toContainText('Bild löschen');
     const adjustCropBtn = page.getByTestId('family-photo-lightbox-adjust-crop-btn');
     await expect(adjustCropBtn).toBeVisible();
-    await expect(adjustCropBtn).toContainText('Zuschneiden');
+    await expect(adjustCropBtn).toContainText('Neu zuschneiden');
 
     // Clicking "Zuschneiden" re-opens the cropper with the cached original and restored zoom (1.25)
     await adjustCropBtn.click();
@@ -431,7 +442,9 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(zoomSlider).toHaveValue('1.5');
     await saveCropBtn.click();
     await expect(cropModal).toBeHidden();
-    await expect(editDialog).toHaveCount(0);
+    await expect(editDialog).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
 
     // Upload a photo for the other family via admin API
     const uploadOtherRes = await request.put(`/api/families/${otherFam.id}/photo`, {
@@ -502,9 +515,15 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(page.getByTestId('family-photo-lightbox-edit-btn')).toBeVisible();
     await page.getByTestId('family-photo-lightbox-edit-btn').click();
     await expect(editDialog).toBeVisible();
+    // On mobile, clicking "Ersetzen" reveals "Aufnehmen" and "Hochladen"
+    const mobileReplaceBtn = page.getByTestId('family-photo-lightbox-replace-btn');
+    await expect(mobileReplaceBtn).toContainText('Ersetzen');
+    await expect(page.getByTestId('family-photo-lightbox-camera-btn')).toHaveCount(0);
+    await mobileReplaceBtn.click();
     const mobileCameraBtn = page.getByTestId('family-photo-lightbox-camera-btn');
     await expect(mobileCameraBtn).toBeVisible();
-    await expect(mobileCameraBtn).toContainText('Foto aufnehmen');
+    await expect(mobileCameraBtn).toContainText('Aufnehmen');
+    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Hochladen');
     const mobileCameraInput = page.getByTestId('family-photo-lightbox-camera-input');
     await expect(mobileCameraInput).toHaveAttribute('accept', 'image/*');
     await expect(mobileCameraInput).toHaveAttribute('capture', 'environment');
@@ -517,7 +536,7 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await page.getByTestId('family-photo-crop-cancel').click();
     await expect(cropModal).toBeHidden();
     await expect(editDialog).toBeVisible();
-    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-replace-btn')).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toBeVisible();
     await page.getByTestId('family-photo-lightbox-close').click();
     await expect(editDialog).toBeHidden();
@@ -597,7 +616,9 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(cropModal).toBeVisible();
     await page.getByTestId('family-photo-crop-save').click();
     await expect(cropModal).toBeHidden();
-    await expect(editDialog).toHaveCount(0);
+    await expect(editDialog).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
 
     // Self-Service modal remains open and updates immediately to show circular photo preview (still no separate action buttons)
     await expect(selfServiceModal).toBeVisible();
@@ -608,11 +629,12 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expectImgLoaded(selfServicePreview);
     await expectCircularElement(selfServicePreview);
 
-    // Clicking preview opens Viewer with top-right pencil edit badge -> Edit Dialog -> delete restores placeholder
+    // Clicking preview opens Viewer with lower-right "<pencil> / <plus>" edit badge -> Edit Dialog -> delete restores placeholder
     await selfServicePreview.click();
     await expect(viewer).toBeVisible();
     const selfServiceViewerEditBadge = page.getByTestId('family-photo-lightbox-edit-btn');
-    await expectCircularElement(selfServiceViewerEditBadge);
+    await expect(selfServiceViewerEditBadge).toBeVisible();
+    await expect(selfServiceViewerEditBadge).toContainText('/');
     await selfServiceViewerEditBadge.click();
     await expect(editDialog).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-adjust-crop-btn')).toBeVisible();
@@ -734,7 +756,8 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await emptyCircle.click();
     await expect(editDialog).toBeVisible();
     await expect(page.getByTestId('family-photo-lightbox-empty')).toBeVisible();
-    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Neues Bild hochladen');
+    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Hochladen');
+    await expect(page.getByTestId('family-photo-edit-cancel')).toHaveCount(0);
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toHaveCount(0);
 
     // Choose a file -> switches to Editor -> Cancel returns to Edit Dialog
@@ -768,17 +791,31 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expect(cropModal).toBeVisible();
     await page.getByTestId('family-photo-crop-save').click();
     await expect(cropModal).toBeHidden();
-    await expect(editDialog).toHaveCount(0);
+    await expect(editDialog).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
 
     // Circular thumbnail appears in compact Foto column (no excess horizontal whitespace)
+    // and shows slightly overlapping edit pencil + "+" badges when editable with 1 photo
     const thumb = page.getByTestId(`family-photo-thumb-${fam.id}`);
     await expectImgLoaded(thumb);
     await expectCircularElement(thumb);
+    const mgaEditBadge = page.getByTestId(`family-photo-thumb-edit-badge-${fam.id}`);
+    const mgaAddBadge = page.getByTestId(`family-photo-thumb-add-badge-${fam.id}`);
+    await expect(mgaEditBadge).toBeVisible();
+    await expect(mgaAddBadge).toBeVisible();
+    const mgaEditBox = await mgaEditBadge.boundingBox();
+    const mgaAddBox = await mgaAddBadge.boundingBox();
+    expect(mgaEditBox).not.toBeNull();
+    expect(mgaAddBox).not.toBeNull();
+    expect(mgaAddBox!.x).toBeGreaterThan(mgaEditBox!.x);
+    expect(mgaAddBox!.x).toBeLessThan(mgaEditBox!.x + mgaEditBox!.width);
+    expect(Math.abs(mgaAddBox!.y - mgaEditBox!.y)).toBeLessThanOrEqual(2);
     const photoCellBox = await page.locator(`#row-${fam.id} td[data-column-id="photo"]`).boundingBox();
     expect(photoCellBox).not.toBeNull();
     expect(photoCellBox!.width).toBeLessThanOrEqual(72);
 
-    // Clicking thumbnail opens circular Viewer with top-right edit icon button;
+    // Clicking thumbnail opens circular Viewer with lower-right "<pencil> / <plus>" edit button;
     // pressing it keeps the circular photo in the same position and size
     await thumb.click();
     await expect(viewer).toBeVisible();
@@ -787,7 +824,8 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     const famViewerBox = await famPhotoCircle.boundingBox();
     expect(famViewerBox).not.toBeNull();
     const editBadge = page.getByTestId('family-photo-lightbox-edit-btn');
-    await expectCircularElement(editBadge);
+    await expect(editBadge).toBeVisible();
+    await expect(editBadge).toContainText('/');
     await editBadge.click();
     await expect(editDialog).toBeVisible();
     const famEditBox = await famPhotoCircle.boundingBox();
@@ -796,7 +834,7 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     expect(Math.abs(famEditBox!.y - famViewerBox!.y)).toBeLessThanOrEqual(1.5);
     expect(Math.abs(famEditBox!.width - famViewerBox!.width)).toBeLessThanOrEqual(1.5);
     expect(Math.abs(famEditBox!.height - famViewerBox!.height)).toBeLessThanOrEqual(1.5);
-    await expect(page.getByTestId('family-photo-lightbox-upload-btn')).toContainText('Neues Bild hochladen');
+    await expect(page.getByTestId('family-photo-lightbox-replace-btn')).toContainText('Ersetzen');
     await expect(page.getByTestId('family-photo-lightbox-delete-btn')).toContainText('Bild löschen');
     await page.getByTestId('family-photo-lightbox-close').click();
     await expect(editDialog).toBeHidden();
@@ -811,6 +849,9 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     const viewerThumb = page.getByTestId(`family-photo-thumb-${fam.id}`);
     await expectImgLoaded(viewerThumb);
     await expectCircularElement(viewerThumb);
+    // Read-only user sees NO inline edit pencil or "+" badge on thumbnails
+    await expect(page.getByTestId(`family-photo-thumb-edit-badge-${fam.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`family-photo-thumb-add-badge-${fam.id}`)).toHaveCount(0);
 
     const viewerEmpty = page.getByTestId(`family-photo-empty-${fam2.id}`);
     await expectDashedEmptyCircle(viewerEmpty, { editable: false });
@@ -844,5 +885,233 @@ test.describe('Test Case 54: Circular Family Photos (Viewer, Edit Dialog & Edito
     await expectCircularElement(restoredEmpty);
     expect(await restoredEmpty.evaluate((el) => el.tagName)).toBe('BUTTON');
     await expectBlueBottomRightAddBadge(restoredEmpty);
+  });
+
+  test('supports up to two profile photos per family with side-by-side display, dual viewer, and individual edit/delete', async ({
+    request,
+    page,
+  }) => {
+    const adminHeaders = { Authorization: 'Bearer developer@example.com' };
+
+    const resetRes = await request.post('/api/test/reset');
+    expect(resetRes.ok()).toBeTruthy();
+
+    const createFamRes = await request.post('/api/families', {
+      headers: adminHeaders,
+      data: {
+        parents: [
+          {
+            first_name: 'Anna',
+            last_name: 'Berger',
+            emails: [{ value: 'anna.berger@example.com', identifier_email: true, address_list: true }],
+          },
+          {
+            first_name: 'Lukas',
+            last_name: 'Keller',
+            emails: [{ value: 'lukas.keller@example.com', identifier_email: true, address_list: true }],
+          },
+        ],
+      },
+    });
+    expect(createFamRes.ok()).toBeTruthy();
+    const fam = await createFamRes.json();
+    const annaId = fam.parents.find((p: any) => p.first_name === 'Anna').id;
+
+    const childId = crypto.randomUUID();
+    const todayStr = new Date().toISOString().split('T')[0];
+    await request.post(`/api/families/${fam.id}/children`, {
+      headers: adminHeaders,
+      data: { id: childId, family_id: fam.id, first_name: 'Leo', last_name: 'Berger', birth_date: '2022-03-01' },
+    });
+    await request.post(`/api/children/${childId}/group_changes`, {
+      headers: adminHeaders,
+      data: { child_id: childId, change_date: todayStr, target_group: 1 },
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'anna.berger@example.com');
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#contacts?view=family');
+    await page.waitForLoadState('networkidle');
+
+    const viewer = page.getByTestId('family-photo-lightbox');
+    const editDialog = page.getByTestId('family-photo-edit-dialog');
+    const cropModal = page.getByTestId('family-photo-crop-modal');
+    const zoomSlider = page.getByTestId('family-photo-crop-zoom');
+    const saveCropBtn = page.getByTestId('family-photo-crop-save');
+
+    // 1. Upload first photo
+    await page.getByTestId(`family-photo-empty-${fam.id}`).click();
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-add-second-btn')).toHaveCount(0);
+
+    const png1 = createTestPngBuffer(320, 240, [40, 110, 220]);
+    await page.getByTestId('family-photo-lightbox-file-input').setInputFiles({
+      name: 'photo1.png',
+      mimeType: 'image/png',
+      buffer: png1,
+    });
+    await expect(cropModal).toBeVisible();
+    await saveCropBtn.click();
+    await expect(cropModal).toBeHidden();
+    await expect(editDialog).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
+
+    // 2. With 1 photo in Contacts, own thumbnail shows slightly overlapping edit pencil + "+" badges;
+    // clicking on the badges opens the Viewer (same as clicking the thumbnail)
+    const thumb1 = page.getByTestId(`family-photo-thumb-${fam.id}`);
+    await expectImgLoaded(thumb1);
+    const inlineEditBadge1 = page.getByTestId(`family-photo-thumb-edit-badge-${fam.id}`);
+    const inlineAddBadge = page.getByTestId(`family-photo-thumb-add-badge-${fam.id}`);
+    await expect(inlineEditBadge1).toBeVisible();
+    await expect(inlineAddBadge).toBeVisible();
+    const inlineEditBox = await inlineEditBadge1.boundingBox();
+    const inlineAddBox = await inlineAddBadge.boundingBox();
+    expect(inlineEditBox).not.toBeNull();
+    expect(inlineAddBox).not.toBeNull();
+    expect(inlineAddBox!.x).toBeGreaterThan(inlineEditBox!.x);
+    expect(inlineAddBox!.x).toBeLessThan(inlineEditBox!.x + inlineEditBox!.width);
+    expect(Math.abs(inlineAddBox!.y - inlineEditBox!.y)).toBeLessThanOrEqual(2);
+
+    // Clicking the overlapping badge area opens the Viewer (showing lower-right "<pencil> / <plus>")
+    await page.mouse.click(inlineAddBox!.x + inlineAddBox!.width / 2, inlineAddBox!.y + inlineAddBox!.height / 2);
+    await expect(viewer).toBeVisible();
+    const singleViewerEditBtn = page.getByTestId('family-photo-lightbox-edit-btn');
+    await expect(singleViewerEditBtn).toContainText('/');
+    await singleViewerEditBtn.click();
+    await expect(editDialog).toBeVisible();
+    const addSecondBtn = page.getByTestId('family-photo-lightbox-add-second-btn');
+    await expect(addSecondBtn).toBeVisible();
+    await expect(addSecondBtn).toContainText('Zweites Bild hinzufügen');
+
+    const png2 = createTestPngBuffer(320, 240, [50, 190, 90]);
+    await page.getByTestId('family-photo-lightbox-file-input-2').setInputFiles({
+      name: 'photo2.png',
+      mimeType: 'image/png',
+      buffer: png2,
+    });
+    await expect(cropModal).toBeVisible();
+    await page.getByTestId('family-photo-crop-zoom-in').click();
+    await page.getByTestId('family-photo-crop-zoom-in').click();
+    await expect(zoomSlider).toHaveValue('1.5');
+    await saveCropBtn.click();
+    await expect(cropModal).toBeHidden();
+    // Edit dialog stays open and now displays both slots side-by-side
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-1')).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-2')).toBeVisible();
+    await page.getByTestId('family-photo-lightbox-close').click();
+    await expect(editDialog).toBeHidden();
+
+    // 3. Both circular thumbnails appear side-by-side with a small gap in Contacts,
+    // each showing its edit pencil badge and NO "+" badge since 2 photos already exist
+    const thumb2 = page.getByTestId(`family-photo-thumb-${fam.id}-2`);
+    await expectImgLoaded(thumb1);
+    await expectImgLoaded(thumb2);
+    await expectCircularElement(thumb1);
+    await expectCircularElement(thumb2);
+    await expect(page.getByTestId(`family-photo-thumb-edit-badge-${fam.id}`)).toBeVisible();
+    await expect(page.getByTestId(`family-photo-thumb-edit-badge-${fam.id}-2`)).toBeVisible();
+    await expect(page.getByTestId(`family-photo-thumb-add-badge-${fam.id}`)).toHaveCount(0);
+    const box1 = await thumb1.boundingBox();
+    const box2 = await thumb2.boundingBox();
+    expect(box1).not.toBeNull();
+    expect(box2).not.toBeNull();
+    expect(box2!.x).toBeGreaterThan(box1!.x + box1!.width);
+    expect(box2!.x - (box1!.x + box1!.width)).toBeLessThan(16);
+
+    // Also check Familienprofil shows both circular thumbnails side-by-side
+    await page.getByTestId(`selfservice-edit-${annaId}`).click();
+    const selfServiceModal = page.getByTestId('self-service-modal');
+    await expect(selfServiceModal).toBeVisible();
+    const ssPreview1 = page.getByTestId('self-service-photo-preview');
+    const ssPreview2 = page.getByTestId('self-service-photo-preview-2');
+    await expectImgLoaded(ssPreview1);
+    await expectImgLoaded(ssPreview2);
+    await expectCircularElement(ssPreview1);
+    await expectCircularElement(ssPreview2);
+    await selfServiceModal.locator('.cancel-btn').click();
+    await expect(selfServiceModal).toBeHidden();
+
+    // 4. Clicking thumbnail opens Viewer showing BOTH circles together + lower-right circular pencil-only edit badge
+    await thumb2.click();
+    await expect(viewer).toBeVisible();
+    const viewerCircle1 = page.getByTestId('family-photo-lightbox-circle-1');
+    const viewerCircle2 = page.getByTestId('family-photo-lightbox-circle-2');
+    await expectCircularElement(viewerCircle1);
+    await expectCircularElement(viewerCircle2);
+    await expect(page.getByTestId('family-photo-lightbox-image-1')).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-image-2')).toBeVisible();
+    const dualViewerEditBtn = page.getByTestId('family-photo-lightbox-edit-btn');
+    await expectCircularElement(dualViewerEditBtn);
+    await expect(dualViewerEditBtn).not.toContainText('/');
+
+    // 5. Enter Edit mode -> both slots have individual Neu zuschneiden, Ersetzen, and Bild löschen controls (no Schließen button)
+    await dualViewerEditBtn.click();
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-1')).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-2')).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-add-second-btn')).toHaveCount(0);
+    await expect(page.getByTestId('family-photo-edit-cancel')).toHaveCount(0);
+    await expect(page.getByTestId('family-photo-lightbox-replace-btn-2')).toContainText('Ersetzen');
+
+    // Individual "Neu zuschneiden" on slot 2 restores zoom 1.5
+    const adjustSlot2Btn = page.getByTestId('family-photo-lightbox-adjust-crop-btn-2');
+    await expect(adjustSlot2Btn).toBeVisible();
+    await expect(adjustSlot2Btn).toContainText('Neu zuschneiden');
+    await adjustSlot2Btn.click();
+    await expect(cropModal).toBeVisible();
+    await expect(zoomSlider).toHaveValue('1.5');
+    await page.getByTestId('family-photo-crop-cancel').click();
+    await expect(cropModal).toBeHidden();
+    await expect(editDialog).toBeVisible();
+
+    // Replace slot 2 individually
+    const png2Updated = createTestPngBuffer(320, 240, [210, 120, 40]);
+    await page.getByTestId('family-photo-lightbox-file-input-2').setInputFiles({
+      name: 'photo2-updated.png',
+      mimeType: 'image/png',
+      buffer: png2Updated,
+    });
+    await expect(cropModal).toBeVisible();
+    await page.getByTestId('family-photo-crop-zoom-in').click();
+    await expect(zoomSlider).toHaveValue('1.25');
+    await saveCropBtn.click();
+    await expect(cropModal).toBeHidden();
+    // Edit dialog stays open after replacing slot 2 so user can immediately keep editing
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-1')).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-2')).toBeVisible();
+
+    // 6. Delete slot 1 individually -> slot 2 is promoted to slot 1 (edit dialog stays open with crisp 1 photo + promoted 1.25 draft)
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByTestId('family-photo-lightbox-delete-btn-1').click();
+
+    await expect(editDialog).toBeVisible();
+    await expect(page.getByTestId('family-photo-lightbox-add-second-btn')).toBeVisible();
+    await expect(page.getByTestId('family-photo-edit-slot-2')).toHaveCount(0);
+    // Regression check: remaining photo is crisp (full-res image loaded, blurred placeholder removed)
+    const remainingFullImg = page.getByTestId('family-photo-lightbox-image');
+    await expect(remainingFullImg).toBeVisible();
+    await expect(remainingFullImg).toHaveCSS('opacity', '1');
+    await expect(page.locator('.family-photo-lightbox-img--placeholder')).toHaveCount(0);
+
+    // Promoted photo still has its 24h draft with zoom 1.25
+    await page.getByTestId('family-photo-lightbox-adjust-crop-btn').click();
+    await expect(cropModal).toBeVisible();
+    await expect(zoomSlider).toHaveValue('1.25');
+    await page.getByTestId('family-photo-crop-cancel').click();
+    await expect(cropModal).toBeHidden();
+
+    // Delete remaining photo -> closes dialog and restores empty circle
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByTestId('family-photo-lightbox-delete-btn').click();
+    await expect(editDialog).toBeHidden();
+    await expect(page.getByTestId(`family-photo-thumb-${fam.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`family-photo-thumb-${fam.id}-2`)).toHaveCount(0);
+    await expect(page.getByTestId(`family-photo-empty-${fam.id}`)).toBeVisible();
   });
 });

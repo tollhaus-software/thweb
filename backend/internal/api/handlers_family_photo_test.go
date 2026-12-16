@@ -350,7 +350,74 @@ func TestFamilyPhoto_LifecycleAndPermissions(t *testing.T) {
 		t.Errorf("expected 200 for historical_alumni photo viewed by admin, got %d", alumniAsAdminRec.Code)
 	}
 
-	// 6. Self-service delete photo
+	// 6. Multi-slot: upload slot 2, verify both slots, delete slot 1 promotes slot 2 -> slot 1, invalid slot -> 400
+	photoBytes2 := makeTestPNG(t, 480, 480, color.RGBA{R: 30, G: 180, B: 80, A: 255})
+	upSlot2Req := makeMultipartPhotoRequest(t, http.MethodPut, "/api/self-service/family-photo?slot=2", photoBytes2, "second.png")
+	upSlot2Req = upSlot2Req.WithContext(context.WithValue(upSlot2Req.Context(), auth.UserContextKey, parentUser))
+	upSlot2Rec := httptest.NewRecorder()
+	s.HandleUploadSelfServiceFamilyPhoto(upSlot2Rec, upSlot2Req)
+	if upSlot2Rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on slot=2 upload, got %d (%s)", upSlot2Rec.Code, upSlot2Rec.Body.String())
+	}
+
+	// Self-service GET returns both photo_updated_at and photo2_updated_at
+	ss2Req := httptest.NewRequest(http.MethodGet, "/api/self-service/parents", nil)
+	ss2Req = ss2Req.WithContext(context.WithValue(ss2Req.Context(), auth.UserContextKey, parentUser))
+	ss2Rec := httptest.NewRecorder()
+	s.HandleGetSelfServiceParents(ss2Rec, ss2Req)
+	var ss2Resp struct {
+		PhotoUpdatedAt  *time.Time `json:"photo_updated_at"`
+		Photo2UpdatedAt *time.Time `json:"photo2_updated_at"`
+	}
+	if err := json.Unmarshal(ss2Rec.Body.Bytes(), &ss2Resp); err != nil {
+		t.Fatalf("failed to decode self-service response: %v", err)
+	}
+	if ss2Resp.PhotoUpdatedAt == nil || ss2Resp.Photo2UpdatedAt == nil {
+		t.Fatalf("expected both photo_updated_at and photo2_updated_at to be non-nil")
+	}
+
+	// Slot 2 image is fetchable and has distinct ETag from slot 1
+	slot2Rec := getPhoto(parentUser, activeFam.ID, "?size=thumb&slot=2", "")
+	if slot2Rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for slot=2 thumb, got %d", slot2Rec.Code)
+	}
+	if slot2Rec.Header().Get("ETag") == etag {
+		t.Errorf("expected distinct ETag for slot 2 vs slot 1")
+	}
+
+	// Invalid slot returns 400
+	badSlotRec := getPhoto(parentUser, activeFam.ID, "?size=thumb&slot=3", "")
+	if badSlotRec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for slot=3, got %d", badSlotRec.Code)
+	}
+
+	// Deleting slot 1 promotes slot 2 to slot 1
+	delSlot1Req := httptest.NewRequest(http.MethodDelete, "/api/self-service/family-photo?slot=1", nil)
+	delSlot1Req = delSlot1Req.WithContext(context.WithValue(delSlot1Req.Context(), auth.UserContextKey, parentUser))
+	delSlot1Rec := httptest.NewRecorder()
+	s.HandleDeleteSelfServiceFamilyPhoto(delSlot1Rec, delSlot1Req)
+	if delSlot1Rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on delete slot=1, got %d (%s)", delSlot1Rec.Code, delSlot1Rec.Body.String())
+	}
+	var delSlot1Resp struct {
+		PhotoUpdatedAt  *time.Time `json:"photo_updated_at"`
+		Photo2UpdatedAt *time.Time `json:"photo2_updated_at"`
+		Promoted        bool       `json:"promoted"`
+	}
+	if err := json.Unmarshal(delSlot1Rec.Body.Bytes(), &delSlot1Resp); err != nil {
+		t.Fatalf("failed to decode delete slot 1 response: %v", err)
+	}
+	if !delSlot1Resp.Promoted || delSlot1Resp.PhotoUpdatedAt == nil || delSlot1Resp.Photo2UpdatedAt != nil {
+		t.Fatalf("expected slot 2 to be promoted to slot 1 (promoted=%v, p1=%v, p2=%v)", delSlot1Resp.Promoted, delSlot1Resp.PhotoUpdatedAt, delSlot1Resp.Photo2UpdatedAt)
+	}
+	if getPhoto(parentUser, activeFam.ID, "?size=full&slot=1", "").Code != http.StatusOK {
+		t.Errorf("expected promoted photo to be available at slot=1")
+	}
+	if getPhoto(parentUser, activeFam.ID, "?size=full&slot=2", "").Code != http.StatusNotFound {
+		t.Errorf("expected slot=2 to be 404 after promotion")
+	}
+
+	// 7. Self-service delete remaining photo (slot 1)
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/self-service/family-photo", nil)
 	delReq = delReq.WithContext(context.WithValue(delReq.Context(), auth.UserContextKey, parentUser))
 	delRec := httptest.NewRecorder()

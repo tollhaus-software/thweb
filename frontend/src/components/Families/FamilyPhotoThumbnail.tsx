@@ -1,51 +1,77 @@
 import React from 'react';
-import { Camera, Plus } from 'lucide-react';
-import { getFamilyPhotoUrl, useAuthenticatedImageSrc } from '../../utils/familyPhoto';
+import { Camera, Pencil, Plus } from 'lucide-react';
+import { getFamilyPhotoUrl, useAuthenticatedImageSrc, type FamilyPhotoSlot } from '../../utils/familyPhoto';
 import { t } from '../../utils/i18n';
 import './FamilyPhoto.css';
 
 export type FamilyPhotoSizeVariant = 'header' | 'table' | 'preview';
 
+export interface FamilyPhotoOpenInfo {
+  familyId: string;
+  familyName: string;
+  photoUpdatedAt: string;
+  photo2UpdatedAt?: string | null;
+}
+
 export interface FamilyPhotoThumbnailProps {
   familyId: string;
   familyName: string;
   photoUpdatedAt?: string | null;
+  photo2UpdatedAt?: string | null;
   sizeVariant?: FamilyPhotoSizeVariant;
-  onOpen: (info: { familyId: string; familyName: string; photoUpdatedAt: string }) => void;
+  canEdit?: boolean;
+  onOpen: (info: FamilyPhotoOpenInfo) => void;
   testId?: string;
   title?: string;
   ariaLabel?: string;
 }
 
-export const FamilyPhotoThumbnail: React.FC<FamilyPhotoThumbnailProps> = ({
+interface SingleThumbButtonProps {
+  familyId: string;
+  familyName: string;
+  slot: FamilyPhotoSlot;
+  version: string;
+  sizeVariant: FamilyPhotoSizeVariant;
+  testId: string;
+  label: string;
+  canEdit: boolean;
+  canAddSecond: boolean;
+  onOpenView: () => void;
+}
+
+const SingleThumbButton: React.FC<SingleThumbButtonProps> = ({
   familyId,
   familyName,
-  photoUpdatedAt,
-  sizeVariant = 'header',
-  onOpen,
+  slot,
+  version,
+  sizeVariant,
   testId,
-  title,
-  ariaLabel,
+  label,
+  canEdit,
+  canAddSecond,
+  onOpenView,
 }) => {
-  const thumbUrl = photoUpdatedAt ? getFamilyPhotoUrl(familyId, 'thumb', photoUpdatedAt) : null;
+  const thumbUrl = getFamilyPhotoUrl(familyId, 'thumb', version, slot);
   const { src, error } = useAuthenticatedImageSrc(thumbUrl);
 
-  if (!photoUpdatedAt || error) {
+  if (error) {
     return null;
   }
 
-  const label = ariaLabel || title || `${t('familyPhotoView')}: ${familyName}`;
+  const badgeIconSize = sizeVariant === 'preview' ? 13 : 10;
+  const plusIconSize = sizeVariant === 'preview' ? 14 : 11;
+  const slotSuffix = slot === 2 ? '-2' : '';
 
-  return (
+  const buttonEl = (
     <button
       type="button"
       className={`family-photo-thumb-btn family-photo-thumb-btn--${sizeVariant}`}
-      data-testid={testId || `family-photo-thumb-${familyId}`}
+      data-testid={testId}
       onClick={(e) => {
         e.stopPropagation();
-        onOpen({ familyId, familyName, photoUpdatedAt });
+        onOpenView();
       }}
-      title={title || label}
+      title={label}
       aria-label={label}
     >
       {src ? (
@@ -58,6 +84,114 @@ export const FamilyPhotoThumbnail: React.FC<FamilyPhotoThumbnailProps> = ({
         />
       ) : null}
     </button>
+  );
+
+  if (!canEdit) {
+    return buttonEl;
+  }
+
+  return (
+    <span
+      className={`family-photo-thumb-wrap family-photo-thumb-wrap--${sizeVariant}${canAddSecond ? ' family-photo-thumb-wrap--with-pair' : ''}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpenView();
+      }}
+    >
+      {buttonEl}
+      <span
+        className={`family-photo-thumb-badges family-photo-thumb-badges--${sizeVariant}${canAddSecond ? ' family-photo-thumb-badges--pair' : ''}`}
+        aria-hidden="true"
+      >
+        <span
+          className={`family-photo-thumb-badge family-photo-thumb-badge--${sizeVariant} family-photo-thumb-badge--edit`}
+          data-testid={`family-photo-thumb-edit-badge-${familyId}${slotSuffix}`}
+        >
+          <Pencil size={badgeIconSize} strokeWidth={2.5} aria-hidden="true" />
+        </span>
+        {canAddSecond && (
+          <span
+            className={`family-photo-thumb-badge family-photo-thumb-badge--${sizeVariant} family-photo-thumb-badge--add`}
+            data-testid={`family-photo-thumb-add-badge-${familyId}`}
+          >
+            <Plus size={plusIconSize} strokeWidth={3} aria-hidden="true" />
+          </span>
+        )}
+      </span>
+    </span>
+  );
+};
+
+export const FamilyPhotoThumbnail: React.FC<FamilyPhotoThumbnailProps> = ({
+  familyId,
+  familyName,
+  photoUpdatedAt,
+  photo2UpdatedAt,
+  sizeVariant = 'header',
+  canEdit = false,
+  onOpen,
+  testId,
+  title,
+  ariaLabel,
+}) => {
+  if (!photoUpdatedAt) {
+    return null;
+  }
+
+  const label = ariaLabel || title || `${t('familyPhotoView')}: ${familyName}`;
+  const baseTestId = testId || `family-photo-thumb-${familyId}`;
+  const handleOpen = () =>
+    onOpen({
+      familyId,
+      familyName,
+      photoUpdatedAt,
+      photo2UpdatedAt: photo2UpdatedAt || null,
+    });
+
+  if (!photo2UpdatedAt) {
+    return (
+      <SingleThumbButton
+        familyId={familyId}
+        familyName={familyName}
+        slot={1}
+        version={photoUpdatedAt}
+        sizeVariant={sizeVariant}
+        testId={baseTestId}
+        label={label}
+        canEdit={canEdit}
+        canAddSecond={canEdit}
+        onOpenView={handleOpen}
+      />
+    );
+  }
+
+  return (
+    <span className={`family-photo-thumb-group family-photo-thumb-group--${sizeVariant}`}>
+      <SingleThumbButton
+        familyId={familyId}
+        familyName={familyName}
+        slot={1}
+        version={photoUpdatedAt}
+        sizeVariant={sizeVariant}
+        testId={baseTestId}
+        label={label}
+        canEdit={canEdit}
+        canAddSecond={false}
+        onOpenView={handleOpen}
+      />
+      <SingleThumbButton
+        familyId={familyId}
+        familyName={familyName}
+        slot={2}
+        version={photo2UpdatedAt}
+        sizeVariant={sizeVariant}
+        testId={`${baseTestId}-2`}
+        label={label}
+        canEdit={canEdit}
+        canAddSecond={false}
+        onOpenView={handleOpen}
+      />
+    </span>
   );
 };
 

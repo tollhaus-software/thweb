@@ -5,12 +5,18 @@ export const FAMILY_PHOTO_ASPECT = 1;
 export const FAMILY_PHOTO_MAX_EXPORT_WIDTH = 1200;
 export const FAMILY_PHOTO_MAX_EXPORT_HEIGHT = 1200;
 
+export type FamilyPhotoSlot = 1 | 2;
+
 export function getFamilyPhotoUrl(
   familyId: string,
   size: 'thumb' | 'full',
-  version?: string | null
+  version?: string | null,
+  slot: FamilyPhotoSlot = 1
 ): string {
   const params = new URLSearchParams({ size });
+  if (slot === 2) {
+    params.set('slot', '2');
+  }
   if (version) {
     params.set('v', version);
   }

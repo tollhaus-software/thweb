@@ -78,6 +78,7 @@ export interface Family {
   notes?: string;
   family_type?: 'regular' | 'historical_alumni';
   photo_updated_at?: string | null;
+  photo2_updated_at?: string | null;
 }
 
 export interface OverviewParent {
@@ -110,6 +111,7 @@ export interface OverviewFamily {
   id: string;
   family_type?: 'regular' | 'historical_alumni';
   photo_updated_at?: string | null;
+  photo2_updated_at?: string | null;
   parents: OverviewParent[];
   children?: OverviewChild[];
 }

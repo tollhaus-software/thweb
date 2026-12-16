@@ -14,7 +14,12 @@ export interface ParentContactSelfServiceModalProps {
   onSaved?: () => void;
   onOpenFamilyPhoto?: (target: FamilyPhotoLightboxTarget) => void;
   photoModalOpen?: boolean;
-  lastFamilyPhotoUpdate?: { familyId: string; photoUpdatedAt: string | null; seq: number } | null;
+  lastFamilyPhotoUpdate?: {
+    familyId: string;
+    photoUpdatedAt: string | null;
+    photo2UpdatedAt: string | null;
+    seq: number;
+  } | null;
   initialParentId?: string | null;
   userEmail?: string;
 }
@@ -36,6 +41,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
   const [success, setSuccess] = useState<string | null>(null);
   const [familyId, setFamilyId] = useState<string | null>(null);
   const [photoUpdatedAt, setPhotoUpdatedAt] = useState<string | null>(null);
+  const [photo2UpdatedAt, setPhoto2UpdatedAt] = useState<string | null>(null);
   const [parents, setParents] = useState<Parent[]>([]);
   const [selectedParentId, setSelectedParentId] = useState<string>('');
   const focusTargetRef = useRef<{ type: 'phone' | 'email'; index: number } | null>(null);
@@ -56,6 +62,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
       const loadedParents: Parent[] = data.parents || [];
       setFamilyId(data.family_id || null);
       setPhotoUpdatedAt(data.photo_updated_at || null);
+      setPhoto2UpdatedAt(data.photo2_updated_at || null);
       setParents(loadedParents);
 
       if (loadedParents.length > 0) {
@@ -85,6 +92,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
       setParents([]);
       setFamilyId(null);
       setPhotoUpdatedAt(null);
+      setPhoto2UpdatedAt(null);
       setError(null);
       setSuccess(null);
       focusTargetRef.current = null;
@@ -95,6 +103,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
     if (!isOpen || !lastFamilyPhotoUpdate || !familyId) return;
     if (lastFamilyPhotoUpdate.familyId === familyId) {
       setPhotoUpdatedAt(lastFamilyPhotoUpdate.photoUpdatedAt);
+      setPhoto2UpdatedAt(lastFamilyPhotoUpdate.photo2UpdatedAt);
     }
   }, [isOpen, familyId, lastFamilyPhotoUpdate]);
 
@@ -321,7 +330,9 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
                     familyId={familyId}
                     familyName={familyDisplayName}
                     photoUpdatedAt={photoUpdatedAt}
+                    photo2UpdatedAt={photo2UpdatedAt}
                     sizeVariant="preview"
+                    canEdit={true}
                     testId="self-service-photo-preview"
                     onOpen={(info) =>
                       onOpenFamilyPhoto?.({
@@ -344,6 +355,7 @@ export const ParentContactSelfServiceModal: React.FC<ParentContactSelfServiceMod
                               familyId,
                               familyName: familyDisplayName,
                               photoUpdatedAt: null,
+                              photo2UpdatedAt: null,
                               canEdit: true,
                               editMode: 'self-service',
                             })

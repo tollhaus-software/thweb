@@ -439,11 +439,13 @@ type Family struct {
 	Notes           string      `json:"notes"`
 	FamilyType      string      `json:"family_type"`
 	PhotoUpdatedAt  *time.Time  `json:"photo_updated_at,omitempty"`
+	Photo2UpdatedAt *time.Time  `json:"photo2_updated_at,omitempty"`
 }
 
 // FamilyPhoto represents a stored family photo and its thumbnail.
 type FamilyPhoto struct {
 	FamilyID  uuid.UUID `json:"family_id"`
+	Slot      int       `json:"slot"`
 	MimeType  string    `json:"mime_type"`
 	FullData  []byte    `json:"-"`
 	ThumbData []byte    `json:"-"`

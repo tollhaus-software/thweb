@@ -317,7 +317,7 @@ func (s *Store) recordAudit(ctx context.Context, tx pgx.Tx, tid uuid.UUID, fid *
 
 func (s *Store) ListFamilies(ctx context.Context) ([]models.Family, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT f.id, f.created_at, f.mentor_family_id, f.mentor_parent_ids, f.notes, COALESCE(f.family_type, 'regular'), fp.updated_at,
+		SELECT f.id, f.created_at, f.mentor_family_id, f.mentor_parent_ids, f.notes, COALESCE(f.family_type, 'regular'), fp1.updated_at, fp2.updated_at,
 			   COALESCE((
 				   SELECT json_agg(json_build_object(
 					   'id', p.id,
@@ -422,7 +422,8 @@ func (s *Store) ListFamilies(ctx context.Context) ([]models.Family, error) {
 				   )) FROM children c WHERE c.family_id = f.id
 			   ), '[]')
 		FROM families f
-		LEFT JOIN family_photos fp ON fp.family_id = f.id
+		LEFT JOIN family_photos fp1 ON fp1.family_id = f.id AND fp1.slot = 1
+		LEFT JOIN family_photos fp2 ON fp2.family_id = f.id AND fp2.slot = 2
 	`)
 	if err != nil {
 		return nil, err
@@ -433,7 +434,7 @@ func (s *Store) ListFamilies(ctx context.Context) ([]models.Family, error) {
 	for rows.Next() {
 		var f models.Family
 		var parentsJSON, childrenJSON, mentorParentIDsJSON []byte
-		if err := rows.Scan(&f.ID, &f.CreatedAt, &f.MentorFamilyID, &mentorParentIDsJSON, &f.Notes, &f.FamilyType, &f.PhotoUpdatedAt, &parentsJSON, &childrenJSON); err != nil {
+		if err := rows.Scan(&f.ID, &f.CreatedAt, &f.MentorFamilyID, &mentorParentIDsJSON, &f.Notes, &f.FamilyType, &f.PhotoUpdatedAt, &f.Photo2UpdatedAt, &parentsJSON, &childrenJSON); err != nil {
 			return nil, err
 		}
 		if len(mentorParentIDsJSON) > 0 {

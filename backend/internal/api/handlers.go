@@ -539,12 +539,13 @@ type OverviewParent struct {
 }
 
 type OverviewFamily struct {
-	ID             uuid.UUID        `json:"id"`
-	FamilyName     string           `json:"family_name,omitempty"`
-	FamilyType     string           `json:"family_type,omitempty"`
-	PhotoUpdatedAt *time.Time       `json:"photo_updated_at,omitempty"`
-	Parents        []OverviewParent `json:"parents"`
-	Children       []OverviewChild  `json:"children"`
+	ID              uuid.UUID        `json:"id"`
+	FamilyName      string           `json:"family_name,omitempty"`
+	FamilyType      string           `json:"family_type,omitempty"`
+	PhotoUpdatedAt  *time.Time       `json:"photo_updated_at,omitempty"`
+	Photo2UpdatedAt *time.Time       `json:"photo2_updated_at,omitempty"`
+	Parents         []OverviewParent `json:"parents"`
+	Children        []OverviewChild  `json:"children"`
 }
 
 func parseDateOnly(t time.Time) time.Time {
@@ -738,12 +739,13 @@ func (s *Server) HandleListContacts(w http.ResponseWriter, r *http.Request) {
 		}
 
 		overview = append(overview, OverviewFamily{
-			ID:             fam.ID,
-			FamilyName:     fam.GetFamilyName(),
-			FamilyType:     fam.FamilyType,
-			PhotoUpdatedAt: fam.PhotoUpdatedAt,
-			Parents:        ovParents,
-			Children:       ovChildren,
+			ID:              fam.ID,
+			FamilyName:      fam.GetFamilyName(),
+			FamilyType:      fam.FamilyType,
+			PhotoUpdatedAt:  fam.PhotoUpdatedAt,
+			Photo2UpdatedAt: fam.Photo2UpdatedAt,
+			Parents:         ovParents,
+			Children:        ovChildren,
 		})
 	}
 
@@ -1312,16 +1314,17 @@ func (s *Server) HandleGetSelfServiceParents(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	photoUpdatedAt, err := s.Store.GetFamilyPhotoUpdatedAt(r.Context(), *user.FamilyID)
+	photoUpdatedAt, photo2UpdatedAt, err := s.Store.GetFamilyPhotoUpdatedAts(r.Context(), *user.FamilyID)
 	if err != nil {
 		httpErrorLog(w, r, "Failed to load family photo metadata", http.StatusInternalServerError, err)
 		return
 	}
 
 	jsonResponse(w, map[string]interface{}{
-		"family_id":        user.FamilyID.String(),
-		"parents":          parents,
-		"photo_updated_at": photoUpdatedAt,
+		"family_id":         user.FamilyID.String(),
+		"parents":           parents,
+		"photo_updated_at":  photoUpdatedAt,
+		"photo2_updated_at": photo2UpdatedAt,
 	})
 }
 

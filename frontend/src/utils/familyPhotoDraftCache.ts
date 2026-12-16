@@ -1,6 +1,12 @@
+import type { FamilyPhotoSlot } from './familyPhoto';
+
 export const FAMILY_PHOTO_DRAFT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const FAMILY_PHOTO_DRAFT_DB_NAME = 'thweb_family_photo_drafts';
 export const FAMILY_PHOTO_DRAFT_STORE_NAME = 'drafts';
+
+function getDraftStorageKey(familyId: string, slot: FamilyPhotoSlot = 1): string {
+  return slot === 2 ? `${familyId}:2` : familyId;
+}
 
 const DB_VERSION = 1;
 const MAX_CACHED_ORIGINAL_DIM = 2400;
@@ -117,18 +123,20 @@ async function prepareCacheableBlob(source: Blob): Promise<Blob> {
 
 export async function saveFamilyPhotoDraft(params: {
   familyId: string;
+  slot?: FamilyPhotoSlot;
   photoUpdatedAt: string;
   sourceFile: Blob;
   cropState: FamilyPhotoCropState;
   ttlMs?: number;
 }): Promise<void> {
-  const { familyId, photoUpdatedAt, sourceFile, cropState, ttlMs = FAMILY_PHOTO_DRAFT_TTL_MS } = params;
+  const { familyId, slot = 1, photoUpdatedAt, sourceFile, cropState, ttlMs = FAMILY_PHOTO_DRAFT_TTL_MS } = params;
   if (!familyId || !photoUpdatedAt) return;
 
+  const storageKey = getDraftStorageKey(familyId, slot);
   const blob = await prepareCacheableBlob(sourceFile);
   const now = Date.now();
   const record: FamilyPhotoDraftRecord = {
-    familyId,
+    familyId: storageKey,
     photoUpdatedAt,
     blob,
     cropState: {
@@ -141,7 +149,7 @@ export async function saveFamilyPhotoDraft(params: {
     expiresAt: now + ttlMs,
   };
 
-  memoryFallback.set(familyId, record);
+  memoryFallback.set(storageKey, record);
 
   const db = await openDraftDb();
   if (!db) return;
@@ -160,9 +168,10 @@ export async function saveFamilyPhotoDraft(params: {
   closeQuietly(db);
 }
 
-export async function deleteFamilyPhotoDraft(familyId: string): Promise<void> {
+export async function deleteFamilyPhotoDraft(familyId: string, slot: FamilyPhotoSlot = 1): Promise<void> {
   if (!familyId) return;
-  memoryFallback.delete(familyId);
+  const storageKey = getDraftStorageKey(familyId, slot);
+  memoryFallback.delete(storageKey);
 
   const db = await openDraftDb();
   if (!db) return;
@@ -170,7 +179,7 @@ export async function deleteFamilyPhotoDraft(familyId: string): Promise<void> {
   await new Promise<void>((resolve) => {
     try {
       const tx = db.transaction(FAMILY_PHOTO_DRAFT_STORE_NAME, 'readwrite');
-      tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).delete(familyId);
+      tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).delete(storageKey);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -179,6 +188,62 @@ export async function deleteFamilyPhotoDraft(familyId: string): Promise<void> {
     }
   });
   closeQuietly(db);
+}
+
+export async function promoteFamilyPhotoDraftSlot2ToSlot1(
+  familyId: string,
+  newPhoto1UpdatedAt: string
+): Promise<void> {
+  if (!familyId || !newPhoto1UpdatedAt) return;
+  const key2 = getDraftStorageKey(familyId, 2);
+  const key1 = getDraftStorageKey(familyId, 1);
+
+  const db = await openDraftDb();
+  let slot2Record: FamilyPhotoDraftRecord | null;
+  if (db) {
+    slot2Record = await new Promise<FamilyPhotoDraftRecord | null>((resolve) => {
+      try {
+        const tx = db.transaction(FAMILY_PHOTO_DRAFT_STORE_NAME, 'readonly');
+        const req = tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).get(key2);
+        req.onsuccess = () => resolve((req.result as FamilyPhotoDraftRecord | undefined) ?? null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    closeQuietly(db);
+  } else {
+    slot2Record = memoryFallback.get(key2) ?? null;
+  }
+
+  await deleteFamilyPhotoDraft(familyId, 1);
+  await deleteFamilyPhotoDraft(familyId, 2);
+
+  if (!slot2Record || !(slot2Record.blob instanceof Blob) || Date.now() >= slot2Record.expiresAt) {
+    return;
+  }
+
+  const promotedRecord: FamilyPhotoDraftRecord = {
+    ...slot2Record,
+    familyId: key1,
+    photoUpdatedAt: newPhoto1UpdatedAt,
+  };
+  memoryFallback.set(key1, promotedRecord);
+
+  const writeDb = await openDraftDb();
+  if (!writeDb) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = writeDb.transaction(FAMILY_PHOTO_DRAFT_STORE_NAME, 'readwrite');
+      tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).put(promotedRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  closeQuietly(writeDb);
 }
 
 export async function clearAllFamilyPhotoDrafts(): Promise<void> {
@@ -214,16 +279,18 @@ function isRecordValid(
 
 export async function getFamilyPhotoDraft(
   familyId: string,
-  expectedPhotoUpdatedAt: string | null | undefined
+  expectedPhotoUpdatedAt: string | null | undefined,
+  slot: FamilyPhotoSlot = 1
 ): Promise<FamilyPhotoDraftRecord | null> {
   if (!familyId || !expectedPhotoUpdatedAt) return null;
+  const storageKey = getDraftStorageKey(familyId, slot);
 
   const db = await openDraftDb();
   if (db) {
     const record = await new Promise<FamilyPhotoDraftRecord | null>((resolve) => {
       try {
         const tx = db.transaction(FAMILY_PHOTO_DRAFT_STORE_NAME, 'readonly');
-        const req = tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).get(familyId);
+        const req = tx.objectStore(FAMILY_PHOTO_DRAFT_STORE_NAME).get(storageKey);
         req.onsuccess = () => resolve((req.result as FamilyPhotoDraftRecord | undefined) ?? null);
         req.onerror = () => resolve(null);
       } catch {
@@ -233,22 +300,22 @@ export async function getFamilyPhotoDraft(
     closeQuietly(db);
 
     if (!record) {
-      memoryFallback.delete(familyId);
+      memoryFallback.delete(storageKey);
       return null;
     }
     if (isRecordValid(record, expectedPhotoUpdatedAt)) {
       return record;
     }
-    void deleteFamilyPhotoDraft(familyId);
+    void deleteFamilyPhotoDraft(familyId, slot);
     return null;
   }
 
-  const mem = memoryFallback.get(familyId);
+  const mem = memoryFallback.get(storageKey);
   if (mem) {
     if (isRecordValid(mem, expectedPhotoUpdatedAt)) {
       return mem;
     }
-    memoryFallback.delete(familyId);
+    memoryFallback.delete(storageKey);
   }
   return null;
 }

@@ -102,6 +102,7 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
           const f = info.row.original;
           const familyName = f.family_name || getFamilyName(f);
           const photoUpdatedAt: string | null = f.photo_updated_at || null;
+          const photo2UpdatedAt: string | null = f.photo2_updated_at || null;
 
           if (!photoUpdatedAt) {
             return (
@@ -118,6 +119,7 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
                             familyId: f.id,
                             familyName,
                             photoUpdatedAt: null,
+                            photo2UpdatedAt: null,
                             canEdit: true,
                             editMode: 'admin',
                           })
@@ -135,7 +137,9 @@ export const FamiliesTab: React.FC<FamiliesTabProps> = ({
                   familyId={f.id}
                   familyName={familyName}
                   photoUpdatedAt={photoUpdatedAt}
+                  photo2UpdatedAt={photo2UpdatedAt}
                   sizeVariant="table"
+                  canEdit={canWriteFamilies}
                   onOpen={(target) =>
                     onOpenFamilyPhoto({
                       ...target,

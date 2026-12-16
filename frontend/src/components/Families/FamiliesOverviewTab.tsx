@@ -506,6 +506,7 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
       // In Contacts, only one's own family photo is editable (even for MGA admins)
       const isOwnFamily = Boolean(canSelfService && currentFamilyId && item.id === currentFamilyId);
       const photoUpdatedAt: string | null = item.photo_updated_at || null;
+      const photo2UpdatedAt: string | null = item.photo2_updated_at || null;
 
       if (photoUpdatedAt && onOpenFamilyPhoto) {
         return (
@@ -513,7 +514,9 @@ export const ContactsTab: React.FC<ContactsTabProps> = ({
             familyId={item.id}
             familyName={familyName}
             photoUpdatedAt={photoUpdatedAt}
+            photo2UpdatedAt={photo2UpdatedAt}
             sizeVariant="header"
+            canEdit={isOwnFamily}
             onOpen={(info) =>
               onOpenFamilyPhoto({
                 ...info,

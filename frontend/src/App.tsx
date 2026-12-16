@@ -55,8 +55,10 @@ import { FamilyPhotoCropModal } from './components/Families/FamilyPhotoCropModal
 import {
   saveFamilyPhotoDraft,
   deleteFamilyPhotoDraft,
+  promoteFamilyPhotoDraftSlot2ToSlot1,
   type FamilyPhotoCropState,
 } from './utils/familyPhotoDraftCache';
+import type { FamilyPhotoSlot } from './utils/familyPhoto';
 import { FeedbackModal, type FeedbackType } from './components/Dashboard/FeedbackModal';
 import { getAppConfig } from './config/appConfig';
 import { HeaderOverflowMenu } from './components/Header/HeaderOverflowMenu';
@@ -2005,12 +2007,14 @@ const Dashboard: React.FC = () => {
     familyId: string;
     familyName: string;
     file: Blob;
+    slot: FamilyPhotoSlot;
     editMode: 'admin' | 'self-service';
     initialCropState?: FamilyPhotoCropState | null;
   } | null>(null);
   const [lastFamilyPhotoUpdate, setLastFamilyPhotoUpdate] = React.useState<{
     familyId: string;
     photoUpdatedAt: string | null;
+    photo2UpdatedAt: string | null;
     seq: number;
   } | null>(null);
   const [mgaLifecycleFilter, setMgaLifecycleFilter] = React.useState<'all' | 'active' | 'former'>('active');
@@ -4823,13 +4827,14 @@ const Dashboard: React.FC = () => {
   const handleConfirmFamilyPhotoCrop = React.useCallback(
     async (croppedBlob: Blob, cropState: FamilyPhotoCropState) => {
       if (!familyPhotoCropTarget) return;
-      const { familyId, editMode, file: sourceFile } = familyPhotoCropTarget;
+      const { familyId, editMode, file: sourceFile, slot } = familyPhotoCropTarget;
       const formData = new FormData();
       formData.append('file', croppedBlob, 'family-photo.jpg');
+      const slotQuery = slot === 2 ? '?slot=2' : '';
       const endpoint =
         editMode === 'self-service'
-          ? '/api/self-service/family-photo'
-          : `/api/families/${familyId}/photo`;
+          ? `/api/self-service/family-photo${slotQuery}`
+          : `/api/families/${familyId}/photo${slotQuery}`;
       const res = await fetch(endpoint, {
         method: 'PUT',
         headers: getAuthHeaders(),
@@ -4840,44 +4845,88 @@ const Dashboard: React.FC = () => {
         throw new Error(errData.error || errData.message || t('familyPhotoUploadError'));
       }
       const data = await res.json();
-      const updatedAt: string = data.photo_updated_at || new Date().toISOString();
+      const effectiveSlot: FamilyPhotoSlot = data.slot === 2 ? 2 : 1;
+      const slotUpdatedAt: string =
+        data.updated_at ||
+        (effectiveSlot === 2 ? data.photo2_updated_at : data.photo_updated_at) ||
+        new Date().toISOString();
+      const nextPhoto1: string | null =
+        data.photo_updated_at !== undefined
+          ? data.photo_updated_at || null
+          : effectiveSlot === 1
+            ? slotUpdatedAt
+            : null;
+      const nextPhoto2: string | null =
+        data.photo2_updated_at !== undefined
+          ? data.photo2_updated_at || null
+          : effectiveSlot === 2
+            ? slotUpdatedAt
+            : null;
+
       await saveFamilyPhotoDraft({
         familyId,
-        photoUpdatedAt: updatedAt,
+        slot: effectiveSlot,
+        photoUpdatedAt: slotUpdatedAt,
         sourceFile,
         cropState,
       });
       setFamilies((prev) => {
-        const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: updatedAt } : f));
+        const next = prev.map((f) =>
+          f.id === familyId
+            ? {
+                ...f,
+                photo_updated_at: nextPhoto1 ?? (effectiveSlot === 2 ? f.photo_updated_at ?? null : null),
+                photo2_updated_at: nextPhoto2,
+              }
+            : f
+        );
         setCachedData('/api/families', next);
         return next;
       });
       setOverviewFamilies((prev) => {
-        const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: updatedAt } : f));
+        const next = prev.map((f) =>
+          f.id === familyId
+            ? {
+                ...f,
+                photo_updated_at: nextPhoto1 ?? (effectiveSlot === 2 ? f.photo_updated_at ?? null : null),
+                photo2_updated_at: nextPhoto2,
+              }
+            : f
+        );
         setCachedData('/api/contacts', next);
         return next;
       });
       setLastFamilyPhotoUpdate((prev) => ({
         familyId,
-        photoUpdatedAt: updatedAt,
+        photoUpdatedAt: nextPhoto1,
+        photo2UpdatedAt: nextPhoto2,
         seq: (prev?.seq ?? 0) + 1,
       }));
+      setLightboxPhotoTarget((prev) =>
+        prev && prev.familyId === familyId
+          ? {
+              ...prev,
+              photoUpdatedAt: nextPhoto1 ?? (effectiveSlot === 2 ? prev.photoUpdatedAt : null),
+              photo2UpdatedAt: nextPhoto2,
+            }
+          : prev
+      );
       setFamilyPhotoCropTarget(null);
-      setLightboxPhotoTarget(null);
       if (canReadFamiliesAll) fetchFamilies();
       if (canReadOverview) fetchOverviewFamilies();
     },
     [familyPhotoCropTarget, getAuthHeaders, canReadFamiliesAll, canReadOverview, fetchFamilies, fetchOverviewFamilies]
   );
 
-  const handleDeleteViewerFamilyPhoto = React.useCallback(async () => {
+  const handleDeleteViewerFamilyPhoto = React.useCallback(async (slot: FamilyPhotoSlot = 1) => {
     if (!lightboxPhotoTarget) return;
     if (!window.confirm(t('familyPhotoDeleteConfirm'))) return;
     const { familyId, editMode } = lightboxPhotoTarget;
+    const slotQuery = slot === 2 ? '?slot=2' : '';
     const endpoint =
       editMode === 'self-service'
-        ? '/api/self-service/family-photo'
-        : `/api/families/${familyId}/photo`;
+        ? `/api/self-service/family-photo${slotQuery}`
+        : `/api/families/${familyId}/photo${slotQuery}`;
     setViewerPhotoBusy(true);
     try {
       const res = await fetch(endpoint, {
@@ -4889,23 +4938,43 @@ const Dashboard: React.FC = () => {
         alert(errData.error || errData.message || t('familyPhotoUploadError'));
         return;
       }
-      await deleteFamilyPhotoDraft(familyId);
+      const data = await res.json().catch(() => ({}));
+      const nextPhoto1: string | null = data.photo_updated_at || null;
+      const nextPhoto2: string | null = data.photo2_updated_at || null;
+      if (data.promoted && nextPhoto1) {
+        await promoteFamilyPhotoDraftSlot2ToSlot1(familyId, nextPhoto1);
+      } else {
+        await deleteFamilyPhotoDraft(familyId, slot);
+      }
       setFamilies((prev) => {
-        const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: null } : f));
+        const next = prev.map((f) =>
+          f.id === familyId ? { ...f, photo_updated_at: nextPhoto1, photo2_updated_at: nextPhoto2 } : f
+        );
         setCachedData('/api/families', next);
         return next;
       });
       setOverviewFamilies((prev) => {
-        const next = prev.map((f) => (f.id === familyId ? { ...f, photo_updated_at: null } : f));
+        const next = prev.map((f) =>
+          f.id === familyId ? { ...f, photo_updated_at: nextPhoto1, photo2_updated_at: nextPhoto2 } : f
+        );
         setCachedData('/api/contacts', next);
         return next;
       });
       setLastFamilyPhotoUpdate((prev) => ({
         familyId,
-        photoUpdatedAt: null,
+        photoUpdatedAt: nextPhoto1,
+        photo2UpdatedAt: nextPhoto2,
         seq: (prev?.seq ?? 0) + 1,
       }));
-      setLightboxPhotoTarget(null);
+      if (!nextPhoto1 && !nextPhoto2) {
+        setLightboxPhotoTarget(null);
+      } else {
+        setLightboxPhotoTarget((prev) =>
+          prev && prev.familyId === familyId
+            ? { ...prev, photoUpdatedAt: nextPhoto1, photo2UpdatedAt: nextPhoto2 }
+            : prev
+        );
+      }
       if (canReadFamiliesAll) fetchFamilies();
       if (canReadOverview) fetchOverviewFamilies();
     } finally {
@@ -4923,9 +4992,16 @@ const Dashboard: React.FC = () => {
         : fromFamilies !== undefined
           ? fromFamilies.photo_updated_at || null
           : lightboxPhotoTarget.photoUpdatedAt;
+    const liveUpdatedAt2 =
+      fromOverview !== undefined
+        ? fromOverview.photo2_updated_at || null
+        : fromFamilies !== undefined
+          ? fromFamilies.photo2_updated_at || null
+          : lightboxPhotoTarget.photo2UpdatedAt ?? null;
     return {
       ...lightboxPhotoTarget,
       photoUpdatedAt: liveUpdatedAt,
+      photo2UpdatedAt: liveUpdatedAt2,
     };
   }, [lightboxPhotoTarget, overviewFamilies, families]);
 
@@ -6354,6 +6430,7 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
         id: f.id,
         family_name: familyName,
         photo_updated_at: f.photo_updated_at || null,
+        photo2_updated_at: f.photo2_updated_at || null,
         subRows: [...allParents, ...childrenToInclude],
         hasMatchingChildren: filteredChildren.length > 0,
         nameMatch: familyMatch,
@@ -9156,22 +9233,24 @@ function sortFamilyBlocks<T extends { id: string; family_name: string; originalF
           suspended={Boolean(familyPhotoCropTarget)}
           busy={viewerPhotoBusy}
           onClose={() => setLightboxPhotoTarget(null)}
-          onSelectUploadFile={(file) => {
+          onSelectUploadFile={(file, slot) => {
             if (!resolvedLightboxPhotoTarget) return;
             setFamilyPhotoCropTarget({
               familyId: resolvedLightboxPhotoTarget.familyId,
               familyName: resolvedLightboxPhotoTarget.familyName,
               file,
+              slot,
               editMode: resolvedLightboxPhotoTarget.editMode || 'admin',
               initialCropState: null,
             });
           }}
-          onAdjustCrop={({ blob, cropState }) => {
+          onAdjustCrop={({ blob, cropState, slot }) => {
             if (!resolvedLightboxPhotoTarget) return;
             setFamilyPhotoCropTarget({
               familyId: resolvedLightboxPhotoTarget.familyId,
               familyName: resolvedLightboxPhotoTarget.familyName,
               file: blob,
+              slot,
               editMode: resolvedLightboxPhotoTarget.editMode || 'admin',
               initialCropState: cropState,
             });

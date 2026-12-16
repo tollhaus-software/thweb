@@ -169,7 +169,18 @@ func readUploadedPhotoBytes(r *http.Request) ([]byte, error) {
 	return data, nil
 }
 
-// HandleGetFamilyPhoto streams a family's photo (size=thumb or size=full).
+func parseFamilyPhotoSlot(r *http.Request) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("slot"))
+	if raw == "" || raw == "1" {
+		return 1, nil
+	}
+	if raw == "2" {
+		return 2, nil
+	}
+	return 0, fmt.Errorf("invalid photo slot (expected 1 or 2)")
+}
+
+// HandleGetFamilyPhoto streams a family's photo (size=thumb or size=full, slot=1 or slot=2).
 func (s *Server) HandleGetFamilyPhoto(w http.ResponseWriter, r *http.Request) {
 	user := auth.GetUser(r.Context())
 	if user == nil {
@@ -207,10 +218,16 @@ func (s *Server) HandleGetFamilyPhoto(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	slot, err := parseFamilyPhotoSlot(r)
+	if err != nil {
+		httpErrorLog(w, r, err.Error(), http.StatusBadRequest, err)
+		return
+	}
+
 	size := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("size")))
 	isThumb := size == "thumb"
 
-	photo, err := s.Store.GetFamilyPhoto(r.Context(), familyID, isThumb)
+	photo, err := s.Store.GetFamilyPhoto(r.Context(), familyID, slot, isThumb)
 	if err != nil {
 		httpErrorLog(w, r, "Failed to load family photo", http.StatusInternalServerError, err)
 		return
@@ -231,7 +248,7 @@ func (s *Server) HandleGetFamilyPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	etag := fmt.Sprintf(`"%s-%s-%d"`, familyID.String(), sizeTag, photo.UpdatedAt.UnixNano())
+	etag := fmt.Sprintf(`"%s-s%d-%s-%d"`, familyID.String(), slot, sizeTag, photo.UpdatedAt.UnixNano())
 	if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -256,6 +273,12 @@ func (s *Server) HandleGetFamilyPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) uploadFamilyPhotoForID(w http.ResponseWriter, r *http.Request, user *models.UserWithPermissions, familyID uuid.UUID) {
+	slot, err := parseFamilyPhotoSlot(r)
+	if err != nil {
+		httpErrorLog(w, r, err.Error(), http.StatusBadRequest, err)
+		return
+	}
+
 	rawBytes, err := readUploadedPhotoBytes(r)
 	if err != nil {
 		httpErrorLog(w, r, err.Error(), http.StatusBadRequest, err)
@@ -276,6 +299,7 @@ func (s *Server) uploadFamilyPhotoForID(w http.ResponseWriter, r *http.Request, 
 
 	photoModel := models.FamilyPhoto{
 		FamilyID:  familyID,
+		Slot:      slot,
 		MimeType:  "image/jpeg",
 		FullData:  processed.FullData,
 		ThumbData: processed.ThumbData,
@@ -285,7 +309,7 @@ func (s *Server) uploadFamilyPhotoForID(w http.ResponseWriter, r *http.Request, 
 		UpdatedBy: actorEmail,
 	}
 
-	updatedAt, err := s.Store.UpsertFamilyPhoto(r.Context(), userID, familyID, photoModel, actorEmail)
+	result, err := s.Store.UpsertFamilyPhoto(r.Context(), userID, familyID, photoModel, actorEmail)
 	if err != nil {
 		if errors.Is(err, store.ErrReadOnlySimulation) {
 			httpErrorLog(w, r, err.Error(), http.StatusForbidden, err)
@@ -307,22 +331,32 @@ func (s *Server) uploadFamilyPhotoForID(w http.ResponseWriter, r *http.Request, 
 	}
 
 	jsonResponse(w, map[string]interface{}{
-		"family_id":        familyID.String(),
-		"photo_updated_at": updatedAt,
-		"width":            processed.Width,
-		"height":           processed.Height,
-		"file_size":        len(processed.FullData),
+		"family_id":         familyID.String(),
+		"slot":              result.EffectiveSlot,
+		"updated_at":        result.UpdatedAt,
+		"photo_updated_at":  result.Photo1UpdatedAt,
+		"photo2_updated_at": result.Photo2UpdatedAt,
+		"width":             processed.Width,
+		"height":            processed.Height,
+		"file_size":         len(processed.FullData),
 	})
 }
 
 func (s *Server) deleteFamilyPhotoForID(w http.ResponseWriter, r *http.Request, user *models.UserWithPermissions, familyID uuid.UUID) {
+	slot, err := parseFamilyPhotoSlot(r)
+	if err != nil {
+		httpErrorLog(w, r, err.Error(), http.StatusBadRequest, err)
+		return
+	}
+
 	actorEmail := getActorEmail(r)
 	var userID uuid.UUID
 	if user != nil {
 		userID = user.ID
 	}
 
-	if err := s.Store.DeleteFamilyPhoto(r.Context(), userID, familyID, actorEmail); err != nil {
+	result, err := s.Store.DeleteFamilyPhoto(r.Context(), userID, familyID, slot, actorEmail)
+	if err != nil {
 		if errors.Is(err, store.ErrReadOnlySimulation) {
 			httpErrorLog(w, r, err.Error(), http.StatusForbidden, err)
 			return
@@ -343,8 +377,12 @@ func (s *Server) deleteFamilyPhotoForID(w http.ResponseWriter, r *http.Request, 
 	}
 
 	jsonResponse(w, map[string]interface{}{
-		"success":   true,
-		"family_id": familyID.String(),
+		"success":           true,
+		"family_id":         familyID.String(),
+		"slot":              slot,
+		"photo_updated_at":  result.Photo1UpdatedAt,
+		"photo2_updated_at": result.Photo2UpdatedAt,
+		"promoted":          result.PromotedSlot2,
 	})
 }
 

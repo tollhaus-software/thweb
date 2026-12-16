@@ -2,6 +2,113 @@
    Family Photo Circular Avatar, Lightbox Modal, Cropper Modal, and Management UI
    ============================================================================ */
 
+.family-photo-thumb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.family-photo-thumb-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.family-photo-thumb-wrap--with-pair.family-photo-thumb-wrap--header {
+  margin-right: 8px;
+}
+
+.family-photo-thumb-wrap--with-pair.family-photo-thumb-wrap--table {
+  margin-right: 6px;
+}
+
+.family-photo-thumb-wrap--with-pair.family-photo-thumb-wrap--preview {
+  margin-right: 10px;
+}
+
+.family-photo-thumb-badges {
+  position: absolute;
+  bottom: 14.64%;
+  right: 14.64%;
+  transform: translate(50%, 50%);
+  display: inline-flex;
+  align-items: center;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.family-photo-thumb-badges--pair {
+  bottom: -2px;
+  right: -8px;
+  transform: none;
+}
+
+.family-photo-thumb-badges--pair.family-photo-thumb-badges--table {
+  bottom: -2px;
+  right: -6px;
+}
+
+.family-photo-thumb-badges--pair.family-photo-thumb-badges--preview {
+  bottom: -2px;
+  right: -8px;
+}
+
+.family-photo-thumb-badge {
+  padding: 0;
+  border-radius: 50%;
+  background: var(--primary, #2563eb);
+  color: var(--primary-contrast, #ffffff);
+  border: 2px solid var(--bg-surface, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: background-color 0.14s ease, transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+.family-photo-thumb-badges--pair .family-photo-thumb-badge + .family-photo-thumb-badge {
+  margin-left: -6px;
+}
+
+.family-photo-thumb-badges--pair.family-photo-thumb-badges--table .family-photo-thumb-badge + .family-photo-thumb-badge {
+  margin-left: -5px;
+}
+
+.family-photo-thumb-badges--pair.family-photo-thumb-badges--preview .family-photo-thumb-badge + .family-photo-thumb-badge {
+  margin-left: -7px;
+}
+
+.family-photo-thumb-badge svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.family-photo-thumb-wrap:hover .family-photo-thumb-badge {
+  background: var(--primary-hover, #1d4ed8);
+}
+
+.family-photo-thumb-badge--header {
+  width: 20px;
+  height: 20px;
+}
+
+.family-photo-thumb-badge--table {
+  width: 18px;
+  height: 18px;
+}
+
+.family-photo-thumb-badge--preview {
+  width: 26px;
+  height: 26px;
+}
+
 .family-photo-thumb-btn {
   display: inline-flex;
   align-items: center;
@@ -231,6 +338,12 @@
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 
+.family-photo-viewer-card--dual {
+  width: min(calc(100vw - 2rem), 760px);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
 .family-photo-viewer-top {
   width: 100%;
   height: 40px;
@@ -302,30 +415,48 @@
 
 .family-photo-lightbox-edit-badge {
   position: absolute;
-  top: 14.64%;
+  bottom: 14.64%;
   right: 14.64%;
-  transform: translate(50%, -50%);
-  width: 42px;
+  transform: translate(50%, 50%);
+  min-width: 42px;
   height: 42px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 999px;
   border: 2px solid rgba(255, 255, 255, 0.95);
   background: var(--bg-surface, #ffffff);
   color: var(--text-h, #111827);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.2rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   z-index: 2;
 }
 
+.family-photo-lightbox-edit-badge--with-plus {
+  padding: 0 0.7rem;
+  transform: translate(35%, 50%);
+}
+
+.family-photo-lightbox-edit-sep {
+  opacity: 0.6;
+  font-weight: 500;
+}
+
 .family-photo-lightbox-edit-badge:hover {
-  transform: translate(50%, -50%) scale(1.08);
+  transform: translate(50%, 50%) scale(1.06);
   background: var(--primary);
   border-color: #ffffff;
   color: #ffffff;
+}
+
+.family-photo-lightbox-edit-badge--with-plus:hover {
+  transform: translate(35%, 50%) scale(1.06);
 }
 
 .family-photo-lightbox-edit-badge:focus-visible {
@@ -360,16 +491,142 @@
 }
 
 .family-photo-viewer-bottom--editing {
-  justify-content: space-between;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 0.6rem;
   border-top-color: var(--border);
+  padding-top: 0.65rem;
 }
 
-.family-photo-viewer-bottom-actions {
-  display: inline-flex;
+.family-photo-viewer-bottom--can-add-second {
+  height: 112px;
+}
+
+.family-photo-empty-actions {
+  width: 100%;
+  display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  gap: 0.6rem;
   flex-wrap: wrap;
+}
+
+.family-photo-empty-actions .family-photo-crop-tool-btn {
+  min-width: 120px;
+}
+
+.family-photo-slot-action-grid {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.family-photo-slot-action-grid--single {
+  justify-content: center;
+}
+
+.family-photo-slot-action-grid--dual,
+.family-photo-slot-action-grid--replace-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.family-photo-slot-action-grid--dual .family-photo-crop-tool-btn,
+.family-photo-slot-action-grid--replace-choice .family-photo-crop-tool-btn {
+  width: 100%;
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.family-photo-slot-action-full {
+  grid-column: 1 / -1;
+}
+
+.family-photo-viewer-bottom-secondary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.family-photo-add-second-btn {
+  width: 100%;
+}
+
+/* Dual-photo viewer & edit grid */
+.family-photo-lightbox-circle-shell--dual {
+  width: 100%;
+  height: auto;
+}
+
+.family-photo-dual-viewer-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.family-photo-dual-grid {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1.5rem;
+  width: 100%;
+}
+
+.family-photo-lightbox-image-wrap--dual {
+  width: min(290px, calc((100vw - 7rem) / 2), calc(100vh - 15rem));
+  height: min(290px, calc((100vw - 7rem) / 2), calc(100vh - 15rem));
+}
+
+.family-photo-lightbox-edit-badge--dual {
+  width: 42px;
+  border-radius: 50%;
+  bottom: 0;
+  right: 0;
+  transform: none;
+}
+
+.family-photo-lightbox-edit-badge--dual:hover {
+  transform: scale(1.06);
+}
+
+.family-photo-dual-slot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.7rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle, rgba(0, 0, 0, 0.02));
+  box-sizing: border-box;
+}
+
+.family-photo-dual-slot-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.family-photo-dual-slot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  width: 100%;
 }
 
 .family-photo-lightbox-caption {
@@ -669,7 +926,8 @@
   .data-table.families-table td[data-column-id="photo"] {
     width: 1% !important;
     min-width: 64px !important;
-    max-width: 64px !important;
+    max-width: 118px !important;
+    white-space: nowrap;
     text-align: center;
     padding-left: 0.45rem;
     padding-right: 0.45rem;
@@ -737,10 +995,58 @@
     width: min(calc(100vw - 1.5rem), max(320px, calc(var(--photo-viewer-size) + 2.5rem)));
   }
 
-  .family-photo-viewer-bottom--editing {
+  .family-photo-viewer-bottom--editing,
+  .family-photo-viewer-bottom--can-add-second {
     flex-wrap: wrap;
     height: auto;
     min-height: 52px;
+  }
+
+  .family-photo-empty-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .family-photo-empty-actions--with-back .family-photo-crop-tool-btn:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .family-photo-empty-actions .family-photo-crop-tool-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+  }
+
+  .family-photo-slot-action-grid--single {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .family-photo-slot-action-grid--single.has-recrop .family-photo-crop-tool-btn--danger {
+    grid-column: 1 / -1;
+  }
+
+  .family-photo-slot-action-grid--single .family-photo-crop-tool-btn,
+  .family-photo-add-second-btn {
+    width: 100%;
+    min-height: 38px;
+  }
+
+  .family-photo-dual-grid {
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .family-photo-lightbox-image-wrap--dual {
+    width: min(220px, calc(100vw - 5rem));
+    height: min(220px, calc(100vw - 5rem));
+  }
+
+  .family-photo-dual-slot-card {
+    width: 100%;
   }
 
   .family-photo-thumb-btn--header,

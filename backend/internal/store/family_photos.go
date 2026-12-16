@@ -14,6 +14,7 @@ import (
 
 type familyPhotoAuditSnapshot struct {
 	FamilyID uuid.UUID `json:"family_id"`
+	Slot     int       `json:"slot"`
 	HasPhoto bool      `json:"has_photo"`
 	MimeType string    `json:"mime_type,omitempty"`
 	Width    int       `json:"width,omitempty"`
@@ -21,31 +22,50 @@ type familyPhotoAuditSnapshot struct {
 	FileSize int64     `json:"file_size,omitempty"`
 }
 
-// GetFamilyPhotoUpdatedAt returns the updated_at timestamp of a family's photo, or nil if none exists.
-func (s *Store) GetFamilyPhotoUpdatedAt(ctx context.Context, familyID uuid.UUID) (*time.Time, error) {
-	var updatedAt time.Time
-	err := s.db.QueryRow(ctx, `SELECT updated_at FROM family_photos WHERE family_id = $1`, familyID).Scan(&updatedAt)
+// GetFamilyPhotoUpdatedAts returns the updated_at timestamps for slots 1 and 2 of a family's photos.
+func (s *Store) GetFamilyPhotoUpdatedAts(ctx context.Context, familyID uuid.UUID) (*time.Time, *time.Time, error) {
+	rows, err := s.db.Query(ctx, `SELECT slot, updated_at FROM family_photos WHERE family_id = $1`, familyID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
+		return nil, nil, err
 	}
-	return &updatedAt, nil
+	defer rows.Close()
+
+	var p1, p2 *time.Time
+	for rows.Next() {
+		var slot int
+		var updatedAt time.Time
+		if err := rows.Scan(&slot, &updatedAt); err != nil {
+			return nil, nil, err
+		}
+		ts := updatedAt
+		if slot == 1 {
+			p1 = &ts
+		} else if slot == 2 {
+			p2 = &ts
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return p1, p2, nil
 }
 
-// GetFamilyPhoto fetches either the thumbnail or full-size image bytes and metadata for a family.
-// Returns (nil, nil) if no photo exists for the family.
-func (s *Store) GetFamilyPhoto(ctx context.Context, familyID uuid.UUID, thumbnail bool) (*models.FamilyPhoto, error) {
+// GetFamilyPhoto fetches either the thumbnail or full-size image bytes and metadata for a family photo slot (1 or 2).
+// Returns (nil, nil) if no photo exists for the family and slot.
+func (s *Store) GetFamilyPhoto(ctx context.Context, familyID uuid.UUID, slot int, thumbnail bool) (*models.FamilyPhoto, error) {
+	if slot != 1 && slot != 2 {
+		return nil, nil
+	}
 	var photo models.FamilyPhoto
 	var err error
 	if thumbnail {
 		err = s.db.QueryRow(ctx, `
-			SELECT family_id, mime_type, thumb_data, width, height, file_size, updated_by, created_at, updated_at
+			SELECT family_id, slot, mime_type, thumb_data, width, height, file_size, updated_by, created_at, updated_at
 			FROM family_photos
-			WHERE family_id = $1
-		`, familyID).Scan(
+			WHERE family_id = $1 AND slot = $2
+		`, familyID, slot).Scan(
 			&photo.FamilyID,
+			&photo.Slot,
 			&photo.MimeType,
 			&photo.ThumbData,
 			&photo.Width,
@@ -57,11 +77,12 @@ func (s *Store) GetFamilyPhoto(ctx context.Context, familyID uuid.UUID, thumbnai
 		)
 	} else {
 		err = s.db.QueryRow(ctx, `
-			SELECT family_id, mime_type, full_data, width, height, file_size, updated_by, created_at, updated_at
+			SELECT family_id, slot, mime_type, full_data, width, height, file_size, updated_by, created_at, updated_at
 			FROM family_photos
-			WHERE family_id = $1
-		`, familyID).Scan(
+			WHERE family_id = $1 AND slot = $2
+		`, familyID, slot).Scan(
 			&photo.FamilyID,
+			&photo.Slot,
 			&photo.MimeType,
 			&photo.FullData,
 			&photo.Width,
@@ -123,9 +144,51 @@ func (s *Store) GetFamilyForOverviewAuth(ctx context.Context, familyID uuid.UUID
 	return &f, nil
 }
 
-// UpsertFamilyPhoto saves or replaces a family's photo and records an audit entry with metadata only.
-func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyID uuid.UUID, photo models.FamilyPhoto, userEmail ...string) (time.Time, error) {
-	var updatedAt time.Time
+// FamilyPhotoMutationResult summarizes the canonical slot timestamps after an upload or delete.
+type FamilyPhotoMutationResult struct {
+	EffectiveSlot   int
+	UpdatedAt       *time.Time
+	Photo1UpdatedAt *time.Time
+	Photo2UpdatedAt *time.Time
+	PromotedSlot2   bool
+}
+
+func fetchSlotTimestampsTx(ctx context.Context, tx pgx.Tx, familyID uuid.UUID) (*time.Time, *time.Time, error) {
+	rows, err := tx.Query(ctx, `SELECT slot, updated_at FROM family_photos WHERE family_id = $1`, familyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+
+	var p1, p2 *time.Time
+	for rows.Next() {
+		var slot int
+		var ts time.Time
+		if err := rows.Scan(&slot, &ts); err != nil {
+			return nil, nil, err
+		}
+		copyTs := ts
+		if slot == 1 {
+			p1 = &copyTs
+		} else if slot == 2 {
+			p2 = &copyTs
+		}
+	}
+	return p1, p2, rows.Err()
+}
+
+// UpsertFamilyPhoto saves or replaces a family's photo in the given slot (1 or 2) and records an audit entry with metadata only.
+// If slot 2 is requested while slot 1 is empty, it normalizes into slot 1 to preserve canonical ordering.
+func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyID uuid.UUID, photo models.FamilyPhoto, userEmail ...string) (*FamilyPhotoMutationResult, error) {
+	slot := photo.Slot
+	if slot == 0 {
+		slot = 1
+	}
+	if slot != 1 && slot != 2 {
+		return nil, fmt.Errorf("invalid photo slot: %d", slot)
+	}
+
+	result := &FamilyPhotoMutationResult{EffectiveSlot: slot}
 	err := s.WithTx(ctx, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, familyID).Scan(&exists); err != nil {
@@ -135,6 +198,18 @@ func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 			return fmt.Errorf("family not found")
 		}
 
+		effectiveSlot := slot
+		if effectiveSlot == 2 {
+			var hasSlot1 bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM family_photos WHERE family_id = $1 AND slot = 1)`, familyID).Scan(&hasSlot1); err != nil {
+				return err
+			}
+			if !hasSlot1 {
+				effectiveSlot = 1
+			}
+		}
+		result.EffectiveSlot = effectiveSlot
+
 		var oldSnap *familyPhotoAuditSnapshot
 		var prevMime string
 		var prevW, prevH int
@@ -142,11 +217,12 @@ func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 		err := tx.QueryRow(ctx, `
 			SELECT mime_type, width, height, file_size
 			FROM family_photos
-			WHERE family_id = $1
-		`, familyID).Scan(&prevMime, &prevW, &prevH, &prevSize)
+			WHERE family_id = $1 AND slot = $2
+		`, familyID, effectiveSlot).Scan(&prevMime, &prevW, &prevH, &prevSize)
 		if err == nil {
 			oldSnap = &familyPhotoAuditSnapshot{
 				FamilyID: familyID,
+				Slot:     effectiveSlot,
 				HasPhoto: true,
 				MimeType: prevMime,
 				Width:    prevW,
@@ -162,10 +238,11 @@ func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 			actorEmail = userEmail[0]
 		}
 
+		var updatedAt time.Time
 		err = tx.QueryRow(ctx, `
-			INSERT INTO family_photos (family_id, mime_type, full_data, thumb_data, width, height, file_size, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-			ON CONFLICT (family_id) DO UPDATE SET
+			INSERT INTO family_photos (family_id, slot, mime_type, full_data, thumb_data, width, height, file_size, updated_by, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+			ON CONFLICT (family_id, slot) DO UPDATE SET
 				mime_type = EXCLUDED.mime_type,
 				full_data = EXCLUDED.full_data,
 				thumb_data = EXCLUDED.thumb_data,
@@ -175,13 +252,22 @@ func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 				updated_by = EXCLUDED.updated_by,
 				updated_at = NOW()
 			RETURNING updated_at
-		`, familyID, photo.MimeType, photo.FullData, photo.ThumbData, photo.Width, photo.Height, photo.FileSize, actorEmail).Scan(&updatedAt)
+		`, familyID, effectiveSlot, photo.MimeType, photo.FullData, photo.ThumbData, photo.Width, photo.Height, photo.FileSize, actorEmail).Scan(&updatedAt)
 		if err != nil {
 			return err
 		}
+		result.UpdatedAt = &updatedAt
+
+		p1, p2, err := fetchSlotTimestampsTx(ctx, tx, familyID)
+		if err != nil {
+			return err
+		}
+		result.Photo1UpdatedAt = p1
+		result.Photo2UpdatedAt = p2
 
 		newSnap := familyPhotoAuditSnapshot{
 			FamilyID: familyID,
+			Slot:     effectiveSlot,
 			HasPhoto: true,
 			MimeType: photo.MimeType,
 			Width:    photo.Width,
@@ -198,12 +284,21 @@ func (s *Store) UpsertFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 		transactionID := uuid.New()
 		return s.recordAudit(ctx, tx, transactionID, &familyID, "family_photo", familyID, op, beforeVal, newSnap, userID, userEmail...)
 	})
-	return updatedAt, err
+	return result, err
 }
 
-// DeleteFamilyPhoto deletes a family's photo if present and records an audit entry.
-func (s *Store) DeleteFamilyPhoto(ctx context.Context, userID uuid.UUID, familyID uuid.UUID, userEmail ...string) error {
-	return s.WithTx(ctx, func(tx pgx.Tx) error {
+// DeleteFamilyPhoto deletes a family's photo in the given slot (1 or 2) if present and records an audit entry.
+// If slot 1 is deleted while slot 2 exists, slot 2 is promoted into slot 1 to preserve canonical ordering.
+func (s *Store) DeleteFamilyPhoto(ctx context.Context, userID uuid.UUID, familyID uuid.UUID, slot int, userEmail ...string) (*FamilyPhotoMutationResult, error) {
+	if slot == 0 {
+		slot = 1
+	}
+	if slot != 1 && slot != 2 {
+		return nil, fmt.Errorf("invalid photo slot: %d", slot)
+	}
+
+	result := &FamilyPhotoMutationResult{EffectiveSlot: slot}
+	err := s.WithTx(ctx, func(tx pgx.Tx) error {
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, familyID).Scan(&exists); err != nil {
 			return err
@@ -217,18 +312,46 @@ func (s *Store) DeleteFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 		var prevSize int64
 		err := tx.QueryRow(ctx, `
 			DELETE FROM family_photos
-			WHERE family_id = $1
+			WHERE family_id = $1 AND slot = $2
 			RETURNING mime_type, width, height, file_size
-		`, familyID).Scan(&prevMime, &prevW, &prevH, &prevSize)
+		`, familyID, slot).Scan(&prevMime, &prevW, &prevH, &prevSize)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
+				p1, p2, tsErr := fetchSlotTimestampsTx(ctx, tx, familyID)
+				if tsErr != nil {
+					return tsErr
+				}
+				result.Photo1UpdatedAt = p1
+				result.Photo2UpdatedAt = p2
 				return nil
 			}
 			return err
 		}
 
+		if slot == 1 {
+			tag, err := tx.Exec(ctx, `
+				UPDATE family_photos
+				SET slot = 1, updated_at = NOW()
+				WHERE family_id = $1 AND slot = 2
+			`, familyID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				result.PromotedSlot2 = true
+			}
+		}
+
+		p1, p2, err := fetchSlotTimestampsTx(ctx, tx, familyID)
+		if err != nil {
+			return err
+		}
+		result.Photo1UpdatedAt = p1
+		result.Photo2UpdatedAt = p2
+
 		oldSnap := familyPhotoAuditSnapshot{
 			FamilyID: familyID,
+			Slot:     slot,
 			HasPhoto: true,
 			MimeType: prevMime,
 			Width:    prevW,
@@ -238,4 +361,5 @@ func (s *Store) DeleteFamilyPhoto(ctx context.Context, userID uuid.UUID, familyI
 		transactionID := uuid.New()
 		return s.recordAudit(ctx, tx, transactionID, &familyID, "family_photo", familyID, "DELETE", oldSnap, nil, userID, userEmail...)
 	})
+	return result, err
 }

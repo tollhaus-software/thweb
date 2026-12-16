@@ -511,9 +511,10 @@ CREATE INDEX IF NOT EXISTS idx_dashboard_todos_sort_order ON dashboard_todos (so
 DROP TRIGGER IF EXISTS update_dashboard_todos_updated_at ON dashboard_todos;
 CREATE TRIGGER update_dashboard_todos_updated_at BEFORE UPDATE ON dashboard_todos FOR EACH ROW EXECUTE PROCEDURE update_updated_at_column();
 
--- Family photos table (stores processed JPEG photo and thumbnail per family)
+-- Family photos table (stores up to 2 processed JPEG photos and thumbnails per family)
 CREATE TABLE IF NOT EXISTS family_photos (
-    family_id UUID PRIMARY KEY REFERENCES families(id) ON DELETE CASCADE,
+    family_id UUID NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+    slot SMALLINT NOT NULL DEFAULT 1 CHECK (slot IN (1, 2)),
     mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
     full_data BYTEA NOT NULL,
     thumb_data BYTEA NOT NULL,
@@ -522,7 +523,8 @@ CREATE TABLE IF NOT EXISTS family_photos (
     file_size BIGINT NOT NULL,
     updated_by TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (family_id, slot)
 );
 
 DROP TRIGGER IF EXISTS update_family_photos_updated_at ON family_photos;
