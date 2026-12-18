@@ -102,7 +102,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(homeBtn).toBeVisible();
     await expect(homeBtn).toHaveClass(/active/);
     await expect(todosBtn).toBeVisible();
-    await expect(todosBtn).toContainText(/TODOs \(\d+\/\d+\)/);
+    await expect(todosBtn).toContainText(/TODOs \(\d+\)/);
 
     await expect(embeddedPage.locator('.kiosk-header-date')).toBeVisible();
     await expect(embeddedPage.locator('.kiosk-card-cook')).toBeVisible();
@@ -616,7 +616,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(todosCard).toBeVisible();
 
     const totalTasks = await todosCard.locator('.kiosk-todo-item').count();
-    await expect(todosBtn).toContainText(`TODOs (0/${totalTasks})`);
+    await expect(todosBtn).toContainText(`TODOs (${totalTasks})`);
 
     // Verify task items exist: yellow_bin_put_out and enter_allergens
     const yellowTask = todosCard.locator('[data-testid="kiosk-todo-item-yellow_bin_put_out"]');
@@ -665,7 +665,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(yellowTask).toHaveClass(/kiosk-todo-completed/);
     await expect(yellowCheckbox).toHaveClass(/checked/);
     await expect(yellowCheckbox.locator('.kiosk-todo-check-icon')).toBeVisible();
-    await expect(todosBtn).toContainText(`TODOs (1/${totalTasks})`);
+    await expect(todosBtn).toContainText(`TODOs (${totalTasks - 1})`);
 
     const yellowLabel = yellowTask.locator('.kiosk-todo-label');
     await expect(yellowLabel).toHaveCSS('text-decoration-line', 'line-through');
@@ -777,10 +777,10 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.getByTestId('component-step-next-btn').click();
     await page.getByTestId('popover-done-btn').click();
 
-    // Remaining TODO chips disappear and TODO counter automatically increments to 2!
+    // Remaining TODO chips disappear and open TODO counter automatically decrements by 1!
     await expect(editor.getByTestId('checklist-item-components')).toHaveCount(0);
     await expect(editor.getByTestId('checklist-item-cook')).toHaveCount(0);
-    await expect(todosBtn).toContainText(`TODOs (2/${totalTasks})`);
+    await expect(todosBtn).toContainText(`TODOs (${totalTasks - 2})`);
 
     // Switch back to TODOs tab and verify "Allergene eintragen" is now marked done!
     await todosBtn.click();
@@ -791,7 +791,7 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(allergenTaskAfter).toBeVisible();
     await expect(allergenTaskAfter).toHaveAttribute('data-completed', 'true');
     await expect(allergenTaskAfter).toHaveClass(/kiosk-todo-completed/);
-    await expect(todosBtn).toContainText(`TODOs (2/${totalTasks})`);
+    await expect(todosBtn).toContainText(`TODOs (${totalTasks - 2})`);
 
     const allergenCheckboxAfter = allergenTaskAfter.locator('[data-testid="task-checkbox-enter_allergens"]');
     await expect(allergenCheckboxAfter).toBeVisible();
@@ -2403,5 +2403,54 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     const customLogo = page.locator('.kiosk-tablet-page.embedded').getByTestId('kiosk-dashboard-logo');
     await expect(customLogo).toBeVisible();
     await expect(customLogo).toHaveAttribute('src', '/favicon.svg');
+  });
+
+  test('stacks bottom nav buttons on portrait kiosk tablet so full labels are visible without truncation', async ({
+    request,
+    page,
+  }) => {
+    const resetRes = await request.post('/api/test/reset');
+    expect(resetRes.ok()).toBeTruthy();
+
+    await page.setViewportSize({ width: 600, height: 960 });
+    await page.goto('/?kiosk=true');
+    await page.waitForLoadState('networkidle');
+
+    const kioskPage = page.locator('.kiosk-tablet-page:not(.embedded)');
+    await expect(kioskPage).toBeVisible();
+
+    const navBtnIds = [
+      'kiosk-home-btn',
+      'kiosk-todos-btn',
+      'kiosk-allergies-btn',
+      'kiosk-info-pages-btn',
+    ];
+
+    for (const testId of navBtnIds) {
+      const btn = kioskPage.getByTestId(testId);
+      await expect(btn).toBeVisible();
+
+      const layout = await btn.evaluate((el) => {
+        const cs = window.getComputedStyle(el);
+        const label = el.querySelector('.kiosk-nav-label') as HTMLElement | null;
+        return {
+          flexDirection: cs.flexDirection,
+          labelText: label?.textContent?.trim() || '',
+          labelScrollWidth: label ? label.scrollWidth : 0,
+          labelClientWidth: label ? label.clientWidth : 0,
+        };
+      });
+
+      expect(layout.flexDirection).toBe('column');
+      expect(layout.labelText.length).toBeGreaterThan(0);
+      expect(layout.labelScrollWidth).toBeLessThanOrEqual(layout.labelClientWidth + 1);
+    }
+
+    await expect(kioskPage.getByTestId('kiosk-todos-btn').locator('.kiosk-nav-label')).toHaveText(
+      /^TODOs \(\d+\)$/
+    );
+    await expect(kioskPage.getByTestId('kiosk-info-pages-btn').locator('.kiosk-nav-label')).toHaveText(
+      'Anleitungen'
+    );
   });
 });

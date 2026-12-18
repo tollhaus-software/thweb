@@ -955,7 +955,8 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
 
   const totalTasksCount = sortedTasks.length;
   const doneTasksCount = sortedTasks.filter((task) => isTaskCompleted(task)).length;
-  const todosNavLabel = `${t('todosNav')} (${doneTasksCount}/${totalTasksCount})`;
+  const openTasksCount = totalTasksCount - doneTasksCount;
+  const todosNavLabel = `${t('todosNav')} (${openTasksCount})`;
 
   const renderMealComponentsAllergensTab = () => (
     <div className="kiosk-meal-allergens-tab-wrap" data-testid="kiosk-meal-allergens-section">
@@ -1723,7 +1724,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
 
         {/* Navigation bar at the bottom: max width, fixed height */}
         <footer className="kiosk-bottom-nav">
-          {/* Heute + TODOs (done/total) + Allergien + Anleitungen */}
+          {/* Heute + TODOs (open) + Allergien + Anleitungen */}
           <div className="kiosk-nav-left">
             <button
               onClick={handleHomeNavClick}

@@ -221,10 +221,10 @@ test.describe('Test Case 40: Allergies & Dietary Preferences (Vegetarisch / Vega
     await expect(homeBtn).toHaveClass(/active/);
     await expect(homeBtn.locator('.kiosk-nav-label')).toHaveText('Heute');
 
-    // - TODOs button displays TODOs (done/total)
+    // - TODOs button displays TODOs (open count)
     const todosBtn = embeddedPage.locator('[data-testid="kiosk-todos-btn"]');
     await expect(todosBtn).toBeVisible();
-    await expect(todosBtn.locator('.kiosk-nav-label')).toHaveText(/TODOs \(\d+\/\d+\)/);
+    await expect(todosBtn.locator('.kiosk-nav-label')).toHaveText(/TODOs \(\d+\)/);
 
     // - Anleitungen button has icon + "Anleitungen" label
     const infoPagesBtn = embeddedPage.locator('[data-testid="kiosk-info-pages-btn"]');
