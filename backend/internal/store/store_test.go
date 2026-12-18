@@ -318,9 +318,9 @@ func TestDashboardTasks_Store(t *testing.T) {
 		}
 	}
 
-	// 5. Finalize meal allergens marks enter_allergens as completed
+	// 5. Upserting meal allergens with cook + >=1 component automatically marks enter_allergens as completed
 	cookName := "Allergen Cook"
-	_, err = appStore.UpsertMealAllergensWithCooks(
+	upserted, err := appStore.UpsertMealAllergensWithCooks(
 		ctx,
 		testDate,
 		models.MealAllergenCookList{},
@@ -335,18 +335,16 @@ func TestDashboardTasks_Store(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpsertMealAllergensWithCooks failed: %v", err)
 	}
-
-	_, err = appStore.FinalizeMealAllergens(ctx, testDate, userActor)
-	if err != nil {
-		t.Fatalf("FinalizeMealAllergens failed: %v", err)
+	if upserted.Status != models.MealAllergenStatusFinalized {
+		t.Errorf("expected status finalized after upsert with cook and component, got %q", upserted.Status)
 	}
 
-	completedAfterFinalize, err := appStore.GetCompletedTasks(ctx, testDate)
+	completedAfterUpsert, err := appStore.GetCompletedTasks(ctx, testDate)
 	if err != nil {
-		t.Fatalf("GetCompletedTasks after finalize failed: %v", err)
+		t.Fatalf("GetCompletedTasks after upsert failed: %v", err)
 	}
 	hasAllergensDone := false
-	for _, ct := range completedAfterFinalize {
+	for _, ct := range completedAfterUpsert {
 		if ct.TaskTypeID == "enter_allergens" {
 			hasAllergensDone = true
 			if ct.CompletedByEmail != "task-user@example.com" {
@@ -355,7 +353,36 @@ func TestDashboardTasks_Store(t *testing.T) {
 		}
 	}
 	if !hasAllergensDone {
-		t.Errorf("expected enter_allergens to be completed after finalize, got %+v", completedAfterFinalize)
+		t.Errorf("expected enter_allergens to be completed after upsert with cook + component, got %+v", completedAfterUpsert)
+	}
+
+	// Removing all components uncompletes enter_allergens automatically
+	incomplete, err := appStore.UpsertMealAllergensWithCooks(
+		ctx,
+		testDate,
+		models.MealAllergenCookList{},
+		nil,
+		nil,
+		cookName,
+		models.MealAllergenComponentList{},
+		models.MealAllergenDocumentation{},
+		nil,
+		userActor,
+	)
+	if err != nil {
+		t.Fatalf("UpsertMealAllergensWithCooks (empty components) failed: %v", err)
+	}
+	if incomplete.Status != models.MealAllergenStatusNotFinalized {
+		t.Errorf("expected status not_finalized when 0 components remain, got %q", incomplete.Status)
+	}
+	completedAfterClear, err := appStore.GetCompletedTasks(ctx, testDate)
+	if err != nil {
+		t.Fatalf("GetCompletedTasks after clear failed: %v", err)
+	}
+	for _, ct := range completedAfterClear {
+		if ct.TaskTypeID == "enter_allergens" {
+			t.Errorf("expected enter_allergens to be uncompleted when 0 components remain")
+		}
 	}
 }
 

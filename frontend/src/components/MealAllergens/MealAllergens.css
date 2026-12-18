@@ -522,7 +522,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.75rem;
   width: 100%;
 }
 
@@ -624,7 +625,7 @@
 
 .meal-allergens-checklist-items {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
 }

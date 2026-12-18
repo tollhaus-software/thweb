@@ -1,0 +1,261 @@
+/* Task Allergens Navigation Modal Overlay & Container */
+.task-allergens-nav-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1.25rem;
+  box-sizing: border-box;
+  animation: task-allergens-nav-fade-in 0.15s ease-out;
+}
+
+@keyframes task-allergens-nav-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.task-allergens-nav-modal-container {
+  width: 100%;
+  max-width: 460px;
+  background: var(--bg-surface, #ffffff);
+  color: var(--text, #0f172a);
+  border-radius: 14px;
+  border: 1px solid var(--border, #e2e8f0);
+  box-shadow: var(--shadow, 0 20px 40px rgba(0, 0, 0, 0.2));
+  display: flex;
+  flex-direction: column;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  text-align: left;
+  animation: task-allergens-nav-scale-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes task-allergens-nav-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Modal Header */
+.task-allergens-nav-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.task-allergens-nav-modal-icon-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background-color: #fae8ff;
+  color: #a21caf;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.task-allergens-nav-modal-icon {
+  stroke-width: 2.25;
+}
+
+.task-allergens-nav-modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-h, #0f172a);
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+/* Body */
+.task-allergens-nav-modal-body {
+  margin: 0 0 1.4rem 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text-secondary, #475569);
+}
+
+/* Actions */
+.task-allergens-nav-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.task-allergens-nav-modal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 1.25rem;
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.task-allergens-nav-modal-btn:active {
+  transform: scale(0.97);
+}
+
+.task-allergens-nav-modal-btn-cancel {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  color: var(--text-secondary, #475569);
+}
+
+.task-allergens-nav-modal-btn-cancel:hover {
+  background-color: var(--bg-hover, #f1f5f9);
+  color: var(--text-h, #0f172a);
+  border-color: var(--border-strong, #94a3b8);
+}
+
+.task-allergens-nav-modal-btn-confirm {
+  background-color: #a21caf;
+  border: 1px solid #86198f;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.task-allergens-nav-modal-btn-confirm:hover {
+  background-color: #86198f;
+  border-color: #701a75;
+}
+
+.task-allergens-nav-modal-btn-confirm:focus-visible {
+  outline: 2px solid #d946ef;
+  outline-offset: 2px;
+}
+
+/* Embedded tab mode styling */
+.task-allergens-nav-modal-container.embedded {
+  max-width: 420px;
+  padding: 1.25rem;
+  border-radius: 12px;
+}
+
+.task-allergens-nav-modal-container.embedded .task-allergens-nav-modal-header {
+  margin-bottom: 0.7rem;
+  gap: 0.75rem;
+}
+
+.task-allergens-nav-modal-container.embedded .task-allergens-nav-modal-icon-wrap {
+  width: 38px;
+  height: 38px;
+}
+
+.task-allergens-nav-modal-container.embedded .task-allergens-nav-modal-title {
+  font-size: 1.1rem;
+}
+
+.task-allergens-nav-modal-container.embedded .task-allergens-nav-modal-body {
+  margin-bottom: 1.15rem;
+  font-size: 0.92rem;
+}
+
+.task-allergens-nav-modal-container.embedded .task-allergens-nav-modal-btn {
+  padding: 0.5rem 1rem;
+  min-height: 38px;
+  font-size: 0.9rem;
+}
+
+/* Dark mode */
+:root[data-theme='dark'] .task-allergens-nav-modal-container {
+  background-color: var(--bg-surface, #1e293b);
+  border-color: var(--border, #334155);
+  color: var(--text, #f1f5f9);
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-icon-wrap {
+  background-color: rgba(217, 70, 239, 0.2);
+  color: #f0abfc;
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-title {
+  color: var(--text-h, #ffffff);
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-body {
+  color: var(--text-secondary, #cbd5e1);
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-btn-cancel {
+  background-color: var(--bg-surface-soft, #334155);
+  border-color: var(--border, #475569);
+  color: var(--text, #f1f5f9);
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-btn-cancel:hover {
+  background-color: var(--bg-hover, #475569);
+  color: #ffffff;
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-btn-confirm {
+  background-color: #a21caf;
+  border-color: #c026d3;
+}
+
+:root[data-theme='dark'] .task-allergens-nav-modal-btn-confirm:hover {
+  background-color: #c026d3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .task-allergens-nav-modal-container {
+    background-color: var(--bg-surface, #1e293b);
+    border-color: var(--border, #334155);
+    color: var(--text, #f1f5f9);
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-icon-wrap {
+    background-color: rgba(217, 70, 239, 0.2);
+    color: #f0abfc;
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-title {
+    color: var(--text-h, #ffffff);
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-body {
+    color: var(--text-secondary, #cbd5e1);
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-btn-cancel {
+    background-color: var(--bg-surface-soft, #334155);
+    border-color: var(--border, #475569);
+    color: var(--text, #f1f5f9);
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-btn-cancel:hover {
+    background-color: var(--bg-hover, #475569);
+    color: #ffffff;
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-btn-confirm {
+    background-color: #a21caf;
+    border-color: #c026d3;
+  }
+
+  :root:not([data-theme='light']) .task-allergens-nav-modal-btn-confirm:hover {
+    background-color: #c026d3;
+  }
+}

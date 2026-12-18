@@ -2629,7 +2629,7 @@ func TestMealAllergensHandlers(t *testing.T) {
 		t.Errorf("unexpected initial day state: %+v", days[0])
 	}
 
-	// 2. PUT /api/meal-allergens/{date} by regular user -> status becomes not_finalized, records INSERT in meal_allergens_history
+	// 2. PUT /api/meal-allergens/{date} with cook + components -> automatically marked finalized, records INSERT in meal_allergens_history
 	putBody := []byte(`{
 		"cook_custom_name": "Maria Custom",
 		"meal_components": [
@@ -2649,28 +2649,35 @@ func TestMealAllergensHandlers(t *testing.T) {
 	}
 	var updatedDay models.MealAllergenDay
 	_ = json.Unmarshal(recPut.Body.Bytes(), &updatedDay)
-	if updatedDay.Status != models.MealAllergenStatusNotFinalized {
-		t.Errorf("expected status 'not_finalized' after upsert, got %q", updatedDay.Status)
+	if updatedDay.Status != models.MealAllergenStatusFinalized {
+		t.Errorf("expected status 'finalized' after upsert with cook and components, got %q", updatedDay.Status)
 	}
 	if updatedDay.CookDisplayName != "Maria Custom" || len(updatedDay.MealComponents) != 2 {
 		t.Errorf("unexpected updatedDay: %+v", updatedDay)
 	}
 
-	// 3. POST /api/meal-allergens/{date}/finalize by kiosk caller -> status becomes finalized, records FINALIZE with is_kiosk=true and kiosk_name="kiosk-kitchen"
-	reqFin := httptest.NewRequest("POST", "/api/meal-allergens/"+testDate+"/finalize", nil)
-	reqFin = reqFin.WithContext(context.WithValue(context.WithValue(reqFin.Context(), chi.RouteCtxKey, rctx), auth.UserContextKey, kioskUser))
-	recFin := httptest.NewRecorder()
-	server.HandleFinalizeMealAllergens(recFin, reqFin)
-	if recFin.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK from HandleFinalizeMealAllergens, got %d (%s)", recFin.Code, recFin.Body.String())
+	// 3. PUT /api/meal-allergens/{date} without a cook -> status becomes not_finalized, records UPDATE with kiosk metadata
+	putBodyNoCook := []byte(`{
+		"cook_custom_name": "",
+		"meal_components": [
+			{"name": "Spaghetti Bolognese", "allergens": ["gluten", "sellerie"]},
+			{"name": "Salat", "allergens": ["senf"]}
+		]
+	}`)
+	reqPutNoCook := httptest.NewRequest("PUT", "/api/meal-allergens/"+testDate, bytes.NewReader(putBodyNoCook))
+	reqPutNoCook = reqPutNoCook.WithContext(context.WithValue(context.WithValue(reqPutNoCook.Context(), chi.RouteCtxKey, rctx), auth.UserContextKey, kioskUser))
+	recPutNoCook := httptest.NewRecorder()
+	server.HandleUpsertMealAllergens(recPutNoCook, reqPutNoCook)
+	if recPutNoCook.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK from HandleUpsertMealAllergens without cook, got %d (%s)", recPutNoCook.Code, recPutNoCook.Body.String())
 	}
-	var finDay models.MealAllergenDay
-	_ = json.Unmarshal(recFin.Body.Bytes(), &finDay)
-	if finDay.Status != models.MealAllergenStatusFinalized {
-		t.Errorf("expected status 'finalized' after finalize, got %q", finDay.Status)
+	var noCookDay models.MealAllergenDay
+	_ = json.Unmarshal(recPutNoCook.Body.Bytes(), &noCookDay)
+	if noCookDay.Status != models.MealAllergenStatusNotFinalized {
+		t.Errorf("expected status 'not_finalized' when cook is missing, got %q", noCookDay.Status)
 	}
 
-	// 4. Subsequent PUT /api/meal-allergens/{date} by kiosk caller (editing after finalization) -> status reverts to not_finalized, records UPDATE
+	// 4. Subsequent PUT /api/meal-allergens/{date} by kiosk caller restoring cook and adding allergen -> status becomes finalized again, records UPDATE
 	putBodyKiosk := []byte(`{
 		"cook_custom_name": "Maria Custom",
 		"meal_components": [
@@ -2685,10 +2692,10 @@ func TestMealAllergensHandlers(t *testing.T) {
 	if recPut2.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK from second HandleUpsertMealAllergens, got %d", recPut2.Code)
 	}
-	var revertedDay models.MealAllergenDay
-	_ = json.Unmarshal(recPut2.Body.Bytes(), &revertedDay)
-	if revertedDay.Status != models.MealAllergenStatusNotFinalized {
-		t.Errorf("expected status to revert to 'not_finalized' after editing finalized entry, got %q", revertedDay.Status)
+	var restoredDay models.MealAllergenDay
+	_ = json.Unmarshal(recPut2.Body.Bytes(), &restoredDay)
+	if restoredDay.Status != models.MealAllergenStatusFinalized {
+		t.Errorf("expected status 'finalized' when cook and components are present, got %q", restoredDay.Status)
 	}
 
 	// 5. Verify meal_allergens_history via GET /api/meal-allergens/history?date=2099-11-16
@@ -2707,20 +2714,20 @@ func TestMealAllergensHandlers(t *testing.T) {
 		t.Fatalf("expected 3 history entries for %s, got %d: %+v", testDate, len(histEntries), histEntries)
 	}
 
-	// Entries are ordered DESC by created_at: [0]=UPDATE (kiosk), [1]=FINALIZE (kiosk), [2]=INSERT (user)
+	// Entries are ordered DESC by created_at: [0]=UPDATE (kiosk, finalized), [1]=UPDATE (kiosk, not_finalized), [2]=INSERT (user, finalized)
 	latest := histEntries[0]
 	if latest.Operation != "UPDATE" || !latest.IsKiosk || latest.KioskName != "kiosk-kitchen" || latest.CookingDate != testDate {
 		t.Errorf("unexpected latest history entry: %+v", latest)
 	}
-	if latest.BeforeSnapshot == nil || !strings.Contains(string(*latest.BeforeSnapshot), `"status":"finalized"`) {
-		t.Errorf("expected latest before_snapshot to have status finalized, got %v", latest.BeforeSnapshot)
+	if latest.BeforeSnapshot == nil || !strings.Contains(string(*latest.BeforeSnapshot), `"status":"not_finalized"`) {
+		t.Errorf("expected latest before_snapshot to have status not_finalized, got %v", latest.BeforeSnapshot)
 	}
-	if !strings.Contains(string(latest.AfterSnapshot), `"laktose"`) {
-		t.Errorf("expected latest after_snapshot to contain 'laktose', got %s", string(latest.AfterSnapshot))
+	if !strings.Contains(string(latest.AfterSnapshot), `"laktose"`) || !strings.Contains(string(latest.AfterSnapshot), `"status":"finalized"`) {
+		t.Errorf("expected latest after_snapshot to contain 'laktose' and status finalized, got %s", string(latest.AfterSnapshot))
 	}
 
 	mid := histEntries[1]
-	if mid.Operation != "FINALIZE" || !mid.IsKiosk || mid.KioskName != "kiosk-kitchen" {
+	if mid.Operation != "UPDATE" || !mid.IsKiosk || mid.KioskName != "kiosk-kitchen" {
 		t.Errorf("unexpected mid history entry: %+v", mid)
 	}
 

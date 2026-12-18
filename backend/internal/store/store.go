@@ -4310,9 +4310,15 @@ func (s *Store) UpsertMealAllergensWithCooks(
 		return nil, err
 	}
 
-	// Whenever a change to allergens JSONB is persisted, the status of the row should change to not_finalized,
-	// unless an explicit status (such as finalized via the finalize button) is requested.
+	// Allergens are automatically considered done ("finalized") whenever a cook is known
+	// and at least one meal component has been added, unless an explicit status (such as
+	// "not_relevant") is requested.
+	hasCook := len(cleanCooks) > 0 || dbParentID != nil || dbEmployeeID != nil || cleanCustomName != ""
+	hasComponents := len(cleanComponents) > 0
 	status := models.MealAllergenStatusNotFinalized
+	if hasCook && hasComponents {
+		status = models.MealAllergenStatusFinalized
+	}
 	if explicitStatus != nil && models.IsValidMealAllergenStatus(*explicitStatus) {
 		status = *explicitStatus
 	}

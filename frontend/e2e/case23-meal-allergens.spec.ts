@@ -589,30 +589,26 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await expect(page.getByTestId('plan-comp-chip-1')).toHaveText('Gurkensalat');
 
     // Verify layout alignment on large viewport (1280x800):
-    // - Status text left edge aligns with Date title left edge
-    // - History button is on the Status line and right-aligned with Copy button
+    // - Status display and Finalisieren button are removed
+    // - History button and Copy button sit in the header top-row actions
     // - Laut Speiseplan box is not indented (aligns with Back button and Es kocht label left edge)
     // - Es kocht meta grid has no separate background color or border
+    await expect(page.getByTestId('allergens-editor-status')).toHaveCount(0);
+    await expect(page.getByTestId('finalize-allergens-btn')).toHaveCount(0);
     const backBtnBox = await page.getByTestId('allergens-editor-back-btn').boundingBox();
     const titleBox = await headerTitle.boundingBox();
     const copyBtnBox = await page.getByTestId('copy-allergens-from-btn').boundingBox();
-    const statusBox = await page.getByTestId('allergens-editor-status').boundingBox();
     const historyBtnBox = await page.getByTestId('allergens-history-btn').boundingBox();
     const planRefBox = await planRefEl.boundingBox();
     const cookLabelBox = await cookField.locator('.meal-allergens-field-label').boundingBox();
 
-    expect(backBtnBox && titleBox && copyBtnBox && statusBox && historyBtnBox && planRefBox && cookLabelBox).toBeTruthy();
-    if (backBtnBox && titleBox && copyBtnBox && statusBox && historyBtnBox && planRefBox && cookLabelBox) {
-      // Status text aligns with date title
-      expect(Math.abs(statusBox.x - titleBox.x)).toBeLessThanOrEqual(2);
-      // History button is immediately after status text on the same horizontal row
-      expect(Math.abs((statusBox.y + statusBox.height / 2) - (historyBtnBox.y + historyBtnBox.height / 2))).toBeLessThanOrEqual(6);
-      expect(historyBtnBox.x).toBeGreaterThan(statusBox.x);
-      expect(historyBtnBox.x - (statusBox.x + statusBox.width)).toBeLessThanOrEqual(15);
-      // Copy button is on the same status row, right-aligned
-      expect(Math.abs((statusBox.y + statusBox.height / 2) - (copyBtnBox.y + copyBtnBox.height / 2))).toBeLessThanOrEqual(6);
+    expect(backBtnBox && titleBox && copyBtnBox && historyBtnBox && planRefBox && cookLabelBox).toBeTruthy();
+    if (backBtnBox && titleBox && copyBtnBox && historyBtnBox && planRefBox && cookLabelBox) {
+      // History button and Copy button are on the same header row
+      expect(Math.abs((titleBox.y + titleBox.height / 2) - (historyBtnBox.y + historyBtnBox.height / 2))).toBeLessThanOrEqual(8);
+      expect(Math.abs((historyBtnBox.y + historyBtnBox.height / 2) - (copyBtnBox.y + copyBtnBox.height / 2))).toBeLessThanOrEqual(6);
       expect(copyBtnBox.x).toBeGreaterThan(historyBtnBox.x + historyBtnBox.width);
-      // Laut Speiseplan is placed on the left (not indented under date/status)
+      // Laut Speiseplan is placed on the left (not indented under date)
       expect(Math.abs(planRefBox.x - backBtnBox.x)).toBeLessThanOrEqual(2);
       expect(Math.abs(cookLabelBox.x - backBtnBox.x)).toBeLessThanOrEqual(2);
     }
@@ -627,15 +623,8 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     // Verify layout alignment on small viewport (375x667) as well
     await page.setViewportSize({ width: 375, height: 667 });
     const mobileBackBox = await page.getByTestId('allergens-editor-back-btn').boundingBox();
-    const mobileTitleBox = await headerTitle.boundingBox();
-    const mobileCopyBox = await page.getByTestId('copy-allergens-from-btn').boundingBox();
-    const mobileStatusBox = await page.getByTestId('allergens-editor-status').boundingBox();
-    const mobileHistoryBox = await page.getByTestId('allergens-history-btn').boundingBox();
     const mobilePlanRefBox = await planRefEl.boundingBox();
-    if (mobileBackBox && mobileTitleBox && mobileCopyBox && mobileStatusBox && mobileHistoryBox && mobilePlanRefBox) {
-      expect(Math.abs(mobileStatusBox.x - mobileTitleBox.x)).toBeLessThanOrEqual(2);
-      expect(Math.abs((mobileStatusBox.y + mobileStatusBox.height / 2) - (mobileHistoryBox.y + mobileHistoryBox.height / 2))).toBeLessThanOrEqual(6);
-      expect(mobileHistoryBox.x).toBeGreaterThan(mobileStatusBox.x);
+    if (mobileBackBox && mobilePlanRefBox) {
       expect(Math.abs(mobilePlanRefBox.x - mobileBackBox.x)).toBeLessThanOrEqual(2);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -649,41 +638,14 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     // Empty state dropzone is removed (not shown)
     await expect(page.getByTestId('components-empty-dropzone')).toHaveCount(0);
 
-    // On Desktop, verify Finalize button and checklist warnings are on the same line
-    const finalizeBox = await page.getByTestId('finalize-allergens-btn').boundingBox();
-    const checklistBox = await page.getByTestId('editor-completion-checklist').boundingBox();
-    if (finalizeBox && checklistBox) {
-      expect(Math.abs((finalizeBox.y + finalizeBox.height / 2) - (checklistBox.y + checklistBox.height / 2))).toBeLessThanOrEqual(6);
-    }
-
-    // Verify completion checklist next to Finalisieren button:
+    // Verify remaining TODOs checklist:
     // Cook was matched from plan ("Anna Köchin"), so cook requirement is satisfied (disappears)
     await expect(page.getByTestId('checklist-item-cook')).toHaveCount(0);
     // Components requirement is NOT yet satisfied (shows pending chip)
     await expect(page.getByTestId('checklist-item-components')).toBeVisible();
+    await expect(page.getByTestId('finalize-allergens-btn')).toHaveCount(0);
 
-    // Verify "Finalisieren" button exists under meal components and is initially disabled (no components yet)
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeVisible();
-    await expect(page.getByTestId('finalize-allergens-btn')).toHaveText('Finalisieren');
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeDisabled();
-
-    // Verify "Finalisieren" button has a gray background when disabled (not green)
-    const disabledBgLight = await page.getByTestId('finalize-allergens-btn').evaluate((el) => {
-      return window.getComputedStyle(el).backgroundColor;
-    });
-    expect(disabledBgLight).not.toBe('rgb(22, 163, 74)');
-    expect(disabledBgLight).toBe('rgb(241, 245, 249)');
-
-    // In dark mode, disabled background is dark gray
-    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    const disabledBgDark = await page.getByTestId('finalize-allergens-btn').evaluate((el) => {
-      return window.getComputedStyle(el).backgroundColor;
-    });
-    expect(disabledBgDark).not.toBe('rgb(22, 163, 74)');
-    expect(disabledBgDark).toBe('rgb(53, 54, 58)');
-    await page.evaluate(() => document.documentElement.removeAttribute('data-theme'));
-
-    // Verify history icon next to Status at the top of the editor
+    // Verify history icon at the top of the editor
     const historyBtn = page.getByTestId('allergens-history-btn');
     await expect(historyBtn).toBeVisible();
     await historyBtn.click();
@@ -695,9 +657,9 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await historyModal.getByTestId('close-history-modal-btn').click();
     await expect(historyModal).toHaveCount(0);
 
-    // 8. Verify "+ Komponente" button opens editing popover:
+    // 8. Verify "Neue Komponente" button opens editing popover:
     const addCompBtn = page.getByTestId('add-meal-component-btn');
-    await expect(addCompBtn).toContainText('Komponente hinzufügen...');
+    await expect(addCompBtn).toContainText('Neue Komponente');
     await addCompBtn.click();
 
     // Component popover opens with name input
@@ -779,13 +741,7 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     // Components requirement in checklist is now satisfied (both cook and components satisfied, so no pending chips)
     await expect(page.getByTestId('checklist-item-components')).toHaveCount(0);
     await expect(page.getByTestId('checklist-item-cook')).toHaveCount(0);
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeEnabled();
-
-    // When enabled, Finalisieren button has green background
-    const enabledBg = await page.getByTestId('finalize-allergens-btn').evaluate((el) => {
-      return window.getComputedStyle(el).backgroundColor;
-    });
-    expect(enabledBg).toBe('rgb(22, 163, 74)');
+    await expect(page.getByTestId('finalize-allergens-btn')).toHaveCount(0);
 
     // Open history viewer to verify change tracking for this day
     await page.getByTestId('allergens-history-btn').click();
@@ -933,22 +889,12 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await expect(page.getByTestId('allergen-pill-0-Knoblauch')).toBeVisible();
     await expect(page.getByTestId('allergen-pill-1-senf')).toBeVisible();
 
-    // 12. Test finalization via the "Finalisieren" button under meal components
-    const finalizeBtn = page.getByTestId('finalize-allergens-btn');
-    await expect(finalizeBtn).toBeVisible();
-    await expect(finalizeBtn).toHaveText('Finalisieren');
-    await expect(finalizeBtn).toBeEnabled();
+    // 12. Allergens are automatically considered done once cook + >=1 component exist (no Finalisieren button or Status)
+    await expect(page.getByTestId('finalize-allergens-btn')).toHaveCount(0);
+    await expect(page.getByTestId('allergens-editor-status')).toHaveCount(0);
 
-    // Clicking Finalisieren prompts confirmation dialog ("Allergene finalisieren?")
-    let confirmPrompt = '';
-    page.once('dialog', async (dialog) => {
-      confirmPrompt = dialog.message();
-      await dialog.accept();
-    });
-    await finalizeBtn.click();
-    expect(confirmPrompt).toBe('Allergene finalisieren?');
-
-    // Finalizing automatically closes the allergen editor and returns to the overview
+    // Return to overview -> verify the day automatically displays the "finalized" (done) allergens badge
+    await page.getByTestId('allergens-editor-back-btn').click();
     await expect(page.getByTestId('meal-allergens-editor')).toHaveCount(0);
     await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
       'data-bg-variant',
@@ -969,47 +915,24 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     );
     await expect(page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`)).toContainText('Allergene');
 
-    // 13. Re-open finalized day -> verify status shows "Abgeschlossen", finalize button is disabled, and NO warning banner is shown
+    // 13. Re-open day and edit allergens -> since cook + >=1 component remain, it stays done ("finalized")
     await page.getByTestId(`meal-allergens-day-box-${futureMealDate}`).click();
-    await expect(page.getByTestId('allergens-editor-status')).toContainText('Abgeschlossen');
-    await expect(finalizeBtn).toBeDisabled();
+    await expect(page.getByTestId('allergens-editor-status')).toHaveCount(0);
     await expect(page.getByTestId('finalized-warning-banner')).toHaveCount(0);
 
-    // Verify exiting edit popover without making changes does NOT reset status to draft
-    await page.getByTestId('edit-meal-component-name-btn-0').click();
-    await expect(page.getByTestId('component-name-static-value')).toHaveText('Spaghetti Bolognese');
-    await page.getByTestId('popover-done-btn').click();
-    await expect(page.getByTestId('allergens-editor-status')).toHaveText('Status: Abgeschlossen');
-    await expect(finalizeBtn).toBeDisabled();
-
-    // 14. Edit allergens -> verify editing resets status to "Entwurf", and Finalisieren is re-enabled
     await page.getByTestId('edit-meal-component-name-btn-0').click();
     await expect(page.getByTestId('component-name-static-value')).toHaveText('Spaghetti Bolognese');
     await page.getByTestId('remove-allergen-btn-0-Knoblauch').click();
     await page.getByTestId('popover-done-btn').click();
-    await expect(page.getByTestId('allergens-editor-status')).toHaveText('Status: Entwurf');
-    await expect(page.getByTestId('finalized-warning-banner')).toHaveCount(0);
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeEnabled();
 
     await page.getByTestId('allergens-editor-back-btn').click();
     await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
-      'data-bg-variant',
-      'default'
-    );
-    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
-      'data-has-allergens-badge',
-      'true'
-    );
-    await expect(page.getByTestId(`meal-allergens-day-box-${futureMealDate}`)).toHaveAttribute(
       'data-allergens-badge-state',
-      'in_progress'
+      'finalized'
     );
-    const inProgressBadge = page.getByTestId(`meal-allergens-allergens-badge-${futureMealDate}`);
-    await expect(inProgressBadge).toBeVisible();
-    await expect(inProgressBadge).toHaveAttribute('data-badge-state', 'in_progress');
-    await expect(inProgressBadge.getByTestId('allergens-in-progress-icon')).toBeVisible();
 
-    // 15. Open unseeded day without cook or components -> verify reference box displays "Nichts eingetragen" once, and finalize button is disabled
+    // 14. Open unseeded day without cook or components -> verify reference box displays "Nichts eingetragen" once,
+    // cook placeholder says "Bitte auswählen", and both remaining TODOs are shown
     let unseededBox = page.getByTestId(`meal-allergens-day-box-${unseededDate}`);
     if ((await unseededBox.count()) === 0) {
       await page.getByTestId('meal-allergens-prev-month').click();
@@ -1020,6 +943,7 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await expect(page.getByTestId('meal-plan-reference-box')).toContainText('Laut Speiseplan:');
     await expect(page.getByTestId('meal-plan-empty-text')).toHaveText('Nichts eingetragen');
     await expect(page.getByTestId('meal-plan-ref-cook')).toHaveCount(0);
+    await expect(page.getByTestId('cooks-display-text')).toHaveText('Bitte auswählen');
 
     // Empty dropzone card is removed (not shown)
     await expect(page.getByTestId('components-empty-dropzone')).toHaveCount(0);
@@ -1027,9 +951,9 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     // Both cook and components requirements are pending in the checklist
     await expect(page.getByTestId('checklist-item-cook')).toBeVisible();
     await expect(page.getByTestId('checklist-item-components')).toBeVisible();
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeDisabled();
+    await expect(page.getByTestId('finalize-allergens-btn')).toHaveCount(0);
 
-    // Add a component via button inside the empty dropzone
+    // Add a component via "Neue Komponente" button
     const unseededAddCompBtn = page.getByTestId('add-meal-component-btn');
     await unseededAddCompBtn.click();
     const unseededCompInput = page.getByTestId('meal-component-name-input-0');
@@ -1037,11 +961,10 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await unseededCompInput.press('Enter');
     await page.getByTestId('popover-done-btn').click();
 
-    // Dropzone disappears, component checklist item satisfied (disappears), but cook is still pending -> Finalize remains disabled
+    // Component checklist item satisfied (disappears), but cook is still pending
     await expect(page.getByTestId('components-empty-dropzone')).toHaveCount(0);
     await expect(page.getByTestId('checklist-item-components')).toHaveCount(0);
     await expect(page.getByTestId('checklist-item-cook')).toBeVisible();
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeDisabled();
 
     // Clicking cook checklist item highlights the cook button without opening the popover
     await page.getByTestId('checklist-item-cook').click();
@@ -1059,9 +982,8 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     await unseededPopover.locator('.meal-allergens-cook-checkbox-item', { hasText: 'Zoe Becker' }).click();
     await page.getByTestId('cooks-popover-done-btn').click();
 
-    // Cook requirement is now satisfied (disappears), Finalize button is ENABLED, and display shows "Anton & Zoe Becker"
+    // Cook requirement is now satisfied (disappears) and display shows "Anton & Zoe Becker"
     await expect(page.getByTestId('checklist-item-cook')).toHaveCount(0);
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeEnabled();
     await expect(page.getByTestId('cooks-display-text')).toHaveText('Anton & Zoe Becker');
 
     // Re-open the cooks popover -> already selected cooks ("Anton Becker", "Zoe Becker") are shown FIRST at the top!
@@ -1071,18 +993,31 @@ test.describe('Test Case 23: Essen/Kochplan Tab, Calendar/Week View, Editor, and
     expect(reopenedNames.slice(0, 2)).toEqual(['Anton Becker', 'Zoe Becker']);
     await page.getByTestId('cooks-popover-done-btn').click();
 
-    // Go back to overview and verify the day box displays "Anton & Zoe Becker"
+    // Go back to overview and verify the day box displays "Anton & Zoe Becker" and done badge ("finalized")
     await page.getByTestId('allergens-editor-back-btn').click();
     await expect(page.getByTestId(`meal-allergens-day-box-${unseededDate}`)).toContainText('Anton & Zoe Becker');
+    await expect(page.getByTestId(`meal-allergens-day-box-${unseededDate}`)).toHaveAttribute(
+      'data-allergens-badge-state',
+      'finalized'
+    );
 
-    // Re-open unseededDate and deselect both cooks from the top of the popover -> cook requirement becomes pending again!
+    // Re-open unseededDate and deselect both cooks from the top of the popover -> cook requirement becomes pending again
+    // and overview badge reverts to in_progress!
     await page.getByTestId(`meal-allergens-day-box-${unseededDate}`).click();
     await page.getByTestId('edit-cooks-btn').click();
     await unseededPopover.locator('.meal-allergens-cook-checkbox-item', { hasText: 'Anton Becker' }).click();
     await unseededPopover.locator('.meal-allergens-cook-checkbox-item', { hasText: 'Zoe Becker' }).click();
     await page.getByTestId('cooks-popover-done-btn').click();
     await expect(page.getByTestId('checklist-item-cook')).toBeVisible();
-    await expect(page.getByTestId('finalize-allergens-btn')).toBeDisabled();
+    await expect(page.getByTestId('cooks-display-text')).toHaveText('Bitte auswählen');
+    await page.getByTestId('allergens-editor-back-btn').click();
+    await expect(page.getByTestId(`meal-allergens-day-box-${unseededDate}`)).toHaveAttribute(
+      'data-allergens-badge-state',
+      'in_progress'
+    );
+    await expect(
+      page.getByTestId(`meal-allergens-allergens-badge-${unseededDate}`).getByTestId('allergens-in-progress-icon')
+    ).toBeVisible();
   });
 
   test('component editor proposes meal components splitting compound phrases and hiding already added components with fuzzy matching', async ({

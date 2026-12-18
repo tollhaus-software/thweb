@@ -400,7 +400,7 @@ export const DashboardTodosAdminTab: React.FC = () => {
                         className="kiosk-todo-open-allergens-btn"
                         title="Öffnet den Allergen-Editor"
                       >
-                        <Pencil size={16} className="kiosk-todo-icon" />
+                        <Info size={18} className="kiosk-todo-icon" />
                       </span>
                     )}
                     {hasInfo && (

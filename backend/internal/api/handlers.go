@@ -3563,7 +3563,7 @@ func (s *Server) HandleUpsertMealAllergens(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// Whenever a change to allergens JSONB is persisted, the status of the row should change to not_finalized
+	// Allow explicit "not_relevant" status; otherwise status is derived automatically from cook + components.
 	var explicitStatus *models.MealAllergenStatus
 	if req.Status != nil && *req.Status == models.MealAllergenStatusNotRelevant {
 		explicitStatus = req.Status

@@ -35,7 +35,6 @@ import {
   AlertTriangle,
   Home,
   BookOpen,
-  Pencil,
   Check,
   MessageSquare,
   Sparkles,
@@ -46,6 +45,7 @@ import { WasherIcon, DryerIcon, LaundryBinIcon, CupboardIcon } from './LaundryIc
 import { FeedbackModal } from './FeedbackModal';
 import { TaskConfirmModal } from './TaskConfirmModal';
 import { TaskInfoModal } from './TaskInfoModal';
+import { TaskAllergensNavModal } from './TaskAllergensNavModal';
 import { InfoPagesView } from './InfoPagesView';
 import './KioskDashboard.css';
 
@@ -152,6 +152,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
   const [activeInfoPageId, setActiveInfoPageId] = useState<string | null>(null);
   const [taskToConfirm, setTaskToConfirm] = useState<string | null>(null);
   const [taskInfoKey, setTaskInfoKey] = useState<string | null>(null);
+  const [allergensNavTaskKey, setAllergensNavTaskKey] = useState<string | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [isEditingAllergens, setIsEditingAllergens] = useState<boolean>(false);
   const contentAreaRef = useRef<HTMLElement | null>(null);
@@ -358,6 +359,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setIsEditingAllergens(false);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     setSelectedDate(`${y}-${m}-${d}`);
     if (contentAreaRef.current) {
       contentAreaRef.current.scrollTop = 0;
@@ -376,6 +378,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setIsEditingAllergens(false);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     setSelectedDate(`${y}-${m}-${d}`);
     if (contentAreaRef.current) {
       contentAreaRef.current.scrollTop = 0;
@@ -388,6 +391,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setActiveInfoPageId(null);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     setIsFeedbackModalOpen(false);
     setIsEditingAllergens(false);
     setSelectedDate(null); // Omitting date fetches "today" from backend
@@ -403,6 +407,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
       setIsEditingAllergens(false);
       setTaskToConfirm(null);
       setTaskInfoKey(null);
+      setAllergensNavTaskKey(null);
       setActiveInfoPageId(null);
       setActiveTab('home');
     }
@@ -415,6 +420,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setIsEditingAllergens(false);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     if (tab === 'infoPages') {
       setActiveInfoPageId(null);
     }
@@ -431,6 +437,7 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     setIsEditingAllergens(false);
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     setAllergiesSubTab(subTab);
     setActiveTab('allergies');
     if (contentAreaRef.current) {
@@ -465,7 +472,11 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
   });
 
   const isSwipeDisabled =
-    !canChangeDate || Boolean(taskToConfirm) || Boolean(taskInfoKey) || isFeedbackModalOpen;
+    !canChangeDate ||
+    Boolean(taskToConfirm) ||
+    Boolean(taskInfoKey) ||
+    Boolean(allergensNavTaskKey) ||
+    isFeedbackModalOpen;
 
   useSwipeGesture(contentAreaRef, {
     onSwipeLeft: handleNextDay,
@@ -523,12 +534,25 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     }
     setTaskToConfirm(null);
     setTaskInfoKey(null);
+    setAllergensNavTaskKey(null);
     setAllergiesSubTab('components');
     setActiveTab('allergies');
     setIsEditingAllergens(true);
     if (contentAreaRef.current) {
       contentAreaRef.current.scrollTop = 0;
     }
+  };
+
+  const promptOpenMealAllergensEditor = (taskKey: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    if (!canEditAllergensOnDashboard) {
+      return;
+    }
+    setTaskToConfirm(null);
+    setTaskInfoKey(null);
+    setAllergensNavTaskKey(taskKey);
   };
 
   const allergenComponents: MealAllergenComponent[] = useMemo(
@@ -812,14 +836,14 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     if (!canEditInDashboard) {
       return;
     }
-    // Rule: Whole "Allergene eintragen" TODO item opens the allergens editor
+    // Rule: "Allergene eintragen" TODO prompts before switching to the allergens editor
     const todoDef = findTodoDef(taskKey);
     const isAllergensAction =
       todoDef?.action === 'fill_allergens' ||
       taskKey === 'enter_allergens' ||
       taskKey === 'allergene_eintragen';
     if (isAllergensAction) {
-      openMealAllergensEditor(e);
+      promptOpenMealAllergensEditor(taskKey, e);
       return;
     }
 
@@ -844,6 +868,14 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
     const key = taskToConfirm;
     setTaskToConfirm(null);
     await executeTaskToggle(key, 'complete');
+  };
+
+  const handleTodoBubbleClick = (taskKey: string, hasInfo: boolean) => {
+    if (hasInfo) {
+      setTaskInfoKey(taskKey);
+      return;
+    }
+    void handleTaskToggle(taskKey);
   };
 
   const getTaskInfoContent = useCallback(
@@ -1468,7 +1500,6 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                       : task === 'enter_allergens' || task === 'allergene_eintragen';
                     const isCheckable = isToday && canEditInDashboard;
                     const showCheckbox = isDone || isCheckable;
-                    const isInteractive = isAllergens ? canEditAllergensOnDashboard : isCheckable;
 
                     const normalized = normalizeTaskKey(task);
                     const label = getTaskLabel(task);
@@ -1479,6 +1510,8 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                     const hasInfoContent = todoDef
                       ? Boolean(todoDef.description_markdown && todoDef.description_markdown.trim().length > 0)
                       : isServingTask;
+                    const isInteractive =
+                      hasInfoContent || (isAllergens ? canEditAllergensOnDashboard : isCheckable);
                     const isLaundryTask =
                       normalized === 'start_dryer' ||
                       normalized === 'start_washer' ||
@@ -1562,28 +1595,36 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                         data-testid={`kiosk-todo-item-${normalized}`}
                         data-task-id={task}
                         data-completed={isDone ? 'true' : 'false'}
-                        onClick={() => void handleTaskToggle(task)}
+                        onClick={() => handleTodoBubbleClick(task, hasInfoContent)}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            void handleTaskToggle(task);
+                            handleTodoBubbleClick(task, hasInfoContent);
                           }
                         }}
                       >
                         {showCheckbox && (
                           <button
                             type="button"
-                            className={`kiosk-todo-checkbox ${isDone ? 'checked' : ''} ${!isCheckable ? 'disabled' : ''}`}
+                            className={`kiosk-todo-checkbox-btn ${isDone ? 'checked' : ''} ${!isCheckable ? 'disabled' : ''}`}
                             data-testid={`task-checkbox-${normalized}`}
                             aria-label={`${label}: ${isDone ? t('taskDone') : ''}`}
                             onClick={(e) => void handleTaskToggle(task, e)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                            }}
                             disabled={!isCheckable}
                           >
-                            {isDone && (
-                              <Check size={embedded ? 14 : 20} strokeWidth={3} className="kiosk-todo-check-icon" />
-                            )}
+                            <span
+                              className={`kiosk-todo-checkbox ${isDone ? 'checked' : ''} ${!isCheckable ? 'disabled' : ''}`}
+                              aria-hidden="true"
+                            >
+                              {isDone && (
+                                <Check size={embedded ? 14 : 20} strokeWidth={3} className="kiosk-todo-check-icon" />
+                              )}
+                            </span>
                           </button>
                         )}
                         {icon}
@@ -1597,9 +1638,12 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
                             data-testid="open-allergens-editor-btn"
                             title={t('openComponentsAndAllergens')}
                             aria-label={t('openComponentsAndAllergens')}
-                            onClick={(e) => openMealAllergensEditor(e)}
+                            onClick={(e) => promptOpenMealAllergensEditor(task, e)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                            }}
                           >
-                            <Pencil size={embedded ? 16 : 22} className="kiosk-todo-icon" />
+                            <Info size={embedded ? 18 : 24} className="kiosk-todo-icon" />
                           </button>
                         )}
                         {hasInfoContent && (
@@ -1761,6 +1805,19 @@ export const KioskDashboard: React.FC<KioskDashboardProps> = ({
           taskTitle={taskInfoKey ? getTaskName(taskInfoKey) : ''}
           infoText={taskInfoKey ? getTaskInfoContent(taskInfoKey) : ''}
           onClose={() => setTaskInfoKey(null)}
+          embedded={embedded}
+        />
+
+        {/* Modal confirming navigation to Allergens editor */}
+        <TaskAllergensNavModal
+          isOpen={Boolean(allergensNavTaskKey)}
+          taskTitle={
+            allergensNavTaskKey
+              ? getTaskName(allergensNavTaskKey).replace(/\.{3}$/, '').trim()
+              : ''
+          }
+          onNavigate={() => openMealAllergensEditor()}
+          onClose={() => setAllergensNavTaskKey(null)}
           embedded={embedded}
         />
 

@@ -257,10 +257,11 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(inlineEditor).toHaveAttribute('data-editing', 'false');
     await expect(allergensSection.locator('.meal-allergens-dashboard-header')).toContainText('Komponenten und Allergene:');
 
-    // In read-only view mode: Bearbeiten button & subtle Status at bottom are visible, edit buttons & cooks are hidden
+    // In read-only view mode: Bearbeiten button & history icon at bottom are visible; Status, Finalize, edit buttons & cooks are hidden
     const editBtn = allergensSection.locator('[data-testid="kiosk-edit-meal-allergens-btn"]');
     await expect(editBtn).toBeVisible();
-    await expect(allergensSection.getByTestId('allergens-editor-status')).toBeVisible();
+    await expect(allergensSection.getByTestId('allergens-editor-status')).toHaveCount(0);
+    await expect(allergensSection.getByTestId('allergens-history-btn')).toBeVisible();
     await expect(allergensSection.getByTestId('add-meal-component-btn')).toHaveCount(0);
     await expect(allergensSection.getByTestId('edit-meal-component-name-btn-0')).toHaveCount(0);
     await expect(allergensSection.getByTestId('meal-allergens-cooks-section')).toHaveCount(0);
@@ -399,29 +400,30 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(embeddedPage.getByTestId('kiosk-allergies-subtabs')).toBeVisible();
     await expect(editor.locator('[data-testid="meal-plan-reference-box"]')).toHaveCount(0);
     await expect(editor.locator('.meal-allergens-field-label')).toHaveText('Es kocht');
+    await expect(editor.getByTestId('add-meal-component-btn')).toContainText('Neue Komponente');
+    await expect(editor.getByTestId('finalize-allergens-btn')).toHaveCount(0);
+    await expect(editor.getByTestId('allergens-editor-status')).toHaveCount(0);
 
-    // Verify layout order: components list is above "Es kocht", which is above Status, anchored at the bottom of the page
+    // Verify layout order: components list is above "Es kocht", which is above the bottom history button
     const editorBox = await editor.boundingBox();
     const compListBox = await editor.getByTestId('meal-components-list').boundingBox();
     const cooksBox = await editor.getByTestId('meal-allergens-cooks-section').boundingBox();
-    const statusBox = await editor.getByTestId('allergens-editor-status').boundingBox();
+    const dashboardHistoryBtn = editor.locator('[data-testid="allergens-history-btn"]');
+    await expect(dashboardHistoryBtn).toBeVisible();
+    const historyBtnBox = await dashboardHistoryBtn.boundingBox();
     expect(editorBox).not.toBeNull();
     expect(compListBox).not.toBeNull();
     expect(cooksBox).not.toBeNull();
-    expect(statusBox).not.toBeNull();
-    if (editorBox && compListBox && cooksBox && statusBox) {
+    expect(historyBtnBox).not.toBeNull();
+    if (editorBox && compListBox && cooksBox && historyBtnBox) {
       expect(compListBox.y + compListBox.height).toBeLessThanOrEqual(cooksBox.y + 4);
-      expect(cooksBox.y + cooksBox.height).toBeLessThanOrEqual(statusBox.y + 4);
-      // Status sits near the bottom of the full-height card (within padding)
-      expect(editorBox.y + editorBox.height - (statusBox.y + statusBox.height)).toBeLessThanOrEqual(32);
+      expect(cooksBox.y + cooksBox.height).toBeLessThanOrEqual(historyBtnBox.y + 4);
+      // Bottom footer sits near the bottom of the full-height card (within padding)
+      expect(editorBox.y + editorBox.height - (historyBtnBox.y + historyBtnBox.height)).toBeLessThanOrEqual(36);
     }
 
     // Verify empty dropzone card is NOT shown
     await expect(editor.locator('[data-testid="components-empty-dropzone"]')).toHaveCount(0);
-
-    // Verify history icon next to Status is visible in dashboard editor
-    const dashboardHistoryBtn = editor.locator('[data-testid="allergens-history-btn"]');
-    await expect(dashboardHistoryBtn).toBeVisible();
 
     // Add a component with Laktose in inline edit mode
     await editor.locator('[data-testid="add-meal-component-btn"]').first().click();
@@ -472,14 +474,15 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(editor.getByTestId('meal-allergens-cooks-section')).toHaveCount(0);
 
     // 6. Verify Allergene / Komponenten tab displays the saved component (allergen-only badge),
-    // the HEUTE BETROFFENE GRUPPEN section below it, and subtle Status at the bottom
+    // the HEUTE BETROFFENE GRUPPEN section below it, and no Status text
     await expect(editor.getByTestId('meal-component-card-0')).toBeVisible();
     await expect(editor.getByTestId('meal-component-name-text-0')).toHaveText('Milchreis');
     await expect(editor.getByTestId('allergen-pill-0-laktose')).toContainText('Milch/Laktose');
     await expect(editor.getByTestId('allergen-match-warning-0-laktose')).toHaveCount(0);
     await expect(editor.getByTestId('affected-group-row-group-1')).toContainText('Kleine Gruppe');
     await expect(editor.getByTestId('affected-group-allergen-group-1-laktose')).toContainText('Milch/Laktose');
-    await expect(editor.getByTestId('allergens-editor-status')).toBeVisible();
+    await expect(editor.getByTestId('allergens-editor-status')).toHaveCount(0);
+    await expect(editor.getByTestId('allergens-history-btn')).toBeVisible();
 
     // Verify Allergien bottom nav button shows the orange alert dot when an allergy matches today's meal
     await expect(embeddedPage.getByTestId('kiosk-allergies-alert-dot')).toBeVisible();
@@ -730,14 +733,43 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     // Max one symbol on the uncompleted enter_allergens row (just the pencil SVG)
     await expect(allergenTask.locator('svg')).toHaveCount(1);
 
-    // Clicking anywhere on the "Allergene eintragen" TODO item opens Allergien -> Allergene / Komponenten directly in edit mode!
+    // Clicking the "Allergene eintragen" TODO item shows a navigation popup first (with "Zu den Allergenen")
     await allergenLabel.click();
+    const allergensNavModal = page.getByTestId('task-allergens-nav-modal');
+    await expect(allergensNavModal).toBeVisible();
+    await expect(allergensNavModal.getByTestId('task-allergens-nav-modal-title')).toHaveText('Allergene eintragen');
+    await expect(allergensNavModal.getByTestId('task-allergens-nav-modal-body')).toHaveText(
+      'Bitte im Bereich „Allergen“ eintragen.'
+    );
+    const goToAllergensBtn = allergensNavModal.getByTestId('task-allergens-nav-confirm-btn');
+    await expect(goToAllergensBtn).toContainText('Zu den Allergenen');
+    await expect(goToAllergensBtn.locator('svg')).toBeVisible();
+    // Should still be on TODOs until confirmed
+    await expect(embeddedPage.locator('[data-testid="meal-allergens-editor"]')).toHaveCount(0);
+
+    // Cancelling the popup stays on TODOs
+    await allergensNavModal.getByTestId('task-allergens-nav-cancel-btn').click();
+    await expect(allergensNavModal).toHaveCount(0);
+    await expect(todosCard).toBeVisible();
+
+    // Confirming "-> Zu den Allergenen" switches to Allergien -> Allergene / Komponenten in edit mode!
+    await allergenLabel.click();
+    await expect(allergensNavModal).toBeVisible();
+    await goToAllergensBtn.click();
+    await expect(allergensNavModal).toHaveCount(0);
+
     const editor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(editor).toBeVisible();
     await expect(editor).toHaveAttribute('data-loaded', 'true');
     await expect(editor).toHaveAttribute('data-editing', 'true');
 
-    // Cook is already matched from meal plan (Küchenchef Anton). Add a component, then finalize
+    // Initially remaining TODO chip "Mindestens 1 Komponente erfassen" is visible; no Finalisieren button or Status
+    await expect(editor.getByTestId('finalize-allergens-btn')).toHaveCount(0);
+    await expect(editor.getByTestId('allergens-editor-status')).toHaveCount(0);
+    await expect(editor.getByTestId('checklist-item-components')).toBeVisible();
+    await expect(editor.getByTestId('checklist-item-cook')).toHaveCount(0);
+
+    // Cook is already matched from meal plan (Küchenchef Anton). Adding a component automatically marks allergens done!
     await editor.locator('[data-testid="add-meal-component-btn"]').first().click();
     const compInput = page.getByTestId('meal-component-name-input-0');
     await expect(compInput).toBeVisible();
@@ -745,13 +777,9 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await page.getByTestId('component-step-next-btn').click();
     await page.getByTestId('popover-done-btn').click();
 
-    // Click finalize in inline editor - finalizing exits edit mode and shows Status: Finalisiert
-    const finalizeBtn = editor.locator('[data-testid="finalize-allergens-btn"]');
-    await expect(finalizeBtn).toBeEnabled();
-    await finalizeBtn.click();
-
-    await expect(editor).toHaveAttribute('data-editing', 'false');
-    await expect(editor.getByTestId('allergens-editor-status')).toContainText('Abgeschlossen');
+    // Remaining TODO chips disappear and TODO counter automatically increments to 2!
+    await expect(editor.getByTestId('checklist-item-components')).toHaveCount(0);
+    await expect(editor.getByTestId('checklist-item-cook')).toHaveCount(0);
     await expect(todosBtn).toContainText(`TODOs (2/${totalTasks})`);
 
     // Switch back to TODOs tab and verify "Allergene eintragen" is now marked done!
@@ -773,10 +801,12 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     const allergenLabelAfter = allergenTaskAfter.locator('.kiosk-todo-label');
     await expect(allergenLabelAfter).toHaveCSS('text-decoration-line', 'line-through');
 
-    // The open button remains displayed, and clicking the completed task row opens inline edit mode
+    // The open button remains displayed, and clicking the completed task checkbox prompts before opening inline edit mode
     const openAllergensBtnAfter = allergenTaskAfter.locator('[data-testid="open-allergens-editor-btn"]');
     await expect(openAllergensBtnAfter).toBeVisible();
     await allergenCheckboxAfter.click();
+    await expect(allergensNavModal).toBeVisible();
+    await goToAllergensBtn.click();
     await expect(editor).toBeVisible();
     await expect(editor).toHaveAttribute('data-editing', 'true');
     await editor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
@@ -808,23 +838,24 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(futureOpenBtn).toBeVisible();
     await expect(futureOpenBtn).toBeEnabled();
 
-    // Clicking it on the future date opens inline edit mode
+    // Clicking it on the future date shows the navigation popup, then opens inline edit mode
     await futureOpenBtn.click();
+    await expect(allergensNavModal).toBeVisible();
+    await goToAllergensBtn.click();
     const tomorrowEditor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(tomorrowEditor).toBeVisible();
     await expect(tomorrowEditor).toHaveAttribute('data-loaded', 'true');
     await expect(tomorrowEditor).toHaveAttribute('data-editing', 'true');
 
-    // Finalize button is disabled for tomorrow (restricted to today in dashboard)
-    const tomorrowFinalizeBtn = tomorrowEditor.locator('[data-testid="finalize-allergens-btn"]');
-    await expect(tomorrowFinalizeBtn).toBeVisible();
-    await expect(tomorrowFinalizeBtn).toBeDisabled();
-    await expect(tomorrowEditor.locator('[data-testid="checklist-item-today"]')).toBeVisible();
+    // No Finalisieren button or "only today" warning on tomorrow; remaining TODOs shown instead
+    await expect(tomorrowEditor.locator('[data-testid="finalize-allergens-btn"]')).toHaveCount(0);
+    await expect(tomorrowEditor.locator('[data-testid="checklist-item-today"]')).toHaveCount(0);
+    await expect(tomorrowEditor.locator('[data-testid="checklist-item-components"]')).toBeVisible();
 
     await tomorrowEditor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
     await expect(tomorrowEditor).toHaveAttribute('data-editing', 'false');
 
-    // 8. Verify past days ALLOW editing allergens from the dashboard (with Finalisieren also restricted to today)!
+    // 8. Verify past days ALLOW editing allergens from the dashboard (without Finalisieren button)!
     // Switch to Home to navigate from tomorrow back to today, then to yesterday
     await homeBtn.click();
     const prevDayBtn2 = embeddedPage.locator('.kiosk-header-nav-btn.left');
@@ -845,18 +876,19 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(yesterdayOpenBtn).toBeVisible();
     await expect(yesterdayOpenBtn).toBeEnabled();
 
-    // Clicking the open button opens inline edit mode for yesterday
+    // Clicking the open button shows the navigation popup, then opens inline edit mode for yesterday
     await yesterdayOpenBtn.click();
+    await expect(allergensNavModal).toBeVisible();
+    await goToAllergensBtn.click();
     const yesterdayEditor = embeddedPage.locator('[data-testid="meal-allergens-editor"]');
     await expect(yesterdayEditor).toBeVisible();
     await expect(yesterdayEditor).toHaveAttribute('data-loaded', 'true');
     await expect(yesterdayEditor).toHaveAttribute('data-editing', 'true');
 
-    // Finalize is also disabled on past day in the dashboard
-    const yesterdayFinalizeBtn = yesterdayEditor.locator('[data-testid="finalize-allergens-btn"]');
-    await expect(yesterdayFinalizeBtn).toBeVisible();
-    await expect(yesterdayFinalizeBtn).toBeDisabled();
-    await expect(yesterdayEditor.locator('[data-testid="checklist-item-today"]')).toBeVisible();
+    // No Finalisieren button or "only today" warning on past day either
+    await expect(yesterdayEditor.locator('[data-testid="finalize-allergens-btn"]')).toHaveCount(0);
+    await expect(yesterdayEditor.locator('[data-testid="checklist-item-today"]')).toHaveCount(0);
+    await expect(yesterdayEditor.locator('[data-testid="checklist-item-components"]')).toBeVisible();
 
     await yesterdayEditor.getByTestId('kiosk-finish-edit-meal-allergens-btn').click();
     await expect(yesterdayEditor).toHaveAttribute('data-editing', 'false');
@@ -1222,11 +1254,12 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(parentPage.getByTestId('open-allergens-editor-btn')).toHaveCount(0);
     await expect(parentPage.locator('[data-testid^="task-checkbox-"]')).toHaveCount(0);
 
-    // Clicking the enter_allergens task does NOT open the editor
+    // Clicking the enter_allergens task does NOT open the navigation popup or editor
     const parentAllergenTask = parentPage.getByTestId('kiosk-todo-item-enter_allergens');
     await expect(parentAllergenTask).toBeVisible();
     await expect(parentAllergenTask).toHaveClass(/kiosk-todo-disabled/);
     await parentAllergenTask.click();
+    await expect(parentPage.getByTestId('task-allergens-nav-modal')).toHaveCount(0);
     await expect(parentPage.getByTestId('meal-allergens-editor')).toHaveCount(0);
 
     // Backend also rejects task completion when user has no cooking duty today
@@ -1881,8 +1914,8 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
         await expect(infoBtn).toBeVisible();
         await expect(infoBtn.locator('svg')).toBeVisible();
 
-        // Clicking info icon opens popup with further information placeholder without opening check-off modal
-        await infoBtn.click();
+        // Clicking the TODO bubble opens popup with further information without opening check-off modal
+        await label.click();
         await expect(page.getByTestId('task-confirm-modal')).toHaveCount(0);
 
         const infoModal = page.getByTestId('task-info-modal');
@@ -1893,6 +1926,14 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
         await infoModal.getByTestId('task-info-close-btn').click();
         await expect(infoModal).toHaveCount(0);
         await expect(item).toHaveAttribute('data-completed', 'false');
+
+        // Clicking the info icon button also opens the popup without opening check-off modal
+        await infoBtn.click();
+        await expect(page.getByTestId('task-confirm-modal')).toHaveCount(0);
+        await expect(infoModal).toBeVisible();
+        await expect(infoModal.getByTestId('task-info-modal-title')).toHaveText(def.name);
+        await infoModal.getByTestId('task-info-close-btn').click();
+        await expect(infoModal).toHaveCount(0);
       }
 
       // Verify Escape and overlay click also close the info popup
@@ -1906,10 +1947,21 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
       await page.getByTestId('task-info-modal-overlay').click({ position: { x: 10, y: 10 } });
       await expect(page.getByTestId('task-info-modal')).toHaveCount(0);
 
-      // Verify checking off and unchecking a serving task works normally
+      // Verify checkbox has an expanded touch target larger than the visual square
       const largeCheckbox = embeddedPage.getByTestId('task-checkbox-serve_large_group');
       const largeItem = embeddedPage.getByTestId('kiosk-todo-item-serve_large_group');
+      const checkboxBtnBox = await largeCheckbox.boundingBox();
+      const checkboxVisualBox = await largeCheckbox.locator('.kiosk-todo-checkbox').boundingBox();
+      expect(checkboxBtnBox).not.toBeNull();
+      expect(checkboxVisualBox).not.toBeNull();
+      expect(checkboxBtnBox!.width).toBeGreaterThanOrEqual(38);
+      expect(checkboxBtnBox!.height).toBeGreaterThanOrEqual(38);
+      expect(checkboxBtnBox!.width).toBeGreaterThan(checkboxVisualBox!.width);
+      expect(checkboxBtnBox!.height).toBeGreaterThan(checkboxVisualBox!.height);
+
+      // Verify checking off via the checkbox works without opening info modal
       await largeCheckbox.click();
+      await expect(page.getByTestId('task-info-modal')).toHaveCount(0);
 
       const confirmModal = page.getByTestId('task-confirm-modal');
       await expect(confirmModal).toBeVisible();
@@ -1922,9 +1974,18 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
       await expect(largeItem).toHaveClass(/kiosk-todo-completed/);
       await expect(largeCheckbox).toHaveClass(/checked/);
 
-      // Uncomplete the task
+      // Clicking the completed TODO bubble opens additional info instead of uncompleting
       await largeItem.click();
+      await expect(page.getByTestId('task-info-modal')).toBeVisible();
+      await expect(page.getByTestId('task-info-modal-title')).toHaveText('Große Gruppe servieren');
+      await page.getByTestId('task-info-close-btn').click();
+      await expect(page.getByTestId('task-info-modal')).toHaveCount(0);
+      await expect(largeItem).toHaveClass(/kiosk-todo-completed/);
+
+      // Uncomplete the task via the checkbox on the left
+      await largeCheckbox.click();
       await expect(largeItem).not.toHaveClass(/kiosk-todo-completed/);
+      await expect(page.getByTestId('task-info-modal')).toHaveCount(0);
     } else {
       // If today happens to be weekend, navigate to Monday to verify UI rendering and info popup
       for (const def of servingDefs) {
@@ -1944,11 +2005,16 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
         const item = embeddedPage.getByTestId(`kiosk-todo-item-${def.key}`);
         const infoBtn = embeddedPage.getByTestId(`task-info-btn-${def.key}`);
         await expect(item).toBeVisible();
+        await expect(item).not.toHaveClass(/kiosk-todo-disabled/);
         await expect(embeddedPage.getByTestId(`task-label-${def.key}`)).toHaveText(def.label);
-        await infoBtn.click();
+        await item.click();
         const infoModal = page.getByTestId('task-info-modal');
         await expect(infoModal).toBeVisible();
         await expect(infoModal.getByTestId('task-info-modal-title')).toHaveText(def.name);
+        await infoModal.getByTestId('task-info-close-btn').click();
+        await expect(infoModal).toHaveCount(0);
+        await infoBtn.click();
+        await expect(infoModal).toBeVisible();
         await infoModal.getByTestId('task-info-close-btn').click();
         await expect(infoModal).toHaveCount(0);
       }
@@ -2219,8 +2285,16 @@ test.describe('Test Case 10: Embedded Dashboard Tab', () => {
     await expect(page.getByTestId('task-info-modal-body').locator('strong')).toHaveText('Hauptschalter');
     await page.getByTestId('task-info-close-btn').click();
 
-    // Click item to open confirm modal -> uses short_name!
+    // Clicking the TODO bubble of a TODO with info opens the info modal instead of confirm modal
     await customTodoItem.click();
+    await expect(page.getByTestId('task-confirm-modal')).toHaveCount(0);
+    await expect(page.getByTestId('task-info-modal-title')).toHaveText('Kaffeemaschine ausschalten');
+    await expect(page.getByTestId('task-info-modal-body').locator('strong')).toHaveText('Hauptschalter');
+    await page.getByTestId('task-info-close-btn').click();
+
+    // Clicking the checkbox on the left opens confirm modal -> uses short_name!
+    await embeddedPage.getByTestId('task-checkbox-kaffeemaschine_ausschalten').click();
+    await expect(page.getByTestId('task-info-modal')).toHaveCount(0);
     await expect(page.getByTestId('task-confirm-modal-title')).toHaveText('Kaffeemaschine ausschalten abhaken?');
     await page.getByTestId('task-confirm-cancel-btn').click();
 

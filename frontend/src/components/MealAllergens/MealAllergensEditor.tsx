@@ -7,7 +7,6 @@ import { parseDateKey, formatDayHeader, formatDateKey } from '../../utils/mealPl
 import {
   type MealAllergenDay,
   type MealAllergenComponent,
-  type MealAllergenStatus,
   type MealAllergenCook,
   type CookOption,
   MAIN_ALLERGENS,
@@ -181,7 +180,6 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
     // Meal plan components are not transferred by default
     return [];
   });
-  const [status, setStatus] = useState<MealAllergenStatus>(initialDay.status || 'unspecified');
   const [hasAllergenRecord, setHasAllergenRecord] = useState<boolean>(initialDay.has_allergen_record);
 
   // Popover state for editing a single component
@@ -281,7 +279,6 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
           setCookOptions(loadedCooks);
           setAllEntries(loadedEntries);
           setDay(loadedDay);
-          setStatus(loadedDay.status || 'unspecified');
           setHasAllergenRecord(loadedDay.has_allergen_record);
           if (loadedAllergies) {
             setAllergiesContext(loadedAllergies);
@@ -405,7 +402,6 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
         if (res.ok) {
           const updated: MealAllergenDay = await res.json();
           setDay(updated);
-          setStatus(updated.status);
           setHasAllergenRecord(updated.has_allergen_record);
           onDaySaved(updated);
         }
@@ -754,87 +750,8 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
   }, [pendingCopySource, persistChanges]);
 
   const isDayToday = day.date.split('T')[0] === formatDateKey(new Date());
-  const isFinalizeAllowedForDay = !isDashboard || isDayToday;
   const isCookSelected = selectedCooks.length > 0 || Boolean(cookCustomName.trim());
   const hasComponents = mealComponents.length > 0;
-  const canFinalize =
-    status !== 'finalized' &&
-    hasComponents &&
-    isCookSelected &&
-    isFinalizeAllowedForDay;
-
-  const handleFinalizeClick = useCallback(async () => {
-    if (!canWrite || !canFinalize) return;
-    if (!isFinalizeAllowedForDay) {
-      alert(t('finalizeOnlyToday'));
-      return;
-    }
-    if (!window.confirm(t('finalizeConfirm') || 'Allergene finalisieren?')) {
-      return;
-    }
-    setSaving(true);
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const singleParentId =
-        selectedCooks.length === 1 && selectedCooks[0].type === 'parent'
-          ? selectedCooks[0].id
-          : null;
-      const singleEmpId =
-        selectedCooks.length === 1 && selectedCooks[0].type === 'employee'
-          ? selectedCooks[0].id
-          : null;
-
-      const res = await fetch(`/api/meal-allergens/${encodeURIComponent(day.date)}/finalize`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          cooks: selectedCooks.map((c) => ({
-            id: c.id,
-            type: c.type,
-            first_name: c.first_name,
-            last_name: c.last_name,
-            display_name: c.display_name,
-          })),
-          cook_parent_id: singleParentId,
-          cook_employee_id: singleEmpId,
-          cook_custom_name: selectedCooks.length === 0 ? cookCustomName.trim() : '',
-          meal_components: mealComponents,
-          documentation: day.documentation || {},
-        }),
-      });
-
-      if (res.ok) {
-        const updated: MealAllergenDay = await res.json();
-        setDay(updated);
-        setStatus(updated.status);
-        setHasAllergenRecord(updated.has_allergen_record);
-        onDaySaved(updated);
-        onBack();
-      }
-    } catch (err) {
-      console.error('Error finalizing meal allergens:', err);
-    } finally {
-      setSaving(false);
-    }
-  }, [
-    canWrite,
-    canFinalize,
-    isFinalizeAllowedForDay,
-    token,
-    day.date,
-    day.documentation,
-    selectedCooks,
-    cookCustomName,
-    mealComponents,
-    onDaySaved,
-    onBack,
-  ]);
 
   const dateObj = parseDateKey(initialDay.date);
   const { dayName } = formatDayHeader(dateObj);
@@ -852,15 +769,6 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
     [isDashboard, mealComponents, allergiesContext]
   );
 
-  const statusText =
-    status === 'finalized'
-      ? t('statusFinalized')
-      : status === 'not_finalized'
-      ? t('statusNotFinalized')
-      : status === 'not_relevant'
-      ? t('statusNotRelevant')
-      : t('statusUnspecified');
-
   const renderCooksField = () => (
     <div className="meal-allergens-meta-grid" data-testid="meal-allergens-cooks-section">
       <div className="meal-allergens-field-group meal-allergens-cooks-field-row">
@@ -870,7 +778,7 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
             className={`meal-allergens-cook-display-text ${!cooksDisplayString ? 'empty' : ''}`}
             data-testid="cooks-display-text"
           >
-            {cooksDisplayString || t('noCookSelected')}
+            {cooksDisplayString || (showEditControls ? t('pleaseSelectCook') : t('noCookSelected'))}
           </span>
           {showEditControls && (
             <button
@@ -891,21 +799,10 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
     </div>
   );
 
-  const renderFinalizeSection = () => (
-    <div className="meal-allergens-finalize-section" data-testid="finalize-section">
-      <button
-        type="button"
-        className="meal-allergens-finalize-btn"
-        onClick={handleFinalizeClick}
-        disabled={!canFinalize}
-        title={!isFinalizeAllowedForDay ? t('finalizeOnlyToday') : undefined}
-        data-testid="finalize-allergens-btn"
-      >
-        <Check size={16} />
-        <span>{t('finalizeBtn')}</span>
-      </button>
-
-      {status !== 'finalized' && (!isCookSelected || !hasComponents || !isFinalizeAllowedForDay) && (
+  const renderRemainingTodosSection = () => {
+    if (isCookSelected && hasComponents) return null;
+    return (
+      <div className="meal-allergens-finalize-section" data-testid="finalize-section">
         <div className="meal-allergens-completion-checklist" data-testid="editor-completion-checklist">
           <div className="meal-allergens-checklist-items">
             {!isCookSelected && (
@@ -935,23 +832,11 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
                 <span>{t('componentsRequirementPending')}</span>
               </button>
             )}
-
-            {!isFinalizeAllowedForDay && (
-              <div
-                className="meal-allergens-checklist-item pending"
-                title={t('finalizeOnlyToday')}
-                data-testid="checklist-item-today"
-                data-satisfied={false}
-              >
-                <CircleDot size={14} className="checklist-icon-pending" />
-                <span>{t('finalizeOnlyToday')}</span>
-              </div>
-            )}
           </div>
         </div>
-      )}
-    </div>
-  );
+      </div>
+    );
+  };
 
   return (
     <div
@@ -1013,13 +898,8 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
                 </h2>
               </div>
             </div>
-          </div>
 
-          <div className="meal-allergens-editor-status-row" data-testid="allergens-editor-status-row">
-            <div className="meal-allergens-status-group">
-              <div className="meal-allergens-editor-plan-subtitle" data-testid="allergens-editor-status">
-                Status: <strong>{statusText}</strong>
-              </div>
+            <div className="meal-allergens-editor-actions" data-testid="allergens-editor-status-row">
               <button
                 type="button"
                 className="meal-allergens-history-btn"
@@ -1030,10 +910,7 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
               >
                 <History size={15} />
               </button>
-            </div>
-
-            {canWrite && (
-              <div className="meal-allergens-editor-actions">
+              {canWrite && (
                 <button
                   type="button"
                   className="meal-allergens-copy-btn"
@@ -1043,8 +920,8 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
                   <Copy size={16} />
                   <span>{t('copyAllergensFromBtn')}</span>
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Read-only Meal Plan Reference */}
@@ -1314,7 +1191,7 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
             </div>
           )}
 
-          {/* Dashboard bottom group: Es kocht (edit mode) + Finalize (edit mode) + subtle Status at the bottom of the page */}
+          {/* Dashboard bottom group: Es kocht (edit mode) + remaining TODOs (edit mode) + subtle history icon */}
           {isDashboard ? (
             <div className="meal-allergens-dashboard-bottom-group" data-testid="meal-allergens-dashboard-bottom">
               {showEditControls && (
@@ -1323,28 +1200,23 @@ export const MealAllergensEditor: React.FC<MealAllergensEditorProps> = ({
                 </div>
               )}
               <div className="meal-allergens-dashboard-bottom-footer" data-testid="allergens-editor-status-row">
-                {showEditControls && renderFinalizeSection()}
+                {showEditControls && renderRemainingTodosSection()}
                 <div className="meal-allergens-dashboard-status-subtle">
-                  <div className="meal-allergens-status-group">
-                    <div className="meal-allergens-editor-plan-subtitle" data-testid="allergens-editor-status">
-                      Status: <strong>{statusText}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      className="meal-allergens-history-btn"
-                      onClick={() => setIsHistoryModalOpen(true)}
-                      title={t('viewHistory') || 'Historie anzeigen'}
-                      aria-label={t('viewHistory') || 'Historie anzeigen'}
-                      data-testid="allergens-history-btn"
-                    >
-                      <History size={14} />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="meal-allergens-history-btn"
+                    onClick={() => setIsHistoryModalOpen(true)}
+                    title={t('viewHistory') || 'Historie anzeigen'}
+                    aria-label={t('viewHistory') || 'Historie anzeigen'}
+                    data-testid="allergens-history-btn"
+                  >
+                    <History size={14} />
+                  </button>
                 </div>
               </div>
             </div>
           ) : (
-            canWrite && renderFinalizeSection()
+            canWrite && renderRemainingTodosSection()
           )}
         </>
       )}
