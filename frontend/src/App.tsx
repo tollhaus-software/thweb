@@ -6,7 +6,7 @@ import './App.css';
 
 import { DataTable } from './components/Table/DataTable';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, AlertTriangle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal, ListChecks, Download } from 'lucide-react';
+import { Undo, Redo, Calendar, Lock, Unlock, ArrowLeft, ArrowRight, X, AlertCircle, AlertTriangle, ChevronLeft, ChevronRight, Plus, ArrowUpDown, Check, Eye, RefreshCw, Menu, Filter, Printer, Users, Search, MoreHorizontal, SlidersHorizontal, ListChecks, Download, WifiOff, LogOut } from 'lucide-react';
 import {
   downloadContactsVCard,
   getContactDisplayName,
@@ -1151,25 +1151,186 @@ const ImpressumFooter: React.FC<{ isInternal?: boolean }> = ({ isInternal }) => 
 );
 
 const LandingPage: React.FC = () => {
-  const { authError } = useAuth();
+  const { authError, refreshUser } = useAuth();
+  const [retrying, setRetrying] = React.useState(false);
+  const [redirectingAuth, setRedirectingAuth] = React.useState(false);
+  const [redirectStalled, setRedirectStalled] = React.useState(false);
+  const redirectTimerRef = React.useRef<number | null>(null);
+
+  const isConnectivityError = authError?.kind === 'network' || authError?.kind === 'server';
+
+  const handleRetry = React.useCallback(async () => {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      await refreshUser({ skipAutoRetry: true });
+    } finally {
+      setRetrying(false);
+    }
+  }, [retrying, refreshUser]);
+
+  React.useEffect(() => {
+    if (!isConnectivityError) return;
+    const onOnline = () => {
+      void handleRetry();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void handleRetry();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isConnectivityError, handleRetry]);
+
+  React.useEffect(() => {
+    const clearTimer = () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+    };
+    window.addEventListener('pagehide', clearTimer);
+    return () => {
+      window.removeEventListener('pagehide', clearTimer);
+      clearTimer();
+    };
+  }, []);
+
+  const handleOAuthNavigationClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (redirectingAuth) {
+      e.preventDefault();
+      return;
+    }
+    setRedirectingAuth(true);
+    setRedirectStalled(false);
+    if (redirectTimerRef.current !== null) {
+      window.clearTimeout(redirectTimerRef.current);
+    }
+    redirectTimerRef.current = window.setTimeout(() => {
+      redirectTimerRef.current = null;
+      setRedirectingAuth(false);
+      setRedirectStalled(true);
+    }, 6000);
+  };
+
+  if (authError && isConnectivityError) {
+    const isNetwork = authError.kind === 'network';
+    return (
+      <div className="landing-page-container">
+        <div className="landing-page-content" data-testid="cold-start-connection-error">
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '56px',
+                height: '56px',
+                borderRadius: '50%',
+                backgroundColor: isNetwork ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.15)',
+                color: isNetwork ? '#ef4444' : '#f59e0b',
+              }}
+            >
+              {isNetwork ? <WifiOff size={28} /> : <AlertTriangle size={28} />}
+            </div>
+          </div>
+          <h1 style={{ color: 'var(--text-h)', marginBottom: '12px' }}>
+            {isNetwork ? t('connectionErrorTitle') : t('serverUnavailableTitle')}
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', margin: '0 0 12px', lineHeight: 1.5 }}>
+            {isNetwork ? t('connectionErrorMessage') : t('serverUnavailableMessage')}
+          </p>
+          {authError.message && (
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', margin: '0 0 24px', fontFamily: 'monospace' }}>
+              {authError.message}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleRetry()}
+            disabled={retrying}
+            className="primary-button"
+            style={{
+              padding: '10px 22px',
+              fontSize: '1rem',
+              cursor: retrying ? 'wait' : 'pointer',
+              fontWeight: 'bold',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              opacity: retrying ? 0.75 : 1,
+            }}
+          >
+            <RefreshCw size={18} style={retrying ? { animation: 'spin 0.8s linear infinite' } : undefined} />
+            {retrying ? t('retryingConnection') : t('retryConnection')}
+          </button>
+        </div>
+        <ImpressumFooter />
+      </div>
+    );
+  }
 
   if (authError) {
     return (
       <div className="landing-page-container">
-        <div className="landing-page-content">
-          <h1 style={{ color: 'var(--text-h)' }}>Access Restricted</h1>
+        <div className="landing-page-content" data-testid="access-restricted-view">
+          <h1 style={{ color: 'var(--text-h)' }}>{t('accessRestrictedTitle')}</h1>
           <p style={{ color: 'var(--danger-text)', fontSize: '1.1rem', margin: '20px 0', fontWeight: 500 }}>
             {authError.email
-              ? `The user ${authError.email} does not have access to the application.`
-              : `Access Denied: ${authError.message}`}
+              ? t('accessDeniedForUser').replace('{email}', authError.email)
+              : t('accessDeniedGeneric').replace('{message}', authError.message)}
           </p>
-          <a
-            href="/oauth2/start"
-            className="primary-button"
-            style={{ padding: '10px 20px', fontSize: '1rem', cursor: 'pointer', fontWeight: 'bold', textDecoration: 'none', display: 'inline-block' }}
-          >
-            Sign in with a different account
-          </a>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: '8px' }}>
+            <a
+              href="/oauth2/sign_out?rd=%2Foauth2%2Fstart%3Frd%3D%252F"
+              onClick={handleOAuthNavigationClick}
+              aria-disabled={redirectingAuth}
+              className="primary-button"
+              style={{
+                padding: '10px 20px',
+                fontSize: '1rem',
+                cursor: redirectingAuth ? 'wait' : 'pointer',
+                fontWeight: 'bold',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                opacity: redirectingAuth ? 0.75 : 1,
+              }}
+            >
+              {redirectingAuth ? t('redirectingToLogin') : t('signInWithDifferentAccount')}
+            </a>
+            <a
+              href="/oauth2/sign_out?rd=%2Foauth2%2Fsign_in"
+              onClick={handleOAuthNavigationClick}
+              aria-disabled={redirectingAuth}
+              className="cancel-btn"
+              style={{
+                padding: '10px 20px',
+                fontSize: '1rem',
+                cursor: redirectingAuth ? 'wait' : 'pointer',
+                fontWeight: 600,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                opacity: redirectingAuth ? 0.75 : 1,
+              }}
+            >
+              <LogOut size={16} />
+              {t('logout')}
+            </a>
+          </div>
+          {redirectStalled && (
+            <p style={{ color: 'var(--danger-text)', fontSize: '0.9rem', marginTop: '14px' }}>
+              {t('loginRedirectStalled')}
+            </p>
+          )}
         </div>
         <ImpressumFooter />
       </div>

@@ -153,6 +153,110 @@ test.describe('Test Case 44: Network & Auth Reachability Diagnostics', () => {
     await page.goto('/');
     await expect(page.locator('a:has-text("Sign in with Google")')).toBeVisible();
     await expect(page.locator('h1:has-text("Access Restricted")')).toHaveCount(0);
+    await expect(page.locator('[data-testid="access-restricted-view"]')).toHaveCount(0);
     expect(oauthStartHit).toBe(false);
+  });
+
+  test('cold-start transient network failure on /api/me automatically retries and loads the app', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'developer@example.com');
+    });
+
+    let attempts = 0;
+    await page.route('**/api/me', async (route) => {
+      attempts++;
+      if (attempts === 1) {
+        await route.abort('failed');
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto('/#contacts');
+    await expect(page.locator('[data-testid="cold-start-connection-error"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="access-restricted-view"]')).toHaveCount(0);
+    await expect.poll(() => attempts).toBeGreaterThanOrEqual(2);
+    // Main authenticated shell should mount cleanly
+    await expect(page.locator('header, .app-header, nav').first()).toBeVisible({ timeout: 10000 });
+  });
+
+  test('cold-start persistent network error shows connection error with Retry instead of Access Restricted and recovers on retry', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'developer@example.com');
+    });
+
+    let shouldFail = true;
+    await page.route('**/api/me', async (route) => {
+      if (shouldFail) {
+        await route.abort('failed');
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto('/#contacts');
+
+    const connErrorView = page.locator('[data-testid="cold-start-connection-error"]');
+    await expect(connErrorView).toBeVisible({ timeout: 10000 });
+    await expect(connErrorView.locator('h1')).toContainText(/Keine Verbindung|Connection Lost/);
+    await expect(page.locator('[data-testid="access-restricted-view"]')).toHaveCount(0);
+    await expect(page.locator('a[href*="/oauth2/start"]')).toHaveCount(0);
+
+    // Restore network and click Retry
+    shouldFail = false;
+    await connErrorView.locator('button:has-text("Erneut versuchen"), button:has-text("Retry")').click();
+    await expect(connErrorView).toHaveCount(0, { timeout: 10000 });
+    await expect(page.locator('header, .app-header, nav').first()).toBeVisible({ timeout: 10000 });
+  });
+
+  test('cold-start HTTP 503 shows server unavailable with Retry instead of Access Restricted', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('token', 'developer@example.com');
+    });
+
+    await page.route('**/api/me', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Service temporarily unavailable' }),
+      });
+    });
+
+    await page.goto('/');
+
+    const connErrorView = page.locator('[data-testid="cold-start-connection-error"]');
+    await expect(connErrorView).toBeVisible({ timeout: 10000 });
+    await expect(connErrorView.locator('h1')).toContainText(/Server vorübergehend nicht erreichbar|Server Temporarily Unavailable/);
+    await expect(page.locator('[data-testid="access-restricted-view"]')).toHaveCount(0);
+  });
+
+  test('cold-start backend 403 JSON shows Access Restricted with Switch Account and Sign Out buttons', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.ENV = {
+        GOOGLE_CLIENT_ID: 'test-prod-client-id.apps.googleusercontent.com',
+        GOOGLE_PROTECTED_DATA_CLIENT_ID: 'test-kms-client-id.apps.googleusercontent.com',
+      };
+    });
+
+    await page.route('**/api/me', async (route) => {
+      await route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'User not allowed', email: 'unknown@gmail.com' }),
+      });
+    });
+
+    await page.goto('/');
+
+    const restrictedView = page.locator('[data-testid="access-restricted-view"]');
+    await expect(restrictedView).toBeVisible();
+    await expect(restrictedView).toContainText('unknown@gmail.com');
+
+    const switchAccountLink = restrictedView.locator('a[href="/oauth2/sign_out?rd=%2Foauth2%2Fstart%3Frd%3D%252F"]');
+    await expect(switchAccountLink).toBeVisible();
+
+    const signOutLink = restrictedView.locator('a[href="/oauth2/sign_out?rd=%2Foauth2%2Fsign_in"]');
+    await expect(signOutLink).toBeVisible();
+    await expect(signOutLink).toContainText(/Abmelden|Sign out/);
   });
 });

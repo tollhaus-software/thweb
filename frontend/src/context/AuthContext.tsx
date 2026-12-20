@@ -6,6 +6,12 @@ import { clearAllFamilyPhotoDrafts } from '../utils/familyPhotoDraftCache';
 
 const COLD_START_REAUTH_KEY = 'thweb_cold_reauth_ts';
 const COLD_START_REAUTH_COOLDOWN_MS = 15_000;
+const COLD_START_RETRY_DELAYS_MS = [400, 1000];
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function tryAutoRedirectToOAuth(): boolean {
   if (typeof window === 'undefined') return false;
@@ -57,9 +63,17 @@ interface User {
   simulation?: SimulationInfo;
 }
 
+export type AuthErrorKind = 'network' | 'server' | 'forbidden';
+
 export interface AuthError {
+  kind: AuthErrorKind;
   message: string;
   email?: string;
+  status?: number;
+}
+
+export interface RefreshUserOptions {
+  skipAutoRetry?: boolean;
 }
 
 interface AuthContextType {
@@ -68,7 +82,7 @@ interface AuthContextType {
   token: string | null;
   login: (token: string) => void;
   logout: () => void;
-  refreshUser: () => Promise<void>;
+  refreshUser: (options?: RefreshUserOptions) => Promise<void>;
   loading: boolean;
   hasPermission: (perm: string) => boolean;
   canSimulate: boolean;
@@ -118,6 +132,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const userRef = useRef<User | null>(user);
   const tokenRef = useRef<string | null>(token);
+  const refreshSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     userRef.current = user;
@@ -145,11 +168,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     window.location.href = '/oauth2/sign_out';
   };
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (options?: RefreshUserOptions) => {
     if (kiosk) {
       setLoading(false);
       return;
     }
+
+    const requestSeq = ++refreshSeqRef.current;
+    const isStale = () => !mountedRef.current || requestSeq !== refreshSeqRef.current;
 
     const headers: Record<string, string> = {
       'X-Skip-Reauth': 'true',
@@ -158,50 +184,99 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const isColdStart = !userRef.current;
+    const allowAutoRetry =
+      isColdStart &&
+      !options?.skipAutoRetry &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false);
+    const maxAttempts = allowAutoRetry ? COLD_START_RETRY_DELAYS_MS.length + 1 : 1;
+
     let redirecting = false;
     try {
-      const res = await fetch('/api/me', { headers });
-      if (res.ok) {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (isStale()) return;
         try {
-          sessionStorage.removeItem(COLD_START_REAUTH_KEY);
-        } catch {
-          // ignore
-        }
-        const data = await res.json();
-        const simScope = data?.simulation?.active
-          ? `${data.simulation.mode}:${data.simulation.identity_mode || ''}:${data.simulation.simulated_user || ''}:${(data.simulation.simulated_roles || []).join(',')}:${(data.simulation.simulated_permissions || []).join(',')}`
-          : 'none';
-        setDataCacheScope(`${data?.email || ''}|${simScope}|${token || ''}`);
-        setUser(data);
-        setAuthError(null);
-      } else if (res.status === 401 || (res.status === 403 && (res.headers.get('content-type') || '').includes('text/html'))) {
-        // If user was already authenticated, do NOT unmount Dashboard! Keep state and trigger re-auth.
-        if (userRef.current) {
-          reauthManager.promptReauth();
-        } else if (tryAutoRedirectToOAuth()) {
-          // Keep loading=true while navigating to /oauth2/start to avoid flashing LandingPage
-          redirecting = true;
-          return;
-        } else {
+          const res = await fetch('/api/me', { headers });
+          if (isStale()) return;
+
+          if (res.ok) {
+            try {
+              sessionStorage.removeItem(COLD_START_REAUTH_KEY);
+            } catch {
+              // ignore
+            }
+            const data = await res.json();
+            if (isStale()) return;
+            const simScope = data?.simulation?.active
+              ? `${data.simulation.mode}:${data.simulation.identity_mode || ''}:${data.simulation.simulated_user || ''}:${(data.simulation.simulated_roles || []).join(',')}:${(data.simulation.simulated_permissions || []).join(',')}`
+              : 'none';
+            setDataCacheScope(`${data?.email || ''}|${simScope}|${token || ''}`);
+            setUser(data);
+            setAuthError(null);
+            return;
+          }
+
+          if (res.status === 401 || (res.status === 403 && (res.headers.get('content-type') || '').includes('text/html'))) {
+            // If user was already authenticated, do NOT unmount Dashboard! Keep state and trigger re-auth.
+            if (userRef.current) {
+              reauthManager.promptReauth();
+            } else if (tryAutoRedirectToOAuth()) {
+              // Keep loading=true while navigating to /oauth2/start to avoid flashing LandingPage
+              redirecting = true;
+              return;
+            } else {
+              setUser(null);
+              setAuthError(null);
+            }
+            return;
+          }
+
+          if (res.status >= 500) {
+            const hasMoreRetries = attempt < maxAttempts - 1 && TRANSIENT_HTTP_STATUSES.has(res.status);
+            if (hasMoreRetries) {
+              await waitMs(COLD_START_RETRY_DELAYS_MS[attempt]);
+              continue;
+            }
+            if (!userRef.current) {
+              const errData = await res.json().catch(() => ({}));
+              if (isStale()) return;
+              setUser(null);
+              setAuthError({
+                kind: 'server',
+                message: errData.error || `HTTP ${res.status}`,
+                status: res.status,
+              });
+            }
+            return;
+          }
+
+          const errData = await res.json().catch(() => ({}));
+          if (isStale()) return;
           setUser(null);
-          setAuthError(null);
+          setAuthError({
+            kind: 'forbidden',
+            message: errData.error || 'User not allowed',
+            email: errData.email || undefined,
+            status: res.status,
+          });
+          return;
+        } catch (err: unknown) {
+          if (isStale()) return;
+          const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+          if (attempt < maxAttempts - 1 && isOnline) {
+            await waitMs(COLD_START_RETRY_DELAYS_MS[attempt]);
+            continue;
+          }
+          if (!userRef.current) {
+            const errorMsg = err instanceof Error ? err.message : 'Failed to fetch';
+            setUser(null);
+            setAuthError({ kind: 'network', message: errorMsg });
+          }
+          return;
         }
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setUser(null);
-        setAuthError({
-          message: errData.error || 'User not allowed',
-          email: errData.email || undefined,
-        });
-      }
-    } catch (err: unknown) {
-      if (!userRef.current) {
-        const errorMsg = err instanceof Error ? err.message : 'Unauthorized';
-        setUser(null);
-        setAuthError({ message: errorMsg });
       }
     } finally {
-      if (!redirecting) {
+      if (!redirecting && !isStale()) {
         setLoading(false);
       }
     }
